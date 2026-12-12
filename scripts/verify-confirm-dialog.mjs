@@ -82,6 +82,21 @@ try {
       await page.mouse.move(width - 1, height - 1);
       const initial = await colors(dialog);
       assert.equal(initial.background, 'rgb(255, 255, 255)');
+      const warningLayout = await dialog.locator('.confirm-dialog-warning p').evaluate(node => {
+        const panel = node.parentElement;
+        const style = getComputedStyle(panel);
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        return {
+          textWidth: node.getBoundingClientRect().width,
+          availableWidth: panel.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight),
+          lines: new Set(Array.from(range.getClientRects(), rect => rect.top)).size,
+          overflow: node.scrollWidth > node.clientWidth + 1,
+        };
+      });
+      assert(warningLayout.textWidth >= warningLayout.availableWidth - 1, 'Warning text does not use the available width: ' + JSON.stringify(warningLayout));
+      assert(!warningLayout.overflow, 'Warning text overflows');
+      if (width >= 640) assert.equal(warningLayout.lines, 1, 'Short warning should fit on one line');
       for (const target of [dialog.locator('h2'), dialog.locator('.confirm-dialog-icon'), dialog.locator('.confirm-dialog-warning')]) {
         const before = await colors(target);
         await target.hover(); await settle();
