@@ -14877,3 +14877,7 @@ td strong {
     width: 100%;
   }
 }
+
+.confirm-dialog-warning.confirm-dialog-warning--no-icon {
+  display: block;
+}
