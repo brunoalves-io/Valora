@@ -93,3 +93,22 @@ componentes compartilhados ficam em `src/styles/system.css`, carregado por
 - Paginação e virtualização de tabelas longas.
 - O diálogo de atualização (`AppUpdateGate`) não fecha com Escape. Isso foi
   mantido, porque pode ser uma atualização obrigatória.
+
+## Segunda passada
+
+- **Contraste (WCAG 1.4.3):** um audit com axe-core em todas as telas encontrou
+  67 textos abaixo de 4,5:1. Quase todos eram cinzas literais do CSS legado,
+  como `#8a95a6` e `#8490a3`, com contraste de cerca de 3:1. Foram 254
+  declarações `color` mapeadas para tokens: `muted-soft` (5,3:1) para cinzas e
+  `success`, `warning`, `info` ou `danger` para cores semânticas. Seletores de
+  contexto escuro (sidebar, menu da empresa, onboarding, caixa da IA) foram
+  preservados. Resultado: 0 violações.
+- **Ícones:** os glifos ✓ × ↘ ! restantes (login, onboarding, projeção,
+  cenários) viraram vetores do `StatusIcon` (`tick`, `cross`, `exclaim`,
+  `trend-down`).
+- **Contas e caixas:** as ações dos cards ficam em uma linha discreta; só
+  "Excluir" tem cor e fica isolado no fim.
+- **Auditoria e Equipe:** os botões "Atualizar" e "Criar convite" deixaram de
+  ocupar uma coluna inteira.
+- **Painéis executivos escuros:** o título passou a ter a especificidade
+  correta, porque antes herdava a cor escura do título genérico de painel.

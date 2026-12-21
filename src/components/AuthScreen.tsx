@@ -1,3 +1,4 @@
+import { StatusIcon } from "./StatusIcon";
 import { useState, type FormEvent } from "react";
 import valoraLogo from "../assets/valora-logo.svg";
 import { useAuth } from "../contexts/AuthContext";
@@ -240,7 +241,7 @@ export function AuthScreen() {
 
               <div className="password-requirements" aria-live="polite">
                 <span className={password.length >= 6 ? "valid" : ""}>
-                  <i>{password.length >= 6 ? "✓" : "•"}</i>
+                  <i aria-hidden="true">{password.length >= 6 ? <StatusIcon kind="tick" className="status-glyph" /> : "•"}</i>
                   Pelo menos 6 caracteres
                 </span>
                 <span
@@ -252,11 +253,11 @@ export function AuthScreen() {
                         : ""
                   }
                 >
-                  <i>
+                  <i aria-hidden="true">
                     {confirmPassword.length > 0 && password === confirmPassword
-                      ? "✓"
+                      ? <StatusIcon kind="tick" className="status-glyph" />
                       : confirmPassword.length > 0
-                        ? "×"
+                        ? <StatusIcon kind="cross" className="status-glyph" />
                         : "•"}
                   </i>
                   As duas senhas devem ser iguais

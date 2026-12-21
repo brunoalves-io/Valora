@@ -665,3 +665,28 @@ td button.primary {
   font-size: var(--valora-text-small);
 }
 td button.primary:hover:not(:disabled) { background: var(--valora-surface-selected); border-color: var(--valora-action); color: var(--valora-action-hover); box-shadow: none; }
+
+/* ── 20 · Second pass: glyph icons, card actions, filters, dark headings ───── */
+/* Vector status marks replace text glyphs (✓ × ↘ !) and inherit their container colour. */
+.status-glyph { width: 1em; height: 1em; flex: 0 0 auto; vertical-align: -.125em; }
+.password-requirements i .status-glyph { width: .75rem; height: .75rem; stroke-width: 2.4; }
+:is(.projection-risk-icon, .scenario-risk-icon) .status-glyph { width: 1.125rem; height: 1.125rem; stroke-width: 2.2; }
+.onboarding-step > span .status-glyph { width: .875rem; height: .875rem; stroke-width: 2.4; }
+.onboarding-trust span { display: inline-flex; align-items: center; gap: var(--valora-space-2); }
+.onboarding-trust .status-glyph { color: var(--valora-brand-green); }
+
+/* Account cards: "Inicial" reads as metadata; actions form one quiet row, the destructive one set apart at the end. */
+.account-card-footer { display: grid; gap: var(--valora-space-3); justify-content: stretch; }
+.account-card-footer .record-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--valora-space-1); margin-inline: calc(var(--valora-space-2) * -1); }
+.account-card-footer .record-actions .table-action { width: auto; }
+.account-card .record-actions button.table-action:not(.danger):not(.account-statement-action) { color: var(--valora-text); }
+.account-card .record-actions button.table-action.danger { margin-left: auto; }
+
+/* Audit filters: fields share the width; the refresh action keeps its natural size. */
+.audit-filters { grid-template-columns: minmax(16rem, 2fr) minmax(11rem, 1fr) minmax(11rem, 1fr) auto; align-items: center; }
+.audit-filters > button { width: auto; min-width: 0; padding-inline: var(--valora-space-5); }
+
+/* Dark executive panels: headings must win over the generic panel heading colour. */
+:is(.executive-insights-panel, .monthly-ai-panel, .ai-panel) :is(.executive-insights-copy, .monthly-ai-copy, header, div) :is(h2, h3) { color: #f5f8fc; }
+/* Team invite: the primary action sizes to its label instead of filling a grid track. */
+.team-invite-button { justify-self: start; width: auto; padding-inline: var(--valora-space-6); }

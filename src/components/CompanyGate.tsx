@@ -1,3 +1,4 @@
+import { StatusIcon } from "./StatusIcon";
 import { InterfaceIcon } from "./InterfaceIcon";
 import { useState, type FormEvent, type ReactNode } from "react";
 import valoraLogo from "../assets/valora-logo.svg";
@@ -261,9 +262,9 @@ export function CompanyGate({ children }: { children: ReactNode }) {
         </div>
 
         <div className="onboarding-trust">
-          <span>✓ Seus dados ficam separados por empresa</span>
-          <span>✓ Você será o Líder da empresa criada</span>
-          <span>✓ Tudo poderá ser ajustado depois</span>
+          <span><StatusIcon kind="tick" className="status-glyph" />Seus dados ficam separados por empresa</span>
+          <span><StatusIcon kind="tick" className="status-glyph" />Você será o Líder da empresa criada</span>
+          <span><StatusIcon kind="tick" className="status-glyph" />Tudo poderá ser ajustado depois</span>
         </div>
       </aside>
 
@@ -281,7 +282,7 @@ export function CompanyGate({ children }: { children: ReactNode }) {
                 }
                 key={item}
               >
-                <span>{item < step ? "✓" : item}</span>
+                <span>{item < step ? <StatusIcon kind="tick" className="status-glyph" /> : item}</span>
                 <div>
                   <strong>
                     {item === 1 ? "Empresa" : item === 2 ? "Primeira conta" : "Revisão"}

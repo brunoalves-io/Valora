@@ -1,3 +1,4 @@
+import { StatusIcon } from "./StatusIcon";
 import { useEffect, useMemo, useState } from "react";
 import { useCompany } from "../contexts/CompanyContext";
 import { supabase } from "../lib/supabase";
@@ -640,8 +641,8 @@ export function FinancialScenarios() {
               : "healthy")
         }
       >
-        <div className="scenario-risk-icon">
-          {scenarioNegativeDate ? "!" : "✓"}
+        <div className="scenario-risk-icon" aria-hidden="true">
+          <StatusIcon kind={scenarioNegativeDate ? "exclaim" : "tick"} className="status-glyph" />
         </div>
         <div>
           <strong>

@@ -1,3 +1,4 @@
+import { StatusIcon } from "./StatusIcon";
 import { useEffect, useMemo, useState } from "react";
 import { useCompany } from "../contexts/CompanyContext";
 import { supabase } from "../lib/supabase";
@@ -413,7 +414,7 @@ export function CashFlowProjection() {
 
       <section className={`projection-risk ${riskLevel}`}>
         <div className="projection-risk-icon" aria-hidden="true">
-          {riskLevel === "danger" ? "!" : riskLevel === "warning" ? "↘" : "✓"}
+          <StatusIcon kind={riskLevel === "danger" ? "exclaim" : riskLevel === "warning" ? "trend-down" : "tick"} className="status-glyph" />
         </div>
         <div>
           <strong>
