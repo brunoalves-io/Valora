@@ -253,3 +253,83 @@ regressões das passadas anteriores, todas corrigidas em `glass.css`:
 
 Com isso, as duas verificações passam inteiras, exceto a linha do Kaspersky,
 que continua falhando só por causa do ambiente.
+
+## Contenção (auditoria visual completa)
+
+A passada anterior aplicou vidro em todo painel. Funcionou como impacto, mas
+deixou o Valora com cara de template: blur sem efeito sobre um fundo liso,
+cápsulas em tudo, brilho verde no menu, sombra colorida nos botões, cartões
+dentro de cartões e um título triplo (sobretítulo verde + título + descrição)
+em cada painel. Esta passada mantém a identidade e corta o excesso. Tudo está
+na seção 26 de `src/styles/glass.css`; nenhum componente, dado ou regra mudou.
+
+### Material
+
+- **Vidro de verdade só no que flutua:** menu lateral, modais, menus, paleta de
+  comandos e calendários. É onde o blur tem algo atrás para desfocar.
+- **Superfícies de conteúdo** são papel quase opaco (`--glass-fill`, 94%), sem
+  blur, com uma borda de 1 px desenhada por sombra. Cartões que não são
+  clicáveis não sobem mais no hover.
+- **Fundo** mais calmo: as manchas coloridas ficaram mais fracas e a pêssego
+  saiu.
+
+### Raios e controles
+
+| Token | Valor | Uso |
+| --- | --- | --- |
+| `--glass-radius-sheet` | 20 px | modais e menu lateral |
+| `--glass-radius` | 16 px | painéis |
+| `--glass-radius-sm` | 12 px | grupos internos |
+| `--glass-radius-control` | 10 px | campos **e** botões |
+| — | 6 px | etiquetas de status |
+
+Botões deixaram de ser cápsulas: retângulos de 10 px, com a mesma altura dos
+campos ao lado. O primário perdeu a sombra verde; o secundário é branco sólido
+com borda fina. Controles segmentados usam trilho de 10 px e seleção de 7 px.
+Círculos continuam só onde o objeto é circular (ícones, fechar, dias do
+calendário).
+
+### Grupos são linhas, não caixas
+
+Listas dentro de painéis (orçamentos, metas, alertas, insights, saúde do
+fechamento, linhas do Planejamento) viraram linhas separadas por um fio
+(`--glass-rule`, 8%), sem fundo próprio. A cor de status fica no texto e na
+barra, não numa caixa tingida. Os modais seguem a mesma regra: as seções de
+Organizar lançamento, Criar com IA e Regras de categorização são separadas por
+fios, não por caixas brancas dentro da folha. Como as caixas davam ao texto
+auxiliar um fundo opaco, essas quatro folhas ganharam uma cor sólida por baixo
+do vidro, e o texto pequeno mantém contraste 4,5:1 sobre qualquer cena.
+
+### Ritmo e alinhamento
+
+- **Um recuo só:** 24 px na lateral de painéis, títulos de tabela e primeira e
+  última coluna. Antes eram 16, 20 e 24 px dependendo da tela.
+- **Tabelas:** linhas de 52 px, cabeçalho de 40 px, mesmo com botões ou
+  seletores na célula (antes variavam de 45 a 76 px). O tipo do lançamento
+  virou um ponto colorido com o rótulo, em vez de uma etiqueta que repetia a
+  cor do valor.
+- **Sobretítulos** em cinza, 12 px: o verde fica para ações e valores.
+- **Barras de filtro** (Lançamentos, Alertas, Auditoria) ficam soltas sobre o
+  fundo, sem um cartão inteiro para um único seletor.
+- **Alinhamento óptico:** ações em texto que abrem uma linha de botões recuam
+  12 px, para o texto alinhar com o título acima. Na outra ponta, a última ação
+  de uma linha de tabela ("Excluir", "Marcar como pago") termina na mesma linha
+  do cabeçalho e dos valores.
+
+### Composição por tela
+
+- **Início:** as colunas da grade terminam juntas; o gráfico de receitas ×
+  despesas ocupa a altura do painel; o painel de caixa virou um resumo com o
+  link de projeção no rodapé.
+- **Fechamento mensal:** metas passam para a primeira coluna, eliminando o
+  vazio à esquerda; o gráfico preenche o painel; as margens viraram três
+  colunas com divisórias.
+- **Planejamento:** sem recuo duplo nos painéis de orçamento e metas; o
+  formulário de orçamento usa quatro colunas a partir de 1600 px; as ações
+  ficam no rodapé do cartão.
+- **Configurações:** a partir de 1440 px, rótulo da seção à esquerda e campos
+  à direita (até 52rem), como um painel de preferências. Abaixo disso, uma
+  coluna só, para a linha de endereço caber inteira.
+- **Equipe:** a explicação dos papéis virou colunas com divisórias.
+- **Ultrawide (≥ 2800 px):** a coluna de conteúdo vai de 115rem para 136rem,
+  para não flutuar no meio de 3440 px de fundo.
