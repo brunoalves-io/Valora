@@ -527,3 +527,18 @@ td button.primary:hover:not(:disabled) { background: rgb(29 122 85 / 10%); }
 
 /* Dialog headings match the confirmation dialog weight. */
 :is(.ai-transaction-header, .transaction-organizer-header, .statement-import-header, .categorization-rules-header, .help-drawer-header) h2 { font-weight: 700; letter-spacing: -.015em; }
+
+/* --- 20. Confirmation fixes ---------------------------------------------------
+   A note without icon spans the full width; both confirm tones are capsules
+   with a white label (legacy two-class rules no longer win). */
+.confirm-dialog-warning.confirm-dialog-warning--no-icon { grid-template-columns: minmax(0, 1fr); }
+.confirm-dialog-actions > button { border-radius: 999px; min-height: var(--valora-control-height); padding-inline: 1.25rem; font-weight: 600; }
+.confirm-dialog-confirm.confirm-dialog-confirm--primary {
+  border: 0;
+  background: var(--glass-action);
+  background-color: #1b7350;
+  color: #fff;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 28%), inset 0 -1px 0 rgb(0 0 0 / 12%), 0 6px 16px -6px rgb(23 102 71 / 60%);
+}
+.confirm-dialog-confirm.confirm-dialog-confirm--primary:hover:not(:disabled) { background: var(--glass-action-hover); background-color: #176647; }
+.confirm-dialog-confirm.confirm-dialog-confirm--danger { color: #fff; }
