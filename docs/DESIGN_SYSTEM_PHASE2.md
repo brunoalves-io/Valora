@@ -177,8 +177,8 @@ Revisão tela a tela em 1440 px (todas as páginas, abas de Relatórios e modais
 - **Relatórios:** as tabelas lado a lado empilham abaixo de 1600 px (antes
   cortavam colunas) e os atalhos de período viraram chips. Os presets de
   cenário ficaram em vidro.
-- **Outros:** as ações dos cartões de Centros de custo seguem o padrão de
-  Contas, o selo "Líder" usa o tom da marca, as seções de Configurações não
+- **Outros:** as ações dos cartões de Centros de custo ficam compactas e com
+  espaçamento uniforme, o selo "Líder" usa o tom da marca, as seções de Configurações não
   têm mais faixa interna, a tabela de Propostas cabe na tela e a navegação
   lateral faz um fade em vez de cortar.
 
@@ -231,3 +231,25 @@ Revisão tela a tela em 1440 px (todas as páginas, abas de Relatórios e modais
 - O valor escolhido é gravado pelo caminho nativo do campo (evento `input` e
   `change`), então o `onChange` de cada página roda como antes. Teclas dentro
   do calendário não chegam aos atalhos globais nem ao Esc dos modais.
+
+### Verificações que o Kaspersky escondia
+
+`verify-refinement.mjs` para na checagem de hosts bloqueados, que falha neste
+computador porque o Kaspersky injeta um script. As verificações seguintes
+(`verify-polish-checks.mjs` e `verify-icon-accessibility.mjs`) nunca chegavam a
+rodar. Rodando uma cópia temporária sem só essa linha, apareceram quatro
+regressões das passadas anteriores, todas corrigidas em `glass.css`:
+
+- **Centros de custo:** "Excluir" tinha sido empurrado para a direita; as três
+  ações voltaram a ter espaçamento igual.
+- **Valora IA:** as abas Conversas / Ações IA voltaram a 44 px (`system.css`
+  reduzia para 36 px).
+- **Conciliação bancária:** os botões do cabeçalho e o seletor de conta
+  voltaram a 44 px.
+- **Painéis escuros** (IA do Fechamento, insights, total de contas): ganharam
+  uma cor sólida por baixo do gradiente. Na tela nada muda, porque o gradiente
+  é ~95% opaco, mas a checagem de contraste do projeto, que só lê
+  `background-color`, passa a medir o fundo real.
+
+Com isso, as duas verificações passam inteiras, exceto a linha do Kaspersky,
+que continua falhando só por causa do ambiente.
