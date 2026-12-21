@@ -487,7 +487,7 @@ export function TransactionsPage() {
               else openNewTransaction();
             }}
           >
-            {showForm ? "Fechar" : "+ Novo lançamento"}
+            {showForm ? "Fechar" : <><span className="button-plus">+</span> Novo lançamento</>}
           </button>
         </div>
       </header>
@@ -725,7 +725,7 @@ export function TransactionsPage() {
                       </span>
                     </td>
                     <td>{item.partner_id ? partnerNames.get(item.partner_id) ?? "—" : "—"}</td>
-                    <td>{item.status === "paid" ? "Pago" : "Pendente"}</td>
+                    <td><span className={"pill " + item.status}>{item.status === "paid" ? "Pago" : "Pendente"}</span></td>
                     <td className={`right amount ${item.type}`}>
                       {item.type === "income" ? "+" : "−"} {money.format(Number(item.amount))}
                     </td>

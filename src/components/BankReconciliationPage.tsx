@@ -1649,7 +1649,7 @@ export function BankReconciliationPage() {
               {activeSource === "file" ? <UploadSourceIcon /> : <SyncSourceIcon />}
             </span>
             <div>
-              <span className="reconciliation-step-caption">3. Carregar movimentações</span>
+              <span className="reconciliation-step-caption"><b className="reconciliation-step-number" aria-hidden="true">3</b>Carregar movimentações</span>
               <strong>
                 {activeSource === "open-finance"
                   ? "Usar movimentações do Open Finance"
@@ -1691,7 +1691,7 @@ export function BankReconciliationPage() {
 
       {parsed && parsed.rows.length > 0 && (
         <div className="reconciliation-analysis-heading">
-          <span className="reconciliation-step-caption">4. Analisar e conciliar</span>
+          <span className="reconciliation-step-caption"><b className="reconciliation-step-number" aria-hidden="true">4</b>Analisar e conciliar</span>
           <strong>Revise as correspondências e exceções</strong>
         </div>
       )}
@@ -2306,7 +2306,7 @@ export function BankReconciliationPage() {
         <section className="panel reconciliation-premium-empty" role="status" aria-atomic="true" data-state={guidance.state}>
           <span aria-hidden="true"><InterfaceIcon name="reconcile" /></span>
           <div>
-            <span className="reconciliation-step-caption">4. Analisar e conciliar</span>
+            <span className="reconciliation-step-caption"><b className="reconciliation-step-number" aria-hidden="true">4</b>Analisar e conciliar</span>
             <strong>{guidance.title}</strong>
             <p>{guidance.description}</p>
           </div>

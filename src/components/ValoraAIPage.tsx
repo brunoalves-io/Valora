@@ -592,7 +592,7 @@ export function ValoraAIPage() {
       <section className="ai-workspace">
         <aside className="panel ai-history">
           <button className="primary ai-new-chat" onClick={startNewConversation}>
-            + Nova conversa
+            <span className="button-plus">+</span> Nova conversa
           </button>
 
           <div className="ai-history-tabs">
@@ -657,8 +657,9 @@ export function ValoraAIPage() {
                         className="ai-conversation-delete"
                         onClick={() => requestRemoveConversation(conversation)}
                         title="Excluir conversa"
+                        aria-label="Excluir conversa"
                       >
-                        ×
+                        <InterfaceIcon name="close" />
                       </button>
                     </div>
                   ))

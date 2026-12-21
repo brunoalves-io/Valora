@@ -508,7 +508,7 @@ export function Dashboard({
               <span>{statusCopy.text}</span>
             </div>
             <button type="button" onClick={() => onNavigate("alerts")}>
-              Ver radar financeiro →
+              Ver radar financeiro <span className="link-chevron" aria-hidden="true"><InterfaceIcon name="chevron-right" /></span>
             </button>
           </section>
 
@@ -639,7 +639,7 @@ export function Dashboard({
               </div>
 
               <button className="executive-text-link" type="button" onClick={() => onNavigate("reports")}>
-                Abrir projeção completa →
+                Abrir projeção completa <span className="link-chevron" aria-hidden="true"><InterfaceIcon name="chevron-right" /></span>
               </button>
             </article>
 
@@ -839,7 +839,7 @@ export function Dashboard({
                     {aiLoading ? "Analisando..." : aiInsight ? "Atualizar análise" : "Gerar análise com IA"}
                   </button>
                   <button type="button" className="executive-ai-open" onClick={() => onNavigate("ai")}>
-                    Conversar →
+                    Conversar <span className="link-chevron" aria-hidden="true"><InterfaceIcon name="chevron-right" /></span>
                   </button>
                 </div>
               </div>

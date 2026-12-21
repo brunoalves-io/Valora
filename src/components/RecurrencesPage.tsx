@@ -423,7 +423,7 @@ export function RecurrencesPage() {
               else openNewRule();
             }}
           >
-            {showForm ? "Fechar" : "+ Nova recorrência"}
+            {showForm ? "Fechar" : <><span className="button-plus">+</span> Nova recorrência</>}
           </button>
         </div>
       </header>

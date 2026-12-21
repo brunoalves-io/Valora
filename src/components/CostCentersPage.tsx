@@ -171,7 +171,7 @@ export function CostCentersPage() {
             else openNewCostCenter();
           }}
         >
-          {showForm ? "Fechar" : "+ Novo centro"}
+          {showForm ? "Fechar" : <><span className="button-plus">+</span> Novo centro</>}
         </button>
       </header>
 

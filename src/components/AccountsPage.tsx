@@ -254,7 +254,7 @@ export function AccountsPage() {
             else openNewAccount();
           }}
         >
-          {showForm ? "Fechar" : "+ Nova conta"}
+          {showForm ? "Fechar" : <><span className="button-plus">+</span> Nova conta</>}
         </button>
       </header>
 

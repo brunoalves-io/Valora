@@ -246,7 +246,7 @@ export function FinancialObligationsPage({ type }: { type: ObligationType }) {
           <p>{isExpense ? "Acompanhe vencimentos, atrasos e pagamentos." : "Acompanhe valores previstos, atrasados e recebidos."}</p>
         </div>
         <button className="primary" onClick={() => setShowForm((value) => !value)}>
-          {showForm ? "Fechar" : "+ Nova " + itemLabel}
+          {showForm ? "Fechar" : <><span className="button-plus">+</span> Nova {itemLabel}</>}
         </button>
       </header>
 

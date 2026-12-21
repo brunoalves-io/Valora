@@ -1,3 +1,4 @@
+import { InterfaceIcon } from "./InterfaceIcon";
 
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { ConfirmDialog } from "./ConfirmDialog";
@@ -593,7 +594,7 @@ export function ProposalsPage() {
             else openNewProposal();
           }}
         >
-          {showForm ? "Fechar" : "+ Nova proposta"}
+          {showForm ? "Fechar" : <><span className="button-plus">+</span> Nova proposta</>}
         </button>
       </header>
 
@@ -685,7 +686,7 @@ export function ProposalsPage() {
                 <span>Quantidade × valor unitário</span>
               </div>
               <button type="button" className="ghost compact-button" onClick={addItem}>
-                + Adicionar item
+                <span className="button-plus">+</span> Adicionar item
               </button>
             </div>
 
@@ -736,8 +737,9 @@ export function ProposalsPage() {
                     className="remove-item"
                     onClick={() => removeItem(index)}
                     title="Remover item"
+                    aria-label="Remover item"
                   >
-                    ×
+                    <InterfaceIcon name="close" />
                   </button>
                 </div>
               );

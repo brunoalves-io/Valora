@@ -488,14 +488,14 @@ export function CardsPage() {
               else openNewCard();
             }}
           >
-            {showCardForm ? "Fechar cadastro" : "+ Novo cartão"}
+            {showCardForm ? "Fechar cadastro" : <><span className="button-plus">+</span> Novo cartão</>}
           </button>
           <button
             className="primary"
             onClick={() => setShowPurchaseForm((value) => !value)}
             disabled={activeCards.length === 0}
           >
-            {showPurchaseForm ? "Fechar compra" : "+ Nova compra"}
+            {showPurchaseForm ? "Fechar compra" : <><span className="button-plus">+</span> Nova compra</>}
           </button>
         </div>
       </header>

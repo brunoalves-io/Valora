@@ -1,3 +1,4 @@
+import { InterfaceIcon } from "./InterfaceIcon";
 
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { ConfirmDialog } from "./ConfirmDialog";
@@ -251,7 +252,7 @@ export function CategoriesPage() {
             else openNewCategory();
           }}
         >
-          {showForm ? "Fechar" : "+ Nova categoria"}
+          {showForm ? "Fechar" : <><span className="button-plus">+</span> Nova categoria</>}
         </button>
       </header>
 
@@ -339,13 +340,13 @@ export function CategoriesPage() {
                 {categories.map((category) => (
                   <tr key={category.id}>
                     <td>
-                      <strong>{category.parent_id ? "↳ " : ""}{category.name}</strong>
+                      <strong>{category.parent_id ? <span className="subitem-mark" aria-hidden="true"><InterfaceIcon name="subitem" /></span> : null}{category.name}</strong>
                       {category.parent_id && <small className="cell-subtitle">Dentro de {parentMap.get(category.parent_id) ?? "Categoria"}</small>}
                     </td>
                     <td><span className={"pill " + category.type}>{typeLabels[category.type]}</span></td>
                     <td>{dreGroupLabels[category.dre_group ?? defaultDreGroup(category.type)]}</td>
                     <td>{category.parent_id ? "Subcategoria" : "Principal"}</td>
-                    <td>{category.active ? "Ativa" : "Inativa"}</td>
+                    <td><span className={"pill " + (category.active ? "active" : "inactive")}>{category.active ? "Ativa" : "Inativa"}</span></td>
                     <td className="right">
                       <div className="record-actions right">
                         <button className="table-action edit" onClick={() => editCategory(category)}>

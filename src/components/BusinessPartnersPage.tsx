@@ -319,7 +319,7 @@ export function BusinessPartnersPage({ view }: { view: ViewKind }) {
             else openNewPartner();
           }}
         >
-          {showForm ? "Fechar" : "+ Novo " + singular}
+          {showForm ? "Fechar" : <><span className="button-plus">+</span> Novo {singular}</>}
         </button>
       </header>
 
@@ -495,7 +495,7 @@ export function BusinessPartnersPage({ view }: { view: ViewKind }) {
                           <small className="cell-subtitle">{partner.phone}</small>
                         )}
                       </td>
-                      <td>{partner.document || "—"}</td>
+                      <td className="nowrap">{partner.document || "—"}</td>
                       <td>{money.format(totals.pending)}</td>
                       <td>{money.format(totals.realized)}</td>
                       <td>

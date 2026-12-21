@@ -156,3 +156,28 @@ Só CSS: nenhuma classe, handler ou dado mudou.
 - **Agenda financeira:** as setas ↑↓ em texto viraram vetores de entrada e
   saída (`flow-in` e `flow-out`) em discos tingidos. O "+" de "Conectar banco"
   virou o vetor `plus`.
+
+### Pente fino (consistência)
+
+Revisão tela a tela em 1440 px (todas as páginas, abas de Relatórios e modais).
+
+- **Ícones vetoriais:** o "+" de todos os botões de criar virou vetor (o texto
+  "+" continua no nome acessível). As setas "→" viraram chevron, o "↳" das
+  subcategorias virou o vetor `subitem` e os "×" (IA, itens de proposta) viraram
+  o vetor `close`.
+- **Tabelas:** as ações ficam numa linha só (Lançamentos, Recorrências,
+  Clientes/Fornecedores, Categorias) e o CNPJ não quebra. O status virou pill
+  em Lançamentos e Categorias. "Pagar pela fatura" agora é uma dica discreta,
+  não parece botão.
+- **Campos compostos** (%, dias, R$, ícone + select): uma caixa só, com o foco
+  no conjunto. Todos os selects voltaram a mostrar a seta.
+- **Conexões bancárias:** os KPIs seguem o padrão das outras telas e o
+  monograma da instituição ficou num bloco neutro.
+- **Conciliação:** as quatro etapas usam o mesmo marcador numerado.
+- **Relatórios:** as tabelas lado a lado empilham abaixo de 1600 px (antes
+  cortavam colunas) e os atalhos de período viraram chips. Os presets de
+  cenário ficaram em vidro.
+- **Outros:** as ações dos cartões de Centros de custo seguem o padrão de
+  Contas, o selo "Líder" usa o tom da marca, as seções de Configurações não
+  têm mais faixa interna, a tabela de Propostas cabe na tela e a navegação
+  lateral faz um fade em vez de cortar.

@@ -542,3 +542,195 @@ td button.primary:hover:not(:disabled) { background: rgb(29 122 85 / 10%); }
 }
 .confirm-dialog-confirm.confirm-dialog-confirm--primary:hover:not(:disabled) { background: var(--glass-action-hover); background-color: #176647; }
 .confirm-dialog-confirm.confirm-dialog-confirm--danger { color: #fff; }
+
+/* --- 21. Consistency pass ------------------------------------------------------
+   Icons, composite fields, tables and small components that drifted from the
+   system. Visual only. */
+
+/* Leading "+" in create buttons: the text stays (accessible name), the glyph is a vector. */
+.button-plus {
+  display: inline-block;
+  width: 1rem;
+  height: 1rem;
+  margin-right: .125rem;
+  vertical-align: -.1875rem;
+  overflow: hidden;
+  white-space: nowrap;
+  text-indent: 2rem;
+  line-height: 1rem;
+  background: currentColor;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round'%3E%3Cpath d='M12 5v14M5 12h14'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round'%3E%3Cpath d='M12 5v14M5 12h14'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+@media (forced-colors: active) { .button-plus { text-indent: 0; overflow: visible; background: none; -webkit-mask: none; mask: none; width: auto; height: auto; } }
+.button-icon { display: inline-grid; place-items: center; }
+.button-icon svg { width: 1rem; height: 1rem; stroke-width: 2.2; }
+
+/* Text links with a trailing chevron stay on one line. */
+.link-chevron { display: inline-grid; place-items: center; width: .875rem; height: .875rem; margin-left: .125rem; vertical-align: -.125rem; }
+.link-chevron svg { width: .875rem; height: .875rem; stroke-width: 2.4; }
+:is(.executive-status-banner, .executive-alert, .dashboard-alert) button,
+.executive-text-link, .executive-ai-open { white-space: nowrap; display: inline-flex; align-items: center; gap: .125rem; }
+
+/* Small icon-only buttons. */
+.ai-conversation-delete { display: inline-grid; place-items: center; border-radius: 999px; color: var(--valora-muted); opacity: .7; }
+.ai-conversation-delete:hover, .ai-conversation-delete:focus-visible { opacity: 1; background: rgb(15 27 45 / 7%); color: var(--valora-danger); }
+:is(.ai-conversation-delete, .remove-item) svg { width: 1rem; height: 1rem; stroke-width: 2; }
+.remove-item { display: inline-grid; place-items: center; font-size: 0; }
+.subitem-mark { display: inline-grid; place-items: center; width: 1rem; height: 1rem; margin-right: .375rem; vertical-align: -.125rem; color: var(--valora-muted); }
+.subitem-mark svg { width: 1rem; height: 1rem; stroke-width: 2; }
+
+/* Tables: actions never wrap into a second line; identifiers never break. */
+.workspace td .record-actions { flex-wrap: nowrap; white-space: nowrap; gap: .25rem; }
+.workspace td.nowrap { white-space: nowrap; }
+.workspace td .proposal-actions { flex-wrap: wrap; justify-content: flex-end; row-gap: .375rem; }
+.workspace .proposal-convert input { width: 9.5rem; }
+.card-bill-hint { padding: 0; border: 0; background: none; color: var(--valora-muted); font-size: var(--valora-text-small); font-weight: 500; }
+
+/* Status pills used for active / inactive records. */
+.pill.active { background: var(--valora-success-soft); color: var(--valora-success); border-color: rgb(29 122 85 / 14%); }
+.pill.inactive { background: rgb(15 27 45 / 6%); color: var(--valora-muted); border-color: rgb(15 27 45 / 8%); }
+
+/* Composite fields (affix + input, icon + select): the wrapper is the one field. */
+.workspace :is(.planning-percent-input, .scenario-number-input, .scenario-money-input, .reconciliation-account-select, .reconciliation-search) {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  padding: 0 .875rem;
+  border: 1px solid rgb(15 27 45 / 16%);
+  border-radius: var(--glass-radius-control);
+  background: rgb(255 255 255 / 80%);
+  box-shadow: inset 0 1px 2px rgb(16 34 56 / 4%);
+}
+.workspace :is(.planning-percent-input, .scenario-number-input, .scenario-money-input, .reconciliation-account-select, .reconciliation-search):focus-within {
+  border-color: var(--valora-success);
+  background: #fff;
+  box-shadow: 0 0 0 4px rgb(73 195 144 / 24%);
+}
+.workspace :is(.planning-percent-input, .scenario-number-input, .scenario-money-input, .reconciliation-account-select, .reconciliation-search) :is(input, select),
+.workspace :is(.planning-percent-input, .scenario-number-input, .scenario-money-input, .reconciliation-account-select, .reconciliation-search) :is(input, select):focus {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding-inline: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  outline: none !important;
+  background-color: transparent !important;
+  box-shadow: none !important;
+}
+.workspace :is(.planning-percent-input, .scenario-number-input, .scenario-money-input) > :is(span, small, b) {
+  flex: 0 0 auto;
+  border: 0;
+  background: none;
+  padding: 0;
+  color: var(--valora-muted);
+  font-size: var(--valora-text-small);
+  font-weight: 600;
+}
+
+/* Reconciliation: one step marker style for all four steps. */
+.reconciliation-step-caption { display: flex; align-items: center; gap: .5rem; }
+.reconciliation-step-number {
+  display: inline-grid;
+  place-items: center;
+  width: 1.375rem;
+  height: 1.375rem;
+  margin-right: .5rem;
+  border-radius: 999px;
+  background: rgb(29 122 85 / 10%);
+  color: var(--valora-success);
+  font-size: .75rem;
+  font-weight: 700;
+}
+.reconciliation-step-caption .reconciliation-step-number { margin-right: 0; }
+
+/* Bank connections: KPI tiles match every other page; monogram tile is neutral glass. */
+.workspace .bank-connection-stats article {
+  border: 1px solid rgb(255 255 255 / 70%);
+  border-radius: var(--glass-radius);
+  background: var(--glass-fill);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  box-shadow: var(--glass-shadow);
+}
+.workspace .bank-connection-stats span { color: var(--valora-muted); font-weight: 500; }
+.workspace .bank-connection-stats strong {
+  font-size: clamp(1.5rem, 1.3rem + .4vw, 1.875rem);
+  font-weight: 650;
+  letter-spacing: -.02em;
+  color: var(--valora-text-strong);
+}
+.bank-connection-card .bank-institution-logo {
+  border: 0;
+  border-radius: .875rem;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 70%), 0 4px 12px -6px rgb(16 34 56 / 35%);
+}
+.bank-connection-card .bank-institution-logo > span {
+  background: linear-gradient(160deg, #eef3f8, #dfe7f0);
+  color: var(--valora-text-strong);
+  font-weight: 700;
+}
+.bank-privacy-note { border-radius: var(--glass-radius-sm); background: rgb(255 255 255 / 55%); border-color: rgb(15 27 45 / 8%); }
+
+/* Reports: side-by-side tables need room; below 1600px they stack. Presets are chips. */
+@media (max-width: 1599px) { .report-grid.secondary { grid-template-columns: minmax(0, 1fr); } }
+.report-presets { gap: .5rem; }
+.report-presets .filter-tab {
+  min-height: 2rem;
+  padding: 0 .875rem;
+  border: 1px solid rgb(15 27 45 / 10%);
+  border-radius: 999px;
+  background: rgb(255 255 255 / 70%);
+  color: var(--valora-text);
+  font-size: var(--valora-text-small);
+  font-weight: 600;
+}
+.report-presets .filter-tab:hover { background: #fff; border-color: rgb(29 122 85 / 30%); color: var(--valora-success); }
+
+/* Scenario presets read as glass option tiles. */
+.scenario-presets button {
+  border: 1px solid rgb(255 255 255 / 70%);
+  border-radius: var(--glass-radius-sm);
+  background: var(--glass-fill-soft, rgb(255 255 255 / 60%));
+  box-shadow: 0 1px 2px rgb(16 34 56 / 6%), 0 8px 20px -14px rgb(16 34 56 / 30%);
+  text-align: left;
+}
+.scenario-presets button:hover { background: #fff; border-color: rgb(29 122 85 / 25%); }
+
+/* Cost-center cards: same action row as account cards (destructive at the end). */
+.management-card .record-actions { display: flex; justify-content: flex-start; gap: .25rem; }
+.management-card .record-actions > button.table-action { width: auto; flex: 0 0 auto; padding-inline: .75rem; }
+.management-card .record-actions > button.table-action.danger { margin-left: auto; }
+
+/* Team: the owner badge uses the brand tint like every other status. */
+.team-role.owner { background: var(--valora-success-soft); color: var(--valora-success); border: 1px solid rgb(29 122 85 / 16%); }
+.team-invite-button { align-self: end; }
+
+/* Sidebar: nav fades under the account block instead of being cut. */
+.sidebar nav {
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 .75rem, #000 calc(100% - 1.5rem), transparent 100%);
+  mask-image: linear-gradient(to bottom, transparent 0, #000 .75rem, #000 calc(100% - 1.5rem), transparent 100%);
+}
+/* Proposals: the table fits the content column; actions wrap inside their cell. */
+.workspace .proposals-table { min-width: 56rem; }
+.workspace .proposals-table td:last-child { min-width: 15rem; }
+.workspace td .proposal-actions { justify-content: flex-start; column-gap: .25rem; }
+/* Every single-value select shows its chevron, even where a legacy rule resets `background`. */
+.workspace select:not([multiple]):not([size]) {
+  padding-right: 2.25rem;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none' stroke='%234f5e73' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 4.5 6 7.5 9 4.5'/%3E%3C/svg%3E") !important;
+  background-repeat: no-repeat !important;
+  background-position: right .75rem center !important;
+  background-size: 12px !important;
+}
+/* Settings: section headings sit on the panel glass (no inner band). */
+.workspace .settings-section-heading {
+  margin: 0 0 var(--valora-space-4);
+  padding: 0 0 var(--valora-space-4);
+  border: 0;
+  border-bottom: 1px solid rgb(15 27 45 / 7%);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.workspace .proposals-table td:last-child { min-width: 26rem; }
