@@ -96,7 +96,7 @@ export function ConfirmDialog({
 
         {warning && (
           <div className={"confirm-dialog-warning confirm-dialog-warning--" + tone + (showWarningIcon ? "" : " confirm-dialog-warning--no-icon")}>
-            {showWarningIcon && <span aria-hidden="true">i</span>}
+            {showWarningIcon && <span aria-hidden="true"><StatusIcon kind="info" /></span>}
             <p>{warning}</p>
           </div>
         )}

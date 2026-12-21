@@ -1,3 +1,4 @@
+import { InterfaceIcon } from "./InterfaceIcon";
 import { useEffect, useMemo, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { useCompany } from "../contexts/CompanyContext";
@@ -584,7 +585,7 @@ export function BankConnectionsPage() {
             onClick={() => void openConnectWidget()}
             disabled={connecting || !config?.configured}
           >
-            <span aria-hidden="true">+</span>
+            <span className="button-icon" aria-hidden="true"><InterfaceIcon name="plus" /></span>
             {connecting ? "Abrindo conexão..." : "Conectar banco"}
           </button>
         )}

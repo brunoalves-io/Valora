@@ -1,3 +1,4 @@
+import { InterfaceIcon } from "./InterfaceIcon";
 import { useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
 import { useDialogFocus } from "./useDialogFocus";
 import { supabase } from "../lib/supabase";
@@ -315,7 +316,7 @@ export function StatementImportDialog({
             aria-label="Fechar importação"
             disabled={importing}
           >
-            ×
+            <InterfaceIcon name="close" />
           </button>
         </header>
 

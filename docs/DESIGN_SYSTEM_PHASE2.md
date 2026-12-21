@@ -140,3 +140,19 @@ Só CSS: nenhuma classe, handler ou dado mudou.
   `prefers-reduced-motion` respeitado.
 - **Layout:** a sidebar recolhida mantém 76 px, e em janelas de até 980 px a
   placa encosta na borda.
+
+### Modais e ícones (revisão)
+
+- **Um material só:** o cabeçalho, o corpo e o rodapé dos diálogos usam o
+  mesmo vidro, sem faixas brancas ou cinza. Os separadores são hairlines de 7%.
+- **Confirmação:** o ícone fica num medalhão circular de vidro tingido (vermelho
+  para excluir, verde para confirmar) com luz interna. O aviso de consequência
+  virou um poço neutro com o ícone vetorial `info`, no lugar da caixa amarela
+  com a letra "i".
+- **Fechar:** um único botão circular só com ícone (36 px) em todos os
+  diálogos e na ajuda. O glifo "×" virou o vetor `close`.
+- **Ctrl+K:** a linha do cabeçalho é o próprio campo de busca, sem caixa
+  dentro de caixa.
+- **Agenda financeira:** as setas ↑↓ em texto viraram vetores de entrada e
+  saída (`flow-in` e `flow-out`) em discos tingidos. O "+" de "Conectar banco"
+  virou o vetor `plus`.

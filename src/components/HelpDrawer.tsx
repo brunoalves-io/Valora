@@ -1,3 +1,4 @@
+import { InterfaceIcon } from "./InterfaceIcon";
 import { useEffect, useRef } from "react";
 
 type Props = {
@@ -57,7 +58,7 @@ export function HelpDrawer({ open, onClose }: Props) {
             onClick={onClose}
             aria-label="Fechar ajuda"
           >
-            ×
+            <InterfaceIcon name="close" />
           </button>
         </header>
 

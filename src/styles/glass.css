@@ -372,6 +372,104 @@ td button.primary:hover:not(:disabled) { background: rgb(29 122 85 / 10%); }
 .sidebar ::-webkit-scrollbar-thumb { border: 3px solid transparent; border-radius: 999px; background: rgb(255 255 255 / 16%) padding-box; }
 .workspace ::-webkit-scrollbar-track, .sidebar ::-webkit-scrollbar-track { background: transparent; }
 
+/* --- 17. Dialogs, refined ----------------------------------------------------
+   One material from header to footer (no white bands), vector icons in glass
+   medallions, a calm note instead of a coloured box, icon-only close buttons
+   with a 36px target. */
+:is(.ai-transaction-header, .transaction-organizer-header, .statement-import-header,
+  .categorization-rules-header, .help-drawer-header) {
+  background: transparent;
+  border-bottom: 1px solid rgb(15 27 45 / 7%);
+}
+:is(.ai-transaction-actions, .transaction-organizer-actions, .statement-import-actions,
+  .app-update-actions, .confirm-dialog-actions) {
+  background: transparent;
+  border-top: 1px solid rgb(15 27 45 / 7%);
+}
+.confirm-dialog-actions { border-top: 0; padding-top: var(--valora-space-2); padding-bottom: var(--valora-space-6); }
+.confirm-dialog { width: min(30rem, calc(100vw - 2rem)); }
+.confirm-dialog-content { gap: var(--valora-space-4); padding: var(--valora-space-6) var(--valora-space-6) var(--valora-space-4); align-items: start; }
+
+/* Medallion: a tinted glass disc with a soft inner light; the glyph carries the tone. */
+.confirm-dialog-icon {
+  width: 3rem;
+  height: 3rem;
+  flex: 0 0 3rem;
+  border-radius: 999px;
+  display: grid;
+  place-items: center;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 85%), inset 0 0 0 1px rgb(255 255 255 / 40%), 0 6px 16px -6px var(--medallion-shadow, rgb(16 34 56 / 25%));
+}
+.confirm-dialog-icon svg { width: 1.5rem; height: 1.5rem; stroke-width: 1.9; }
+.confirm-dialog-icon.confirm-dialog-icon--danger {
+  --medallion-shadow: rgb(168 47 65 / 40%);
+  background: radial-gradient(circle at 30% 25%, #fff 0%, #fde7ea 55%, #f8d2d8 100%);
+  color: var(--valora-danger);
+}
+.confirm-dialog-icon.confirm-dialog-icon--primary {
+  --medallion-shadow: rgb(29 122 85 / 40%);
+  background: radial-gradient(circle at 30% 25%, #fff 0%, #e3f5ec 55%, #cdebdc 100%);
+  color: var(--valora-success);
+}
+.confirm-dialog-kicker { margin-bottom: var(--valora-space-1); color: var(--valora-muted); font-weight: 600; }
+.confirm-dialog-copy h2 { font-size: 1.25rem; font-weight: 700; letter-spacing: -.015em; color: var(--valora-text-strong); }
+.confirm-dialog-copy p { margin-top: var(--valora-space-2); line-height: 1.55; overflow-wrap: anywhere; }
+
+/* Consequence note: neutral well with a small tinted info mark, not a yellow alarm box. */
+.confirm-dialog-warning {
+  grid-template-columns: 1.25rem minmax(0, 1fr);
+  gap: var(--valora-space-3);
+  align-items: start;
+  margin: 0 var(--valora-space-6) var(--valora-space-4);
+  padding: var(--valora-space-3) var(--valora-space-4);
+  border: 0;
+  border-radius: var(--glass-radius-sm);
+  background: rgb(15 27 45 / 4%);
+  box-shadow: inset 0 0 0 1px rgb(15 27 45 / 6%);
+}
+.confirm-dialog-warning.confirm-dialog-warning--danger { background: rgb(168 47 65 / 5%); box-shadow: inset 0 0 0 1px rgb(168 47 65 / 12%); }
+.confirm-dialog-warning.confirm-dialog-warning--primary { background: rgb(29 122 85 / 5%); box-shadow: inset 0 0 0 1px rgb(29 122 85 / 12%); }
+.confirm-dialog-warning > span {
+  width: 1.25rem;
+  height: 1.25rem;
+  margin-top: .0625rem;
+  border-radius: 0;
+  background: none;
+  color: var(--valora-danger);
+}
+.confirm-dialog-warning.confirm-dialog-warning--primary > span { background: none; color: var(--valora-success); }
+.confirm-dialog-warning > span svg { width: 1.25rem; height: 1.25rem; stroke-width: 1.9; }
+.confirm-dialog-warning p { color: var(--valora-text); font-size: var(--valora-text-body); line-height: 1.5; }
+
+/* Close buttons: one icon-only control everywhere. */
+:is(.transaction-organizer-close, .statement-import-close, .categorization-rules-close, .help-drawer-close) {
+  display: inline-grid;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: rgb(15 27 45 / 5%);
+  color: var(--valora-muted);
+  box-shadow: none;
+  font-size: 0;
+}
+:is(.transaction-organizer-close, .statement-import-close, .categorization-rules-close, .help-drawer-close):hover:not(:disabled) {
+  background: rgb(15 27 45 / 10%);
+  color: var(--valora-text-strong);
+}
+:is(.transaction-organizer-close, .statement-import-close, .categorization-rules-close, .help-drawer-close) svg {
+  width: 1.125rem;
+  height: 1.125rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+.button-icon svg { width: 1rem; height: 1rem; }
+
 /* --- 16. Fallbacks ----------------------------------------------------------- */
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   :root {
@@ -397,3 +495,35 @@ td button.primary:hover:not(:disabled) { background: rgb(29 122 85 / 10%); }
 @media (forced-colors: active) {
   .sidebar, .workspace .panel, .metric-card, .confirm-dialog, .command-palette { border: 1px solid CanvasText; backdrop-filter: none; }
 }
+
+/* --- 18. Command palette: the header row is the search field (Spotlight-like); no box inside a box. */
+.command-palette-header { gap: var(--valora-space-3); padding: var(--valora-space-4) var(--valora-space-5); border-bottom: 1px solid rgb(15 27 45 / 7%); background: transparent; }
+.command-palette-input-wrap { padding: 0; background: transparent; box-shadow: none; }
+.command-palette-search-icon { color: var(--valora-success); }
+.command-palette-input-wrap input,
+.command-palette-input-wrap input:focus,
+.command-palette-input-wrap input:focus-visible {
+  border: 0 !important;
+  outline: none !important;
+  box-shadow: none !important;
+  background: transparent !important;
+}
+.command-palette-item { border-radius: .75rem; }
+.command-palette-item.active { background: rgb(29 122 85 / 9%); box-shadow: inset 0 0 0 1px rgb(29 122 85 / 14%); }
+
+/* --- 19. Money-flow marks: vector arrows in tinted discs (in = green ↙, out = red ↗). */
+.executive-flow-icon {
+  width: 2rem;
+  height: 2rem;
+  flex: 0 0 2rem;
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 85%), inset 0 0 0 1px rgb(15 27 45 / 6%);
+}
+.executive-flow-icon .status-glyph { width: 1rem; height: 1rem; stroke-width: 2.2; }
+.executive-flow-icon.income { background: radial-gradient(circle at 30% 25%, #fff, #e1f4ea 70%); color: var(--valora-success); }
+.executive-flow-icon.expense { background: radial-gradient(circle at 30% 25%, #fff, #fbe4e8 70%); color: var(--valora-danger); }
+
+/* Dialog headings match the confirmation dialog weight. */
+:is(.ai-transaction-header, .transaction-organizer-header, .statement-import-header, .categorization-rules-header, .help-drawer-header) h2 { font-weight: 700; letter-spacing: -.015em; }

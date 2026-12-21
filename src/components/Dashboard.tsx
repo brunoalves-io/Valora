@@ -773,8 +773,8 @@ export function Dashboard({
                 <div className="executive-upcoming-list">
                   {upcoming.map((item, index) => (
                     <div className="executive-upcoming-item" key={`${item.due_date}-${item.description}-${index}`}>
-                      <span className={"executive-flow-icon " + item.type}>
-                        {item.type === "income" ? "↑" : "↓"}
+                      <span className={"executive-flow-icon " + item.type} aria-hidden="true">
+                        <StatusIcon kind={item.type === "income" ? "flow-in" : "flow-out"} className="status-glyph" />
                       </span>
                       <div>
                         <strong>{item.description}</strong>
