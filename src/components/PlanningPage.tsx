@@ -530,7 +530,7 @@ export function PlanningPage() {
     <>
       <header className="page-header split planning-header">
         <div>
-          <p className="eyebrow">PLANEJAMENTO</p>
+          <p className="eyebrow">Planejamento</p>
           <h1>Orçamentos e metas</h1>
           <p>Defina limites mensais, acompanhe o comprometimento e antecipe desvios.</p>
         </div>

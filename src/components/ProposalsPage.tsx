@@ -582,7 +582,7 @@ export function ProposalsPage() {
     <>
       <header className="page-header split">
         <div>
-          <p className="eyebrow">COMERCIAL</p>
+          <p className="eyebrow">Comercial</p>
           <h1>Propostas</h1>
           <p>Monte orçamentos, acompanhe aprovações e transforme vendas em contas a receber.</p>
         </div>

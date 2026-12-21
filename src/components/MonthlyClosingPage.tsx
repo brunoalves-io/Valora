@@ -520,7 +520,7 @@ export function MonthlyClosingPage() {
     <>
       <header className="page-header split monthly-close-header">
         <div>
-          <p className="eyebrow">PERFORMANCE</p>
+          <p className="eyebrow">Performance</p>
           <h1>Fechamento mensal</h1>
           <p>
             Congele a fotografia gerencial do mês e acompanhe a evolução da empresa ao longo do tempo.
@@ -575,7 +575,7 @@ export function MonthlyClosingPage() {
           </span>
         </div>
         {selectedClosing && (
-          <b>FECHADO</b>
+          <b>Fechado</b>
         )}
       </section>
 
@@ -638,7 +638,7 @@ export function MonthlyClosingPage() {
         <article className="panel monthly-performance-panel">
           <div className="panel-title monthly-close-panel-title">
             <div>
-              <span className="monthly-close-kicker">HISTÓRICO FECHADO</span>
+              <span className="monthly-close-kicker">Histórico fechado</span>
               <h2>Performance mensal</h2>
               <p>Receitas, despesas e resultado dos últimos fechamentos.</p>
             </div>
@@ -701,7 +701,7 @@ export function MonthlyClosingPage() {
         <article className="panel monthly-health-panel">
           <div className="panel-title monthly-close-panel-title">
             <div>
-              <span className="monthly-close-kicker">SAÚDE FINANCEIRA</span>
+              <span className="monthly-close-kicker">Saúde financeira</span>
               <h2>Posição no fechamento</h2>
               <p>Inadimplência, orçamento e metas.</p>
             </div>
@@ -752,7 +752,7 @@ export function MonthlyClosingPage() {
         <article className="panel monthly-dre-panel">
           <div className="panel-title monthly-close-panel-title">
             <div>
-              <span className="monthly-close-kicker">DRE GERENCIAL</span>
+              <span className="monthly-close-kicker">DRE gerencial</span>
               <h2>Resultado consolidado</h2>
               <p>Estrutura de resultado congelada no snapshot do mês.</p>
             </div>
@@ -788,7 +788,7 @@ export function MonthlyClosingPage() {
         <article className="panel monthly-budget-panel">
           <div className="panel-title monthly-close-panel-title">
             <div>
-              <span className="monthly-close-kicker">PLANEJADO × REAL</span>
+              <span className="monthly-close-kicker">Planejado × real</span>
               <h2>Orçamentos</h2>
               <p>Limites mais pressionados ao final do mês.</p>
             </div>
@@ -831,7 +831,7 @@ export function MonthlyClosingPage() {
         <article className="panel monthly-goals-panel">
           <div className="panel-title monthly-close-panel-title">
             <div>
-              <span className="monthly-close-kicker">OBJETIVOS</span>
+              <span className="monthly-close-kicker">Objetivos</span>
               <h2>Metas do mês</h2>
               <p>Resultado final contra o que foi planejado.</p>
             </div>
@@ -871,7 +871,7 @@ export function MonthlyClosingPage() {
         <article className="panel monthly-category-panel">
           <div className="panel-title monthly-close-panel-title">
             <div>
-              <span className="monthly-close-kicker">COMPOSIÇÃO</span>
+              <span className="monthly-close-kicker">Composição</span>
               <h2>Maiores despesas</h2>
               <p>Categorias que mais consumiram recursos no mês.</p>
             </div>
@@ -896,7 +896,7 @@ export function MonthlyClosingPage() {
 
         <article className="panel monthly-ai-panel">
           <div className="monthly-ai-copy">
-            <span className="monthly-close-kicker light">VALORA IA</span>
+            <span className="monthly-close-kicker light">Valora IA</span>
             <h2>Resumo executivo do fechamento</h2>
             <p>
               Uma leitura gerencial do resultado, mudanças em relação ao mês anterior,

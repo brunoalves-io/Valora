@@ -304,7 +304,7 @@ export function BusinessPartnersPage({ view }: { view: ViewKind }) {
     <>
       <header className="page-header split">
         <div>
-          <p className="eyebrow">RELACIONAMENTOS</p>
+          <p className="eyebrow">Relacionamentos</p>
           <h1>{title}</h1>
           <p>
             {isCustomer

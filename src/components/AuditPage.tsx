@@ -187,7 +187,7 @@ export function AuditPage() {
     <>
       <header className="page-header">
         <div>
-          <p className="eyebrow">SEGURANÇA</p>
+          <p className="eyebrow">Segurança</p>
           <h1>Auditoria</h1>
           <p>Veja quem alterou o quê e quando dentro da empresa.</p>
         </div>

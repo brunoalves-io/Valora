@@ -1,3 +1,4 @@
+import { InterfaceIcon } from "./InterfaceIcon";
 import { useEffect, useMemo, useState } from "react";
 import { StatusIcon } from "./StatusIcon";
 import { useCompany } from "../contexts/CompanyContext";
@@ -477,7 +478,7 @@ export function Dashboard({
     <>
       <header className="page-header split executive-dashboard-header">
         <div>
-          <p className="eyebrow">DASHBOARD EXECUTIVO</p>
+          <p className="eyebrow">Dashboard executivo</p>
           <h1>{activeCompany?.name}</h1>
           <p>Caixa, desempenho, riscos e planejamento em uma única visão de decisão.</p>
         </div>
@@ -486,7 +487,8 @@ export function Dashboard({
             Planejamento
           </button>
           <button className="primary" onClick={() => onNavigate("ai")}>
-            ✦ Abrir Valora IA
+            <span className="button-icon" aria-hidden="true"><InterfaceIcon name="sparkle" /></span>
+            Abrir Valora IA
           </button>
         </div>
       </header>
@@ -549,7 +551,7 @@ export function Dashboard({
             <article className="panel executive-trend-panel">
               <div className="panel-title executive-panel-title">
                 <div>
-                  <span className="executive-kicker">DESEMPENHO</span>
+                  <span className="executive-kicker">Desempenho</span>
                   <h2>Receitas × despesas</h2>
                   <p>Realizado em regime de caixa nos últimos 6 meses.</p>
                 </div>
@@ -596,7 +598,7 @@ export function Dashboard({
             <article className="panel executive-cash-panel">
               <div className="panel-title executive-panel-title">
                 <div>
-                  <span className="executive-kicker">PRÓXIMOS 30 DIAS</span>
+                  <span className="executive-kicker">Próximos 30 dias</span>
                   <h2>Pressão sobre o caixa</h2>
                   <p>Entradas e saídas já previstas.</p>
                 </div>
@@ -644,7 +646,7 @@ export function Dashboard({
             <article className="panel executive-planning-panel">
               <div className="panel-title executive-panel-title">
                 <div>
-                  <span className="executive-kicker">PLANEJAMENTO</span>
+                  <span className="executive-kicker">Planejamento</span>
                   <h2>Orçamentos mais pressionados</h2>
                   <p>Consumo realizado + compromissos previstos do mês.</p>
                 </div>
@@ -690,7 +692,7 @@ export function Dashboard({
             <article className="panel executive-goals-panel">
               <div className="panel-title executive-panel-title">
                 <div>
-                  <span className="executive-kicker">METAS</span>
+                  <span className="executive-kicker">Metas</span>
                   <h2>Objetivos do mês</h2>
                   <p>Realizado e projeção contra o plano.</p>
                 </div>
@@ -724,7 +726,7 @@ export function Dashboard({
             <article className="panel executive-alerts-panel">
               <div className="panel-title executive-panel-title">
                 <div>
-                  <span className="executive-kicker">RADAR</span>
+                  <span className="executive-kicker">Radar</span>
                   <h2>Alertas prioritários</h2>
                   <p>O que merece atenção agora.</p>
                 </div>
@@ -735,7 +737,7 @@ export function Dashboard({
 
               {priorityAlerts.length === 0 ? (
                 <div className="executive-radar-clear">
-                  <i>✓</i>
+                  <i><StatusIcon kind="check" /></i>
                   <div>
                     <strong>Nenhum alerta prioritário.</strong>
                     <span>O radar financeiro está limpo neste momento.</span>
@@ -759,7 +761,7 @@ export function Dashboard({
             <article className="panel executive-upcoming-panel">
               <div className="panel-title executive-panel-title">
                 <div>
-                  <span className="executive-kicker">AGENDA FINANCEIRA</span>
+                  <span className="executive-kicker">Agenda financeira</span>
                   <h2>Próximos impactos</h2>
                   <p>Lançamentos pendentes mais próximos.</p>
                 </div>
@@ -793,7 +795,7 @@ export function Dashboard({
 
             <article className="panel executive-insights-panel">
               <div className="executive-insights-copy">
-                <span className="executive-kicker light">LEITURA EXECUTIVA</span>
+                <span className="executive-kicker light">Leitura executiva</span>
                 <h2>O que os números estão dizendo</h2>
                 <p>
                   Sinais automáticos extraídos do caixa, desempenho e planejamento atual.
@@ -810,7 +812,7 @@ export function Dashboard({
 
               <div className="executive-ai-box">
                 <div className="executive-ai-box-head">
-                  <span>✦</span>
+                  <span aria-hidden="true"><InterfaceIcon name="sparkle" /></span>
                   <div>
                     <strong>Valora IA</strong>
                     <small>Análise executiva sob demanda</small>

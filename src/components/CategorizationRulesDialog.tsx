@@ -268,7 +268,7 @@ export function CategorizationRulesDialog({
         >
           <header className="categorization-rules-header">
             <div>
-              <span>ORGANIZAÇÃO AUTOMÁTICA</span>
+              <span>Organização automática</span>
               <h2 id="categorization-rules-title">Regras de categorização</h2>
               <p>
                 Defina padrões para o Valora classificar movimentações bancárias de forma consistente.

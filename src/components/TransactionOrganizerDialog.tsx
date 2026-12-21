@@ -466,7 +466,7 @@ export function TransactionOrganizerDialog({
       >
         <header className="transaction-organizer-header">
           <div>
-            <span>ORGANIZAÇÃO DO LANÇAMENTO</span>
+            <span>Organização do lançamento</span>
             <h2 id="transaction-organizer-title">{transaction.description}</h2>
             <p>Use tags para classificar e anexe comprovantes ou documentos relacionados.</p>
           </div>

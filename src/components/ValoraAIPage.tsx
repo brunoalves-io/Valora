@@ -1,3 +1,4 @@
+import { InterfaceIcon } from "./InterfaceIcon";
 
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { ConfirmDialog } from "./ConfirmDialog";
@@ -580,7 +581,7 @@ export function ValoraAIPage() {
     <>
       <header className="page-header split ai-page-header">
         <div>
-          <p className="eyebrow">INTELIGÊNCIA FINANCEIRA</p>
+          <p className="eyebrow">Inteligência financeira</p>
           <h1>Valora IA</h1>
           <p>
             Converse com os dados financeiros da {activeCompany?.name ?? "empresa"}.
@@ -742,7 +743,7 @@ export function ValoraAIPage() {
               <div className="ai-chat-empty">Abrindo conversa...</div>
             ) : !hasMessages ? (
               <div className="ai-welcome">
-                <div className="ai-welcome-mark">✦</div>
+                <div className="ai-welcome-mark" aria-hidden="true"><InterfaceIcon name="sparkle" /></div>
                 <h2>Consulte, planeje ou prepare uma ação financeira</h2>
                 <p>
                   Posso analisar os números da empresa e também preparar lançamentos,

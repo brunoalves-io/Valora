@@ -21,7 +21,7 @@
   border-color: #2c3c52;
 }
 .company-switcher-label { font-size: var(--valora-text-caption); font-weight: 600; color: #b1bed0; letter-spacing: .05em; }
-.company-role-badge { font-size: .6875rem; font-weight: 600; line-height: 1.4; }
+.company-role-badge { font-size: var(--valora-text-caption); font-weight: 600; line-height: 1.4; }
 .company-switcher-trigger {
   min-height: 3.25rem;
   padding: var(--valora-space-2);
@@ -51,7 +51,7 @@
   border-color: #4d607b;
   color: #c4d0e0;
   background: #101a2b;
-  font-size: .6875rem;
+  font-size: var(--valora-text-caption);
   font-weight: 400;
 }
 .sidebar nav {
@@ -95,7 +95,7 @@
 .nav-alert-badge {
   min-width: 1.375rem;
   height: 1.375rem;
-  font-size: .6875rem;
+  font-size: var(--valora-text-caption);
   font-weight: 600;
   background: #a82f41;
 }
@@ -179,7 +179,7 @@
   .sidebar-command-trigger { width: 100%; grid-template-columns: 1fr; place-items: center; margin-inline: 0; }
   .nav-item, .settings { justify-content: center; padding: var(--valora-space-2); }
   .nav-section { margin-bottom: var(--valora-space-2); }
-  .nav-alert-badge { position: absolute; top: 0; right: 0; display: inline-grid; min-width: 1.125rem; height: 1.125rem; font-size: .625rem; }
+  .nav-alert-badge { position: absolute; top: 0; right: 0; display: inline-grid; min-width: 1.125rem; height: 1.125rem; font-size: var(--valora-text-caption); }
   .company-menu { position: fixed; inset: 5.5rem auto auto 5.25rem; width: min(22rem, calc(100vw - 6rem)); min-width: 0; max-height: calc(100dvh - 6.5rem); }
   .workspace { padding: var(--valora-space-6) var(--valora-space-4) var(--valora-space-8); }
 }

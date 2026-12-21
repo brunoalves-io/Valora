@@ -358,7 +358,7 @@ export function CompanySettingsPage() {
     <>
       <header className="page-header split settings-page-header">
         <div>
-          <p className="eyebrow">ADMINISTRAÇÃO</p>
+          <p className="eyebrow">Administração</p>
           <h1>Configurações da empresa</h1>
           <p>Centralize os dados cadastrais e a identidade da empresa no Valora.</p>
         </div>

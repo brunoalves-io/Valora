@@ -46,7 +46,7 @@ export function HelpDrawer({ open, onClose }: Props) {
       >
         <header className="help-drawer-header">
           <div>
-            <span>AJUDA RÁPIDA</span>
+            <span>Ajuda rápida</span>
             <h2 id="help-drawer-title">Como se orientar no Valora</h2>
             <p>Atalhos e referências para concluir tarefas sem precisar decorar caminhos.</p>
           </div>

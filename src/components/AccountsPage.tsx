@@ -243,7 +243,7 @@ export function AccountsPage() {
     <>
       <header className="page-header split">
         <div>
-          <p className="eyebrow">FINANCEIRO</p>
+          <p className="eyebrow">Financeiro</p>
           <h1>Contas e caixas</h1>
           <p>Organize onde o dinheiro da empresa entra, sai e permanece.</p>
         </div>

@@ -476,7 +476,7 @@ export function CardsPage() {
     <>
       <header className="page-header split">
         <div>
-          <p className="eyebrow">FINANCEIRO</p>
+          <p className="eyebrow">Financeiro</p>
           <h1>Cartões</h1>
           <p>Controle limites, compras parceladas, faturas e pagamentos.</p>
         </div>

@@ -240,7 +240,7 @@ export function CategoriesPage() {
     <>
       <header className="page-header split">
         <div>
-          <p className="eyebrow">ORGANIZAÇÃO</p>
+          <p className="eyebrow">Organização</p>
           <h1>Categorias</h1>
           <p>Estruture receitas e despesas com categorias e subcategorias.</p>
         </div>

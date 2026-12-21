@@ -2,7 +2,7 @@
    Feature selectors intentionally preserve domain handlers and data formatting. */
 .workspace > .workspace-content { max-width: 160rem; }
 .workspace-content > * { min-width: 0; }
-.sidebar-collapse-toggle { position: absolute; top: 20px; right: 12px; width: 36px; height: 44px; display: grid; place-items: center; background: transparent; border: 1px solid transparent; border-radius: 8px; color: #c4d0e0; }
+.sidebar-collapse-toggle { position: absolute; top: 20px; right: 12px; width: 36px; height: 44px; display: grid; place-items: center; background: transparent; border: 1px solid transparent; border-radius: var(--valora-radius-sm); color: #c4d0e0; }
 .sidebar-collapse-toggle:hover { background: #1b2b43; border-color: #40526a; }
 .sidebar nav { scroll-padding-block: 12px; }
 .company-switcher-name { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -44,7 +44,7 @@ button.table-action.danger:hover:not(:disabled), button.danger-action:hover:not(
 .record-actions, .proposal-actions, .settlement-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .record-actions.right { justify-content: flex-end; }
 .status-badge, .bank-status, .audit-action, .converted-badge, .self-badge {
-  font-size: var(--valora-text-caption); font-weight: 600; line-height: 1.5;
+  font-size: var(--valora-text-caption); font-weight: var(--valora-weight-semibold); line-height: 1.5;
   color: var(--valora-muted); padding: 4px 8px;
 }
 .pill.income, .pill.paid, .status-badge.active, .bank-status.active { background: var(--valora-primary-soft); color: var(--valora-primary-ink); }
@@ -97,7 +97,7 @@ button.table-action.danger:hover:not(:disabled), button.danger-action:hover:not(
 .planning-budget-info > div:first-child strong, .planning-budget-status strong,
 .planning-goal-values strong, .planning-goal-head strong { font-size: var(--valora-text-body); }
 .planning-goal-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); }
-.projection-chart-label, .scenario-chart-label { font-size: 12px; fill: var(--valora-muted); }
+.projection-chart-label, .scenario-chart-label { font-size: var(--valora-text-small); fill: var(--valora-muted); }
 .projection-chart-scroll, .scenario-chart-scroll { max-width: 100%; }
 .scenario-comparison-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); }
 .credit-card-values small, .credit-card-footer, .credit-card-number { font-size: var(--valora-text-small); }
@@ -117,7 +117,7 @@ button.table-action.danger:hover:not(:disabled), button.danger-action:hover:not(
 .monthly-history-column > span, .monthly-history-column > strong {
   font-size: var(--valora-text-small); color: var(--valora-muted); line-height: 1.5;
 }
-.executive-kicker, .monthly-close-kicker { font-size: var(--valora-text-caption); font-weight: 600; letter-spacing: .06em; }
+.executive-kicker, .monthly-close-kicker { font-size: var(--valora-text-caption); font-weight: var(--valora-weight-semibold); letter-spacing: .01em; }
 .executive-budget-head strong, .executive-cash-flow strong, .executive-goal-item strong,
 .executive-upcoming-item strong, .executive-alert-item strong, .monthly-health-list strong,
 .monthly-dre-row, .monthly-budget-item strong, .monthly-goal-item strong,
@@ -133,7 +133,7 @@ button.table-action.danger:hover:not(:disabled), button.danger-action:hover:not(
 .executive-ai-box-head small { color: #c3cfdf; font-size: var(--valora-text-small); }
 .executive-ai-error { font-size: var(--valora-text-small); }
 .executive-ai-generate, .executive-ai-open, .executive-empty-action button,
-.executive-text-link, .executive-status-banner button { min-height: 44px; font-size: var(--valora-text-small); font-weight: 600; }
+.executive-text-link, .executive-status-banner button { min-height: 44px; font-size: var(--valora-text-small); font-weight: var(--valora-weight-semibold); }
 .executive-ai-actions { flex-wrap: wrap; }
 .monthly-ai-copy p, .monthly-ai-empty, .monthly-ai-summary { color: #c3cfdf !important; font-size: var(--valora-text-body); }
 
@@ -153,7 +153,7 @@ button.table-action.danger:hover:not(:disabled), button.danger-action:hover:not(
 .bank-privacy-note strong, .bank-provider-setup p, .bank-provider-setup code,
 .bank-provider-setup > div:nth-child(2) > span, .bank-provider-badge,
 .transaction-list-toolbar > span { font-size: var(--valora-text-small); color: var(--valora-muted); }
-.bank-connection-stats strong { font-size: 1.75rem; font-weight: 600; margin-block: 8px; }
+.bank-connection-stats strong { font-size: 1.75rem; font-weight: var(--valora-weight-semibold); margin-block: 8px; }
 .bank-account-balance strong { font-size: 1.125rem; }
 .bank-account-footer { border-top-style: solid; gap: 16px; }
 .bank-external-account { padding: 20px; }
@@ -298,9 +298,9 @@ td:has(> .record-actions) { vertical-align: middle; }
 .ai-history-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 0 0 16px; flex-shrink: 0; }
 .ai-history-tabs button {
   min-width: 0; min-height: 44px; padding: 8px;
-  white-space: nowrap; line-height: 1.25; font-weight: 600;
+  white-space: nowrap; line-height: 1.25; font-weight: var(--valora-weight-semibold);
 }
-.ai-history-tabs button > span { font-size: 12px; min-width: 20px; height: 20px; color: var(--valora-warning); background: var(--valora-warning-soft); }
+.ai-history-tabs button > span { font-size: var(--valora-text-small); min-width: 20px; height: 20px; color: var(--valora-warning); background: var(--valora-warning-soft); }
 .ai-history-heading { padding: 0 4px 8px; }
 .ai-conversation-list, .ai-action-history-list { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 .ai-history-empty { padding: 12px 4px; }
@@ -317,7 +317,7 @@ td:has(> .record-actions) { vertical-align: middle; }
 /* Modal text stays comfortable without changing validation or focus behavior. */
 .categorization-rules-dialog { width: min(1000px, calc(100vw - 32px)); overflow: hidden; }
 .categorization-rules-header { padding: 20px 24px; }
-.categorization-rules-header h2 { font-size: 20px; line-height: 1.3; font-weight: 600; }
+.categorization-rules-header h2 { font-size: 20px; line-height: 1.3; font-weight: var(--valora-weight-semibold); }
 .categorization-rules-body { padding: 20px 24px 24px; scrollbar-gutter: stable; overscroll-behavior: contain; }
 .categorization-rule-form { padding: 20px; }
 .categorization-rule-form-heading strong, .categorization-rules-list-heading strong,
@@ -331,17 +331,17 @@ td:has(> .record-actions) { vertical-align: middle; }
 }
 .categorization-rules-header > div > span, .statement-import-header span,
 .transaction-organizer-header span, .transaction-organizer-title-row > span,
-.statement-import-summary span { font-size: var(--valora-text-caption); font-weight: 600; line-height: 1.5; }
+.statement-import-summary span { font-size: var(--valora-text-caption); font-weight: var(--valora-weight-semibold); line-height: 1.5; }
 .categorization-rule-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; align-items: start; margin-top: 20px; }
 .categorization-rule-pattern { grid-column: 1 / -1; }
-.categorization-rule-grid label { gap: 8px; font-weight: 600; font-size: var(--valora-text-small); color: var(--valora-text); }
+.categorization-rule-grid label { gap: 8px; font-weight: var(--valora-weight-semibold); font-size: var(--valora-text-small); color: var(--valora-text); }
 .categorization-rule-form-actions { align-items: center; margin-top: 20px; padding-top: 16px; gap: 12px 20px; }
 .categorization-rule-form-actions > span { flex: 1 1 240px; }
 .categorization-rule-form-actions .primary, .categorization-rule-form-heading .ghost {
-  min-height: var(--valora-control-height); padding: 12px 16px; font-size: var(--valora-text-body); line-height: 1.3; font-weight: 600;
+  min-height: var(--valora-control-height); padding: 12px 16px; font-size: var(--valora-text-body); line-height: 1.3; font-weight: var(--valora-weight-semibold);
 }
 .categorization-rules-list-heading { padding: 16px 20px; }
-.categorization-rules-table th { font-size: var(--valora-text-caption); color: var(--valora-muted); padding: 12px 16px; font-weight: 600; }
+.categorization-rules-table th { font-size: var(--valora-text-caption); color: var(--valora-muted); padding: 12px 16px; font-weight: var(--valora-weight-semibold); }
 .categorization-rules-table td, .categorization-rules-table td strong { font-size: var(--valora-text-small); color: var(--valora-text); padding: 12px 16px; }
 .categorization-rules-table td strong { padding: 0; }
 .categorization-rule-status { font-size: var(--valora-text-caption); color: var(--valora-muted); }
@@ -436,7 +436,7 @@ td:has(> .record-actions) { vertical-align: middle; }
 .company-menu-action.create .company-menu-plus {
   display: grid; place-items: center; align-self: center;
   width: 32px; height: 32px; padding: 6px; margin: 0;
-  border-radius: 8px; background: #183d34; color: #83dfb4; line-height: 1;
+  border-radius: var(--valora-radius-sm); background: #183d34; color: #83dfb4; line-height: 1;
 }
 .company-menu-action.create .company-menu-plus > svg { display: block; width: 20px; height: 20px; color: inherit; }
 .company-menu-action > span:last-child { min-width: 0; }
@@ -452,7 +452,7 @@ td:has(> .record-actions) { vertical-align: middle; }
 .reconciliation-account-select { grid-template-columns: 40px minmax(0, 1fr); padding: 8px; gap: 12px; border-color: var(--valora-border-strong); }
 .reconciliation-account-icon, .reconciliation-source-option .source-tab-icon, .reconciliation-source-detail .source-detail-icon {
   display: grid; place-items: center; flex-shrink: 0;
-  width: 40px; height: 40px; padding: 8px; border-radius: 10px;
+  width: 40px; height: 40px; padding: 8px; border-radius: var(--valora-radius-sm);
   background: var(--valora-surface-soft); color: var(--valora-muted);
 }
 .reconciliation-account-icon > svg, .reconciliation-source-option .source-tab-icon > svg, .reconciliation-source-detail .source-detail-icon > svg {
@@ -467,14 +467,14 @@ td:has(> .record-actions) { vertical-align: middle; }
 .reconciliation-source-tabs > .reconciliation-source-option {
   display: grid; grid-template-columns: 40px minmax(0, 1fr) 24px;
   align-items: center; gap: 12px; min-width: 0; min-height: 96px;
-  padding: 16px; border: 1px solid var(--valora-border-strong); border-radius: 12px;
+  padding: 16px; border: 1px solid var(--valora-border-strong); border-radius: var(--valora-radius-md);
   background: var(--valora-surface); color: var(--valora-text); cursor: pointer;
 }
 .reconciliation-source-option > span:nth-child(2) { min-width: 0; }
 .reconciliation-source-tabs strong, .reconciliation-source-tabs small {
   overflow: visible; white-space: normal; text-overflow: clip; overflow-wrap: anywhere; line-height: 1.5;
 }
-.reconciliation-source-tabs strong { font-size: var(--valora-text-body); color: var(--valora-text-strong); font-weight: 600; }
+.reconciliation-source-tabs strong { font-size: var(--valora-text-body); color: var(--valora-text-strong); font-weight: var(--valora-weight-semibold); }
 .reconciliation-source-tabs small { margin-top: 4px; font-size: var(--valora-text-small); color: var(--valora-muted); font-weight: 400; }
 .reconciliation-source-tabs > .reconciliation-source-option.active { border: 2px solid var(--valora-primary-ink); padding: 15px; background: var(--valora-primary-soft); }
 .reconciliation-source-tabs > .reconciliation-source-option.active .source-tab-icon { color: var(--valora-primary-ink); background: var(--valora-surface); }
@@ -490,7 +490,7 @@ td:has(> .record-actions) { vertical-align: middle; }
   border-color: var(--valora-primary-ink);
   background: radial-gradient(circle, var(--valora-primary-ink) 0 5px, var(--valora-surface) 5.5px);
 }
-.reconciliation-source-or { display: grid; place-items: center; align-self: center; font-size: 12px; color: var(--valora-muted); }
+.reconciliation-source-or { display: grid; place-items: center; align-self: center; font-size: var(--valora-text-small); color: var(--valora-muted); }
 .reconciliation-source-detail { grid-template-columns: 40px minmax(0, 1fr) auto; gap: 12px; padding: 16px; background: var(--valora-surface-soft); }
 .reconciliation-source-detail strong, .reconciliation-source-detail small { white-space: normal; overflow: visible; overflow-wrap: anywhere; text-overflow: clip; }
 .reconciliation-source-detail.file .source-detail-icon, .reconciliation-source-detail.open-finance .source-detail-icon { color: var(--valora-primary-ink); background: var(--valora-primary-soft); }
@@ -550,7 +550,7 @@ td:has(> .record-actions) { vertical-align: middle; }
 .bank-accounts-heading {
   display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 16px; padding: 0 24px 12px;
 }
-.bank-accounts-heading h3 { margin: 0; color: var(--valora-text); font-size: var(--valora-text-body); font-weight: 600; }
+.bank-accounts-heading h3 { margin: 0; color: var(--valora-text); font-size: var(--valora-text-body); font-weight: var(--valora-weight-semibold); }
 .bank-accounts-heading > span { color: var(--valora-muted); font-size: var(--valora-text-small); }
 .bank-connection-card .bank-external-accounts { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; padding: 0 24px 24px; }
 .bank-connection-card .bank-external-account,
@@ -568,14 +568,14 @@ td:has(> .record-actions) { vertical-align: middle; }
   color: var(--valora-muted); font-size: var(--valora-text-small); line-height: 1.5;
   font-weight: 400; text-transform: none; letter-spacing: normal;
 }
-.bank-account-copy h4 { margin: 4px 0 8px; color: var(--valora-text-strong); font-size: 1rem; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
+.bank-account-copy h4 { margin: 4px 0 8px; color: var(--valora-text-strong); font-size: 1rem; font-weight: var(--valora-weight-semibold); line-height: 1.4; overflow-wrap: anywhere; }
 .bank-connection-card .bank-account-copy small {
   display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 0;
   color: var(--valora-muted); font-size: var(--valora-text-small); line-height: 1.5; overflow-wrap: anywhere;
 }
 .bank-connection-card .bank-account-balance { min-width: 0; text-align: right; }
 .bank-connection-card .bank-account-balance strong {
-  margin-top: 4px; color: var(--valora-text-strong); font-size: 1.25rem; font-weight: 600;
+  margin-top: 4px; color: var(--valora-text-strong); font-size: 1.25rem; font-weight: var(--valora-weight-semibold);
   line-height: 1.4; font-variant-numeric: tabular-nums; overflow-wrap: anywhere;
 }
 .bank-connection-card .bank-account-balance .negative-value { color: var(--valora-danger); }
@@ -587,7 +587,7 @@ td:has(> .record-actions) { vertical-align: middle; }
 .bank-link-status { display: flex; align-items: center; gap: 8px; color: var(--valora-muted); font-size: var(--valora-text-small); line-height: 1.5; }
 .bank-link-status.linked { color: var(--valora-primary-ink); }
 .bank-link-status svg { flex: 0 0 18px; width: 18px; height: 18px; }
-.bank-connection-card .bank-account-footer label { min-width: 0; gap: 8px; color: var(--valora-text); font-size: var(--valora-text-small); font-weight: 500; }
+.bank-connection-card .bank-account-footer label { min-width: 0; gap: 8px; color: var(--valora-text); font-size: var(--valora-text-small); font-weight: var(--valora-weight-medium); }
 .bank-connection-card .bank-account-footer select {
   min-width: 0; min-height: 44px; font-size: var(--valora-text-body); padding: 10px 12px;
   border: 1px solid var(--valora-border-strong); border-radius: var(--valora-radius-sm);
@@ -600,7 +600,7 @@ td:has(> .record-actions) { vertical-align: middle; }
 .bank-connection-card .bank-account-feed-heading > small { margin: 0; font-size: var(--valora-text-small); font-weight: 400; line-height: 1.5; color: var(--valora-muted); }
 .bank-connection-card .bank-account-latest strong {
   margin-top: 8px; white-space: normal; overflow: visible; overflow-wrap: anywhere;
-  color: var(--valora-text); font-size: var(--valora-text-body); font-weight: 500; line-height: 1.5;
+  color: var(--valora-text); font-size: var(--valora-text-body); font-weight: var(--valora-weight-medium); line-height: 1.5;
 }
 .bank-connection-card .bank-account-latest small { font-size: var(--valora-text-small); color: var(--valora-muted); line-height: 1.5; }
 @container bank-institution (min-width: 1000px) {
@@ -638,14 +638,14 @@ td:has(> .record-actions) { vertical-align: middle; }
 .reconciliation-step-number {
   display: inline-grid; place-items: center; width: 24px; height: 24px; flex: 0 0 24px;
   border-radius: var(--valora-radius-sm); background: var(--valora-surface-hover);
-  color: var(--valora-muted); font-size: var(--valora-text-small); font-weight: 600;
+  color: var(--valora-muted); font-size: var(--valora-text-small); font-weight: var(--valora-weight-semibold);
 }
 .reconciliation-premium-setup .reconciliation-section-heading > span { font-size: var(--valora-text-small); color: var(--valora-muted); line-height: 1.5; }
 .reconciliation-premium-setup .reconciliation-account-select {
   grid-template-columns: 32px minmax(0, 1fr); gap: 8px; min-height: 56px; padding: 6px 12px;
   background: var(--valora-surface); border: 1px solid var(--valora-border-strong); border-radius: var(--valora-radius-md);
 }
-.reconciliation-premium-setup .reconciliation-account-select select { min-height: 44px; height: auto; font-size: var(--valora-text-body); font-weight: 600; }
+.reconciliation-premium-setup .reconciliation-account-select select { min-height: 44px; height: auto; font-size: var(--valora-text-body); font-weight: var(--valora-weight-semibold); }
 .reconciliation-premium-setup .reconciliation-account-icon { background: transparent; color: var(--valora-muted); }
 .reconciliation-premium-setup .reconciliation-link-state,
 .reconciliation-premium-setup .reconciliation-link-state.connected {
@@ -656,7 +656,7 @@ td:has(> .record-actions) { vertical-align: middle; }
 .reconciliation-premium-setup .reconciliation-link-state.connected > span { width: 20px; height: 20px; background: transparent; color: var(--valora-muted); }
 .reconciliation-premium-setup .reconciliation-link-state.connected > span { color: var(--valora-primary-ink); }
 .reconciliation-premium-setup .reconciliation-link-state strong,
-.reconciliation-premium-setup .reconciliation-link-state.connected strong { font-size: var(--valora-text-small); color: var(--valora-text); font-weight: 500; line-height: 1.5; }
+.reconciliation-premium-setup .reconciliation-link-state.connected strong { font-size: var(--valora-text-small); color: var(--valora-text); font-weight: var(--valora-weight-medium); line-height: 1.5; }
 .reconciliation-premium-setup .reconciliation-link-state small { margin-top: 4px; font-size: var(--valora-text-small); color: var(--valora-muted); line-height: 1.5; }
 .reconciliation-premium-setup .reconciliation-source-tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .reconciliation-premium-setup .reconciliation-source-option,
@@ -680,7 +680,7 @@ td:has(> .record-actions) { vertical-align: middle; }
 .reconciliation-premium-setup .source-detail-icon,
 .reconciliation-premium-setup .reconciliation-source-detail.file .source-detail-icon,
 .reconciliation-premium-setup .reconciliation-source-detail.open-finance .source-detail-icon { width: 32px; height: 32px; background: transparent; color: var(--valora-muted); }
-.reconciliation-step-caption { display: block; font-size: var(--valora-text-small); color: var(--valora-muted); font-weight: 500; line-height: 1.5; }
+.reconciliation-step-caption { display: block; font-size: var(--valora-text-small); color: var(--valora-muted); font-weight: var(--valora-weight-medium); line-height: 1.5; }
 .reconciliation-premium-setup .reconciliation-source-detail strong { margin-top: 4px; color: var(--valora-text); font-size: var(--valora-text-body); line-height: 1.5; }
 .reconciliation-premium-setup .reconciliation-source-detail small { margin-top: 4px; font-size: var(--valora-text-small); color: var(--valora-muted); line-height: 1.5; }
 .reconciliation-premium-setup .reconciliation-source-detail > .primary { grid-column: auto; width: auto; justify-self: end; }
@@ -725,7 +725,7 @@ td:has(> .record-actions) { vertical-align: middle; }
 .reconciliation-analysis-heading > strong {
   color: var(--valora-text-strong);
   font-size: clamp(18px, 1.35vw, 21px);
-  font-weight: 650;
+  font-weight: var(--valora-weight-semibold);
   letter-spacing: -.018em;
   line-height: 1.35;
 }
@@ -748,19 +748,19 @@ td:has(> .record-actions) { vertical-align: middle; }
 .reconciliation-premium-summary .summary-icon {
   width: 36px; height: 36px;
   background: var(--valora-surface-hover);
-  border-radius: 10px;
+  border-radius: var(--valora-radius-sm);
 }
 .reconciliation-premium-summary article span:not(.summary-icon) {
   color: var(--valora-muted);
   font-size: var(--valora-text-small);
-  font-weight: 550;
+  font-weight: var(--valora-weight-semibold);
   letter-spacing: 0;
   text-transform: none;
   line-height: 1.35;
 }
 .reconciliation-premium-summary article strong {
   font-size: 25px;
-  font-weight: 650;
+  font-weight: var(--valora-weight-semibold);
   color: var(--valora-text-strong);
   font-variant-numeric: tabular-nums;
   line-height: 1.16;
@@ -813,16 +813,16 @@ td:has(> .record-actions) { vertical-align: middle; }
   place-items: center;
   width: 34px; height: 34px;
   background: var(--valora-primary-soft);
-  border-radius: 10px;
+  border-radius: var(--valora-radius-sm);
 }
 .reconciliation-automation-disclosure .reconciliation-automation-title strong {
   font-size: var(--valora-text-body);
-  font-weight: 650;
+  font-weight: var(--valora-weight-semibold);
   color: var(--valora-text-strong);
 }
 .reconciliation-automation-disclosure .reconciliation-automation-title > span {
   font-size: var(--valora-text-small);
-  font-weight: 600;
+  font-weight: var(--valora-weight-semibold);
 }
 .reconciliation-automation-disclosure .reconciliation-automation-copy p {
   max-width: 680px;
@@ -837,7 +837,7 @@ td:has(> .record-actions) { vertical-align: middle; }
   gap: 12px;
   color: var(--valora-primary-ink);
   font-size: var(--valora-text-small);
-  font-weight: 650;
+  font-weight: var(--valora-weight-semibold);
 }
 .reconciliation-automation-expand::after {
   content: "";
@@ -886,7 +886,7 @@ td:has(> .record-actions) { vertical-align: middle; }
   white-space: normal;
   color: var(--valora-muted);
   font-size: var(--valora-text-small);
-  font-weight: 450;
+  font-weight: var(--valora-weight-medium);
   line-height: 1.4;
   text-align: center;
 }
@@ -905,7 +905,7 @@ td:has(> .record-actions) { vertical-align: middle; }
 .reconciliation-automation-disclosure .reconciliation-automation-check {
   font-size: var(--valora-text-small);
   color: var(--valora-text);
-  font-weight: 500;
+  font-weight: var(--valora-weight-medium);
   line-height: 1.45;
 }
 .reconciliation-automation-disclosure .reconciliation-automation-check { min-height: 44px; }
@@ -925,7 +925,7 @@ section.panel.reconciliation-premium-table-panel {
 }
 .reconciliation-table-heading h2 {
   font-size: 19px;
-  font-weight: 650;
+  font-weight: var(--valora-weight-semibold);
   color: var(--valora-text-strong);
   line-height: 1.3;
 }
@@ -936,7 +936,7 @@ section.panel.reconciliation-premium-table-panel {
 }
 .reconciliation-source-badge {
   font-size: var(--valora-text-small);
-  font-weight: 600;
+  font-weight: var(--valora-weight-semibold);
 }
 .reconciliation-premium-table-panel .reconciliation-filter-bar {
   display: grid;
@@ -961,7 +961,7 @@ section.panel.reconciliation-premium-table-panel {
   min-height: 44px;
   padding: 9px 14px;
   color: var(--valora-text);
-  font-weight: 550;
+  font-weight: var(--valora-weight-semibold);
   font-size: var(--valora-text-small);
 }
 .reconciliation-filter-secondary {
@@ -994,8 +994,8 @@ section.panel.reconciliation-premium-table-panel {
   overscroll-behavior-x: contain;
 }
 .reconciliation-premium-table-panel .reconciliation-premium-table th {
-  font-size: 11px;
-  font-weight: 650;
+  font-size: var(--valora-text-small);
+  font-weight: var(--valora-weight-semibold);
   letter-spacing: .02em;
 }
 .reconciliation-premium-table-panel .reconciliation-premium-table td {
@@ -1006,20 +1006,20 @@ section.panel.reconciliation-premium-table-panel {
 }
 .reconciliation-premium-table-panel .reconciliation-premium-table .amount {
   font-size: var(--valora-text-body);
-  font-weight: 650;
+  font-weight: var(--valora-weight-semibold);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 .reconciliation-premium-table-panel .reconciliation-description-cell strong,
 .reconciliation-premium-table-panel .reconciliation-date-cell strong {
   font-size: var(--valora-text-small);
-  font-weight: 600;
+  font-weight: var(--valora-weight-semibold);
   line-height: 1.45;
 }
 .reconciliation-premium-table-panel .reconciliation-description-cell small,
 .reconciliation-premium-table-panel .reconciliation-date-cell small,
 .reconciliation-premium-table-panel .reconciliation-match-cell small {
-  font-size: 11px;
+  font-size: var(--valora-text-small);
   line-height: 1.45;
 }
 .reconciliation-premium-table-panel .reconciliation-category-cell select,
@@ -1034,7 +1034,7 @@ section.panel.reconciliation-premium-table-panel {
   background: var(--valora-surface-soft);
 }
 .reconciliation-premium-table-panel .reconciliation-actions.premium > span { font-size: var(--valora-text-small); }
-.reconciliation-premium-table-panel .reconciliation-actions.premium > button.primary { min-height: 44px; font-size: var(--valora-text-body); font-weight: 600; }
+.reconciliation-premium-table-panel .reconciliation-actions.premium > button.primary { min-height: 44px; font-size: var(--valora-text-body); font-weight: var(--valora-weight-semibold); }
 
 @media (max-width: 1200px) {
   .reconciliation-automation-settings { grid-template-columns: minmax(0, 1fr); }

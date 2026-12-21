@@ -1,3 +1,4 @@
+import { InterfaceIcon } from "./InterfaceIcon";
 import { useState, type FormEvent, type ReactNode } from "react";
 import valoraLogo from "../assets/valora-logo.svg";
 import { useCompany } from "../contexts/CompanyContext";
@@ -212,7 +213,7 @@ export function CompanyGate({ children }: { children: ReactNode }) {
             </div>
           </div>
 
-          <p className="eyebrow">SELECIONE UMA EMPRESA</p>
+          <p className="eyebrow">Selecione uma empresa</p>
           <h1>Onde vamos trabalhar?</h1>
 
           <div className="company-list">
@@ -251,7 +252,7 @@ export function CompanyGate({ children }: { children: ReactNode }) {
         </div>
 
         <div className="onboarding-side-copy">
-          <p className="eyebrow">PRIMEIRO ACESSO</p>
+          <p className="eyebrow">Primeiro acesso</p>
           <h1>Vamos deixar sua empresa pronta.</h1>
           <p>
             Em poucos passos o Valora cria a estrutura mínima para você começar
@@ -300,7 +301,7 @@ export function CompanyGate({ children }: { children: ReactNode }) {
           {step === 1 && (
             <form className="onboarding-form" onSubmit={nextCompanyStep}>
               <div className="onboarding-heading">
-                <p className="eyebrow">ETAPA 1 DE 3</p>
+                <p className="eyebrow">Etapa 1 de 3</p>
                 <h2>Conte um pouco sobre a empresa</h2>
                 <p>
                   Só o nome é obrigatório agora. Os demais dados ajudam o Valora a
@@ -388,7 +389,7 @@ export function CompanyGate({ children }: { children: ReactNode }) {
           {step === 2 && (
             <form className="onboarding-form" onSubmit={nextAccountStep}>
               <div className="onboarding-heading">
-                <p className="eyebrow">ETAPA 2 DE 3</p>
+                <p className="eyebrow">Etapa 2 de 3</p>
                 <h2>Crie sua primeira conta financeira</h2>
                 <p>
                   Ela será o ponto de partida para calcular saldo, entradas e saídas.
@@ -468,7 +469,7 @@ export function CompanyGate({ children }: { children: ReactNode }) {
           {step === 3 && (
             <div className="onboarding-form">
               <div className="onboarding-heading">
-                <p className="eyebrow">ETAPA 3 DE 3</p>
+                <p className="eyebrow">Etapa 3 de 3</p>
                 <h2>Pronto para abrir o Valora</h2>
                 <p>
                   Confira o resumo. A empresa e a primeira conta serão criadas juntas
@@ -505,7 +506,7 @@ export function CompanyGate({ children }: { children: ReactNode }) {
               </div>
 
               <div className="onboarding-ready-note">
-                <div>✦</div>
+                <div aria-hidden="true"><InterfaceIcon name="sparkle" /></div>
                 <div>
                   <strong>Depois daqui, o Dashboard já nasce com uma base financeira.</strong>
                   <span>

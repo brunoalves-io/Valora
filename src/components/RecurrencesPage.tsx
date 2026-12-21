@@ -408,7 +408,7 @@ export function RecurrencesPage() {
     <>
       <header className="page-header split">
         <div>
-          <p className="eyebrow">AUTOMAÇÃO FINANCEIRA</p>
+          <p className="eyebrow">Automação financeira</p>
           <h1>Recorrências</h1>
           <p>Transforme despesas e receitas repetitivas em previsões automáticas.</p>
         </div>

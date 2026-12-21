@@ -138,7 +138,7 @@ export function AIOperationCard({
       <header className="ai-operation-card-header">
         <div>
           <span className="ai-operation-kicker">
-            {isTransaction ? "AÇÃO FINANCEIRA" : "AUTOMAÇÃO FINANCEIRA"}
+            {isTransaction ? "Ação financeira" : "Automação financeira"}
           </span>
           <h3>{title}</h3>
           <p>{draft.summary || "Revise os dados antes de confirmar."}</p>

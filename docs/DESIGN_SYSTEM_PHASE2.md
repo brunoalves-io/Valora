@@ -1,0 +1,95 @@
+# Valora: sistema visual, fase 2
+
+Revisão visual e de experiência com base nas Apple HIG (clareza, hierarquia,
+deferência ao conteúdo e profundidade sutil), adaptadas ao Windows 11 e às
+heurísticas de Nielsen. Não há mudança de lógica financeira, Supabase, RPCs,
+migrations, autenticação, Valora IA, conciliação ou updater.
+
+## Diagnóstico
+
+- **Tipografia microscópica.** Havia 588 declarações entre 7 e 12 px em
+  `styles.css`. Uma camada recente fixava 9,5 px nas áreas densas do Dashboard
+  e do Fechamento. Medido no navegador, eram 211 textos visíveis abaixo de
+  12 px em 24 telas e estados (48 só no Planejamento).
+- **Pesos inconsistentes.** Havia 114 ocorrências de 900, 82 de 800 e valores
+  como 750, 780, 830 e 850. Negrito pesado era usado como hierarquia.
+- **Raios e sombras sem escala.** Eram 15 raios diferentes (5 a 20 px) e 120
+  sombras.
+- **Tokens duplicados e conflitantes.** Havia dois blocos `:root` com valores
+  diferentes (`styles.css` v1.0.40 e `design-system.css`).
+- **Decoração sem significado.** Eram 41 gradientes (brilhos radiais, barras em
+  gradiente), círculos decorativos nos KPIs e emojis/glifos (✦, ✓) como ícones.
+- **Caixa alta excessiva.** Havia 31 `text-transform: uppercase` e 58 rótulos
+  escritos em maiúsculas no TSX.
+- **Ultrawide.** O conteúdo podia chegar a 160 rem (2560 px), com grids
+  esticados.
+- **Ação principal ambígua.** Botões verdes sólidos se repetiam em cada linha de
+  tabela, e o "Fechar" do formulário competia com "Salvar".
+- **Ações da IA.** Uma operação proposta pela IA tinha o mesmo peso visual de
+  uma resposta comum.
+
+## Sistema definido
+
+Os tokens ficam em `src/styles/design-system.css`, a fonte única. Os
+componentes compartilhados ficam em `src/styles/system.css`, carregado por
+último.
+
+| Família | Decisão |
+| --- | --- |
+| Tipo | caption 12 · small 13 · body 14 · body-lg 15 · lead 16 · section 17 · metric 24 · display 32 · title 26–30 (clamp) |
+| Fonte | Segoe UI Variable Text para leitura e Display para títulos; sistema Apple como fallback |
+| Pesos | 400 leitura · 500 ênfase · 600 títulos, valores e ações |
+| Espaço | 4 · 8 · 12 · 16 · 20 · 24 · 32 · 40 · 48 |
+| Forma | 6 · 8 (controles) · 10 · 12 (superfícies) · 16 (diálogos) · pill |
+| Superfícies | bg `#f3f5f8` → surface → raised; borda hairline `#e2e8ef`, separador `#edf1f5`, controle `#8190a4` (3,25:1, WCAG 1.4.11) |
+| Texto | strong `#0f1b2d` · primary `#1f2b3d` · secondary `#4f5e73` (6,6:1) · tertiary `#5e6d81` (5,3:1) |
+| Semântica | success, warning, danger e info com fundo suave e texto ≥ 5,8:1; income/expense |
+| Ação | `--valora-action #1d7a55` com texto branco (5,3:1). O verde da marca `#49c390` e `#269b72` continuam em acentos, gráficos e foco |
+| Profundidade | hairline + sombra ambiente; elevação só em overlays |
+| Movimento | 120/160/220 ms, ease-out, sempre respeitando `prefers-reduced-motion` |
+| Largura | conteúdo limitado a 115 rem (1840 px), centralizado |
+
+### Mudanças mecânicas, revisáveis no diff
+
+- Tamanhos em px foram mapeados para tokens de forma monotônica: ≤9 → caption;
+  9,5–12 → small; 13–14 → body; 15 → body-lg. A ordem relativa original fica
+  preservada.
+- Raios em px viraram tokens; pesos ≥540 viraram 600; caixa alta virou
+  sentence case com tracking leve.
+
+## Componentes padronizados
+
+- **Botões:** primary (um por tela), secondary (`ghost`), quiet
+  (`table-action`), danger e compacto. Estados: hover, pressed, focus,
+  disabled e `aria-busy`. Em tabelas, `primary` repetido vira secundário.
+- **Campos:** altura de 44 px, borda de controle, foco com anel verde, estados
+  disabled, read-only e `aria-invalid`. O select ganhou seta vetorial. Campos
+  compostos (sufixo %, busca, seletor de conta) usam uma única moldura.
+- **Tabelas:** cabeçalho fixo e discreto, sem regras verticais, separadores
+  sutis, valores tabulares à direita, hover de linha.
+- **Superfícies:** um raio e uma sombra. O fundo é de cada superfície, então os
+  painéis escuros executivos continuam escuros, agora em navy sólido.
+- **Badges:** texto primeiro, tom depois, com borda para cores forçadas.
+- **Abas/segmentados:** um único padrão para filtros, relatórios e histórico da
+  IA.
+- **Modais:** um overlay, uma superfície, cabeçalho, rodapé e botão fechar
+  consistentes, altura máxima dentro do viewport e animação discreta.
+- **Empty states:** superfície tracejada com título e explicação.
+- **Sidebar:** grupos com mais respiro entre si e menos dentro; o item ativo
+  combina tom, barra de acento e peso.
+- **Valora IA:** operação proposta tem trilho âmbar, cabeçalho tingido e
+  rótulo, e não se confunde com resposta. A lista de conversas empilha a partir
+  do topo.
+- **Ícones:** o glifo ✦ virou o vetor `sparkle` (mesmo traço do ícone da
+  sidebar), e ✓ virou `StatusIcon`.
+
+## Fora do escopo (envolve comportamento ou dados)
+
+- Status "Pendente/Pago" em Lançamentos aparece como texto simples. Virar badge
+  exige mudar a marcação de cada linha e o cálculo de atraso exibido; fica
+  recomendado.
+- O tema escuro global continua opt-in. Muitas telas de recurso ainda têm cores
+  literais.
+- Paginação e virtualização de tabelas longas.
+- O diálogo de atualização (`AppUpdateGate`) não fecha com Escape. Isso foi
+  mantido, porque pode ser uma atualização obrigatória.

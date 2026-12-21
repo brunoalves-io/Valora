@@ -622,7 +622,7 @@ export function ReportsPage() {
     <>
       <header className="page-header split">
         <div>
-          <p className="eyebrow">ANÁLISE</p>
+          <p className="eyebrow">Análise</p>
           <h1>Relatórios</h1>
           <p>Fluxo de caixa, projeções, cenários e DRE gerencial em uma visão integrada.</p>
         </div>

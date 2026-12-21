@@ -345,7 +345,7 @@ export function CashFlowProjection() {
     <div className="cash-projection">
       <section className="panel projection-toolbar">
         <div>
-          <span className="projection-kicker">PROJEÇÃO DE CAIXA</span>
+          <span className="projection-kicker">Projeção de caixa</span>
           <h2>Próximos {horizon} dias</h2>
           <p>
             Saldo registrado + contas a pagar/receber e recorrências já previstas no Valora.

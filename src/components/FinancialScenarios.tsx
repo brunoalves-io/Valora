@@ -431,7 +431,7 @@ export function FinancialScenarios() {
     <div className="scenario-page">
       <section className="panel scenario-hero">
         <div>
-          <span className="scenario-kicker">LABORATÓRIO FINANCEIRO</span>
+          <span className="scenario-kicker">Laboratório financeiro</span>
           <h2>Simule decisões sem tocar nos dados reais</h2>
           <p>
             Compare o caixa atual com hipóteses de receita, despesa, atraso de recebimentos

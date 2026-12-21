@@ -131,7 +131,7 @@ export function AuthScreen() {
           </div>
         </div>
         <div className="auth-copy">
-          <p className="eyebrow">FINANÇAS SEM NEBLINA</p>
+          <p className="eyebrow">Finanças sem neblina</p>
           <h1>Veja o negócio inteiro sem caçar números em planilhas.</h1>
           <p>
             Fluxo de caixa, contas a pagar e receber, clientes, relatórios e
@@ -143,7 +143,7 @@ export function AuthScreen() {
       <section className="auth-card-wrap">
         <form className="auth-card" onSubmit={submit}>
           <div>
-            <p className="eyebrow">{mode === "login" ? "BEM-VINDO" : "COMECE AGORA"}</p>
+            <p className="eyebrow">{mode === "login" ? "Bem-vindo" : "Comece agora"}</p>
             <h2>{mode === "login" ? "Entrar no Valora" : "Criar sua conta"}</h2>
             <p>
               {mode === "login"

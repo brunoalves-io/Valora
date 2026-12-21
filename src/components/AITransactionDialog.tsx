@@ -323,7 +323,7 @@ export function AITransactionDialog({
       >
         <header className="ai-transaction-header">
           <div>
-            <span>VALORA IA</span>
+            <span>Valora IA</span>
             <h2 id="ai-transaction-title">Criar lançamento com IA</h2>
             <p>Descreva a movimentação como você falaria normalmente. Nada será salvo sem sua confirmação.</p>
           </div>
@@ -405,7 +405,7 @@ export function AITransactionDialog({
             <section className="ai-transaction-preview">
               <div className="ai-transaction-preview-heading">
                 <div>
-                  <span>PRÉ-VISUALIZAÇÃO</span>
+                  <span>Pré-visualização</span>
                   <h3>Revise antes de criar</h3>
                   {draft.summary && <p>{draft.summary}</p>}
                 </div>

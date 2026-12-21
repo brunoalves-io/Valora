@@ -557,7 +557,7 @@ export function BankConnectionsPage() {
     return (
       <>
         <header className="page-header">
-          <p className="eyebrow">OPEN FINANCE</p>
+          <p className="eyebrow">Open Finance</p>
           <h1>Conexões bancárias</h1>
           <p>Carregando integrações financeiras...</p>
         </header>
@@ -570,7 +570,7 @@ export function BankConnectionsPage() {
     <>
       <header className="page-header split bank-connections-page-header">
         <div>
-          <p className="eyebrow">OPEN FINANCE</p>
+          <p className="eyebrow">Open Finance</p>
           <h1>Conexões bancárias</h1>
           <p>
             Conecte instituições financeiras, sincronize saldos e mantenha as movimentações bancárias prontas para conciliação.
@@ -609,7 +609,7 @@ export function BankConnectionsPage() {
             </svg>
           </div>
           <div>
-            <span>INTEGRAÇÃO PREPARADA</span>
+            <span>Integração preparada</span>
             <h2>Falta somente habilitar o provedor bancário</h2>
             <p>
               A estrutura do Valora já está ativa. Para abrir o fluxo real de autorização, configure <code>PLUGGY_CLIENT_ID</code> e <code>PLUGGY_CLIENT_SECRET</code> nos secrets das Edge Functions do Supabase.

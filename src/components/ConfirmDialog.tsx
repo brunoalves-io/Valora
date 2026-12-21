@@ -87,7 +87,7 @@ export function ConfirmDialog({
           </div>
           <div className="confirm-dialog-copy">
             <span className="confirm-dialog-kicker">
-              {tone === "danger" ? "CONFIRMAÇÃO NECESSÁRIA" : "REVISAR E CONFIRMAR"}
+              {tone === "danger" ? "Confirmação necessária" : "Revisar e confirmar"}
             </span>
             <h2 id="confirm-dialog-title">{title}</h2>
             <p id="confirm-dialog-description">{description}</p>

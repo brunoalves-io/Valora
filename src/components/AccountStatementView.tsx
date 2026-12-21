@@ -206,7 +206,7 @@ export function AccountStatementView({
           <button type="button" className="account-statement-back" onClick={onBack}>
             Voltar para contas e caixas
           </button>
-          <p className="eyebrow">EXTRATO DA CONTA</p>
+          <p className="eyebrow">Extrato da conta</p>
           <h1>{account.name}</h1>
           <p>
             {kindLabels[account.kind]} • histórico de movimentações pagas e recebidas.

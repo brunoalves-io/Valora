@@ -275,7 +275,7 @@ export function AlertsPage({
     <>
       <header className="page-header split">
         <div>
-          <p className="eyebrow">AUTOMAÇÕES</p>
+          <p className="eyebrow">Automações</p>
           <h1>Alertas</h1>
           <p>O Valora monitora vencimentos, faturas, caixa, orçamentos e metas para você.</p>
         </div>

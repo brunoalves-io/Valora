@@ -65,7 +65,7 @@ export function AppUpdateGate({ children }: { children: ReactNode }) {
             aria-labelledby="app-update-title"
           >
             <div className="app-update-copy">
-              <span>ATUALIZAÇÃO DO VALORA</span>
+              <span>Atualização do Valora</span>
               <h2 id="app-update-title">Nova versão disponível</h2>
               <p>
                 {update.version

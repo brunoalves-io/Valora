@@ -1,22 +1,45 @@
-/* Phase 1: shared visual primitives. Domain-specific layouts remain in styles.css.
-   Windows uses Segoe; Apple platforms retain their system font fallback.
-   Brand colors are unchanged. Dark tokens are opt-in until feature surfaces migrate. */
+/* Valora visual system Â· v2 (Apple HIG principles adapted to Windows 11).
+   One token source for colour, type, space, shape, depth and motion. Brand colours unchanged.
+   Dark tokens remain opt-in until every feature surface has migrated off literal colours. */
 :root {
+  /* Brand (preserved) */
   --valora-brand-green: #49c390;
   --valora-primary: #269b72;
   --valora-primary-hover: #208761;
+  --valora-primary-pressed: #1b7555;
+  /* Call to action: deeper step of the brand green so white text reaches 5.3:1 */
+  --valora-action: #1d7a55;
+  --valora-action-hover: #186a49;
+  --valora-action-pressed: #145c3f;
+  --valora-on-action: #ffffff;
   --valora-sidebar: #101a2b;
-  --valora-font: "Segoe UI Variable", "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif;
+  --valora-sidebar-raised: #17253a;
+  --valora-sidebar-hover: #1b2b43;
+  --valora-sidebar-border: #26364c;
+  --valora-sidebar-text: #c4d0e0;
+  --valora-sidebar-muted: #a5b6cc;
+
+  /* Type: Segoe UI Variable on Windows, system font on Apple platforms */
+  --valora-font: "Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif;
+  --valora-font-display: "Segoe UI Variable Display", "Segoe UI Variable", "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif;
   --valora-font-mono: "Cascadia Code", Consolas, "SF Mono", monospace;
-  --valora-text-caption: .75rem;
-  --valora-text-small: .8125rem;
-  --valora-text-body: .875rem;
-  --valora-text-section: 1.125rem;
-  --valora-text-title: clamp(1.75rem, 1.5rem + .5vw, 2rem);
+  --valora-text-caption: .75rem;      /* 12 Â· metadata, table headers, badges */
+  --valora-text-small: .8125rem;      /* 13 Â· secondary copy, labels */
+  --valora-text-body: .875rem;        /* 14 Â· reading text, table cells, controls */
+  --valora-text-body-lg: .9375rem;    /* 15 Â· emphasised body, modal copy */
+  --valora-text-lead: 1rem;           /* 16 Â· section intros, important values */
+  --valora-text-section: 1.0625rem;   /* 17 Â· panel and section titles */
+  --valora-text-metric: 1.5rem;       /* 24 Â· KPI values */
+  --valora-text-display: 2rem;        /* 32 Â· hero financial figure */
+  --valora-text-title: clamp(1.625rem, 1.45rem + .35vw, 1.875rem); /* 26â€“30 Â· page title */
   --valora-leading: 1.5;
+  --valora-leading-tight: 1.25;
   --valora-weight-regular: 400;
   --valora-weight-medium: 500;
   --valora-weight-semibold: 600;
+  --valora-weight-bold: 700;
+
+  /* Space: 4-point scale */
   --valora-space-1: .25rem;
   --valora-space-2: .5rem;
   --valora-space-3: .75rem;
@@ -27,40 +50,68 @@
   --valora-space-10: 2.5rem;
   --valora-space-12: 3rem;
   --valora-control-height: 2.75rem;
+  --valora-control-height-sm: 2.25rem;
+  --valora-content-max: 115rem;       /* 1840 Â· keeps lines and grids proportionate on ultrawide */
+
+  /* Shape */
+  --valora-radius-xs: .375rem;
   --valora-radius-sm: .5rem;
-  --valora-radius-md: .75rem;
-  --valora-radius-lg: 1rem;
-  --valora-radius-xl: 1.25rem;
-  --valora-bg: #f5f7fa;
-  --valora-bg-soft: #f8fafc;
+  --valora-radius-md: .625rem;
+  --valora-radius-lg: .75rem;
+  --valora-radius-xl: 1rem;
+  --valora-radius-pill: 999px;
+
+  /* Neutral surfaces: background â†’ surface â†’ raised; borders are hairlines, controls are firmer */
+  --valora-bg: #f3f5f8;
+  --valora-bg-soft: #f7f9fb;
   --valora-surface: #ffffff;
   --valora-surface-soft: #f8fafc;
-  --valora-surface-hover: #edf2f6;
-  --valora-text: #263449;
-  --valora-text-strong: #142033;
-  --valora-muted: #526176;
-  --valora-muted-soft: #5e6d81;
-  --valora-border: #dce3eb;
+  --valora-surface-sunken: #eff3f7;
+  --valora-surface-hover: #f1f5f9;
+  --valora-surface-selected: #edf7f2;
+  --valora-border: #e2e8ef;
+  --valora-border-subtle: #edf1f5;
   --valora-border-strong: #8190a4;
+  --valora-border-control: #b9c4d1;
+
+  /* Text */
+  --valora-text-strong: #0f1b2d;
+  --valora-text: #1f2b3d;
+  --valora-muted: #4f5e73;
+  --valora-muted-soft: #5e6d81;
+
+  /* Semantic */
   --valora-primary-soft: #eaf7f1;
   --valora-primary-ink: #176849;
   --valora-on-primary: #000000;
+  --valora-success: #1d7a55;
+  --valora-success-soft: #eaf6f0;
   --valora-danger: #a82f41;
   --valora-danger-hover: #8e2334;
-  --valora-danger-soft: #fff1f3;
+  --valora-danger-soft: #fdf0f2;
   --valora-warning: #805813;
-  --valora-warning-soft: #fff7e8;
+  --valora-warning-soft: #fdf6e7;
   --valora-info: #315f85;
-  --valora-info-soft: #edf5fb;
-  --valora-shadow-xs: 0 1px 2px rgb(16 26 43 / 4%);
-  --valora-shadow-sm: 0 2px 8px rgb(16 26 43 / 5%);
-  --valora-shadow-md: 0 8px 24px rgb(16 26 43 / 8%);
-  --valora-shadow-lg: 0 16px 48px rgb(16 26 43 / 18%);
+  --valora-info-soft: #edf4fa;
+  --valora-income: #176849;
+  --valora-expense: #a82f41;
+
+  /* Depth: hairline + soft ambient shadow; overlays lift further */
+  --valora-shadow-xs: 0 1px 2px rgb(15 27 45 / 4%);
+  --valora-shadow-sm: 0 1px 2px rgb(15 27 45 / 4%), 0 2px 6px rgb(15 27 45 / 4%);
+  --valora-shadow-md: 0 4px 12px rgb(15 27 45 / 7%), 0 1px 3px rgb(15 27 45 / 5%);
+  --valora-shadow-lg: 0 20px 48px rgb(15 27 45 / 18%), 0 2px 8px rgb(15 27 45 / 8%);
   --valora-focus-color: #176849;
   --valora-focus: 0 0 0 3px rgb(38 155 114 / 16%);
   --valora-overlay: rgb(16 26 43 / 48%);
-  --valora-duration: 150ms;
+
+  /* Motion */
+  --valora-duration-fast: 120ms;
+  --valora-duration: 160ms;
+  --valora-duration-slow: 220ms;
   --valora-ease: cubic-bezier(.25, .1, .25, 1);
+  --valora-ease-out: cubic-bezier(.2, .8, .2, 1);
+
   font-family: var(--valora-font);
   font-optical-sizing: auto;
   color-scheme: light;

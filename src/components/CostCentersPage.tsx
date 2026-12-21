@@ -160,7 +160,7 @@ export function CostCentersPage() {
     <>
       <header className="page-header split">
         <div>
-          <p className="eyebrow">ORGANIZAÇÃO</p>
+          <p className="eyebrow">Organização</p>
           <h1>Centros de custo</h1>
           <p>Separe gastos e resultados por área, obra, empreendimento ou projeto.</p>
         </div>

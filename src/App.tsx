@@ -384,7 +384,7 @@ function MissingConfiguration() {
             <span>Configuração inicial</span>
           </div>
         </div>
-        <p className="eyebrow">SUPABASE</p>
+        <p className="eyebrow">Supabase</p>
         <h1>Falta conectar o banco de dados</h1>
         <p>
           Crie o arquivo <code>.env.local</code> com as variáveis abaixo e aplique as
@@ -654,7 +654,7 @@ function Workspace() {
           }}
         >
           <div className="company-switcher-heading">
-            <span className="company-switcher-label">EMPRESA</span>
+            <span className="company-switcher-label">Empresa</span>
             {activeRole && (
               <small className={"company-role-badge " + activeRole}>
                 {roleLabel(activeRole)}

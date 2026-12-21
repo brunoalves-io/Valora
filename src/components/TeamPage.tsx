@@ -214,7 +214,7 @@ export function TeamPage() {
     <>
       <header className="page-header">
         <div>
-          <p className="eyebrow">ADMINISTRAÇÃO</p>
+          <p className="eyebrow">Administração</p>
           <h1>Equipe</h1>
           <p>Convide pessoas e controle o nível de acesso de cada usuário.</p>
         </div>

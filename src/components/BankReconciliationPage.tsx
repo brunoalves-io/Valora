@@ -1449,7 +1449,7 @@ export function BankReconciliationPage() {
     return (
       <>
         <header className="page-header">
-          <p className="eyebrow">FINANCEIRO</p>
+          <p className="eyebrow">Financeiro</p>
           <h1>Conciliação bancária</h1>
           <p>Compare o extrato do banco com os lançamentos do Valora.</p>
         </header>
@@ -1462,7 +1462,7 @@ export function BankReconciliationPage() {
     <>
       <header className="page-header split reconciliation-premium-header">
         <div>
-          <p className="eyebrow">FINANCEIRO</p>
+          <p className="eyebrow">Financeiro</p>
           <h1>Conciliação bancária</h1>
           <p>
             Compare e concilie as movimentações do Open Finance ou importe um extrato

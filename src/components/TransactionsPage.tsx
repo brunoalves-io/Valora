@@ -1,3 +1,4 @@
+import { InterfaceIcon } from "./InterfaceIcon";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { AITransactionDialog } from "./AITransactionDialog";
 import { ConfirmDialog } from "./ConfirmDialog";
@@ -457,7 +458,7 @@ export function TransactionsPage() {
     <>
       <header className="page-header split">
         <div>
-          <p className="eyebrow">FINANCEIRO</p>
+          <p className="eyebrow">Financeiro</p>
           <h1>Lançamentos</h1>
           <p>Receitas e despesas da empresa em um único histórico.</p>
         </div>
@@ -475,12 +476,12 @@ export function TransactionsPage() {
               className="ghost ai-create-transaction-button"
               onClick={() => setShowAITransaction(true)}
             >
-              <span aria-hidden="true">✦</span>
+              <span className="button-icon" aria-hidden="true"><InterfaceIcon name="sparkle" /></span>
               Criar com IA
             </button>
           )}
           <button
-            className="primary"
+            className={showForm ? "ghost" : "primary"}
             onClick={() => {
               if (showForm) resetForm();
               else openNewTransaction();

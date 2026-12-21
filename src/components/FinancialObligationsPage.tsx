@@ -241,7 +241,7 @@ export function FinancialObligationsPage({ type }: { type: ObligationType }) {
     <>
       <header className="page-header split">
         <div>
-          <p className="eyebrow">FINANCEIRO</p>
+          <p className="eyebrow">Financeiro</p>
           <h1>{title}</h1>
           <p>{isExpense ? "Acompanhe vencimentos, atrasos e pagamentos." : "Acompanhe valores previstos, atrasados e recebidos."}</p>
         </div>

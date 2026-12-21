@@ -302,7 +302,7 @@ export function StatementImportDialog({
       >
         <header className="statement-import-header">
           <div>
-            <span>IMPORTAÇÃO DE EXTRATO</span>
+            <span>Importação de extrato</span>
             <h2 id="statement-import-title">Importar movimentações bancárias</h2>
             <p>
               Revise os lançamentos antes de gravar. Itens já encontrados na mesma conta são ignorados.
