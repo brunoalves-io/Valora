@@ -1,3 +1,4 @@
+import { MonthPicker } from "./MonthPicker";
 import { useEffect, useMemo, useState } from "react";
 import { StatusIcon } from "./StatusIcon";
 import { ConfirmDialog } from "./ConfirmDialog";
@@ -528,15 +529,13 @@ export function MonthlyClosingPage() {
         </div>
 
         <div className="monthly-close-header-actions">
-          <label className="monthly-close-month">
-            <span>Competência</span>
-            <input
-              type="month"
-              value={month}
-              max={currentMonthValue()}
-              onChange={(event) => setMonth(event.target.value)}
-            />
-          </label>
+          <MonthPicker
+            className="monthly-close-month"
+            label="Competência"
+            value={month}
+            max={currentMonthValue()}
+            onChange={(value) => setMonth(value)}
+          />
           <button className="ghost" type="button" onClick={exportCsv}>
             Exportar CSV
           </button>

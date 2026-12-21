@@ -1,4 +1,6 @@
 import type { ReactNode } from "react";
+import { InterfaceIcon } from "./InterfaceIcon";
+import { StatusIcon } from "./StatusIcon";
 
 export type AITransactionDraft = {
   type: "income" | "expense" | null;
@@ -136,7 +138,14 @@ export function AIOperationCard({
   return (
     <section className={"ai-operation-card " + status}>
       <header className="ai-operation-card-header">
-        <div>
+        <span className={"ai-operation-icon " + (draft.type ?? "review")} aria-hidden="true">
+          {isTransaction ? (
+            <StatusIcon kind={draft.type === "income" ? "flow-in" : "flow-out"} />
+          ) : (
+            <InterfaceIcon name="sync" />
+          )}
+        </span>
+        <div className="ai-operation-heading">
           <span className="ai-operation-kicker">
             {isTransaction ? "Ação financeira" : "Automação financeira"}
           </span>

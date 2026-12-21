@@ -1,3 +1,4 @@
+import { MonthPicker } from "./MonthPicker";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { useCompany } from "../contexts/CompanyContext";
@@ -534,10 +535,12 @@ export function PlanningPage() {
           <h1>Orçamentos e metas</h1>
           <p>Defina limites mensais, acompanhe o comprometimento e antecipe desvios.</p>
         </div>
-        <label className="planning-month-picker">
-          <span>Período</span>
-          <input type="month" value={month} onChange={(event) => setMonth(event.target.value)} />
-        </label>
+        <MonthPicker
+          className="planning-month-picker"
+          label="Período"
+          value={month}
+          onChange={(value) => setMonth(value)}
+        />
       </header>
 
       {error && <div className="form-alert error page-alert">{error}</div>}

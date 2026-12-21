@@ -181,3 +181,31 @@ Revisão tela a tela em 1440 px (todas as páginas, abas de Relatórios e modais
   Contas, o selo "Líder" usa o tom da marca, as seções de Configurações não
   têm mais faixa interna, a tabela de Propostas cabe na tela e a navegação
   lateral faz um fade em vez de cortar.
+
+### Seletor de mês e ações da Valora IA
+
+- **Seletor de mês próprio** (`MonthPicker`): Planejamento (Período) e
+  Fechamento mensal (Competência) trocaram o `input type="month"`, cujo
+  popup nativo do Chromium não aceita estilo, por um popover em vidro com grade
+  de 12 meses, troca de ano e atalho "Este mês". O valor continua `AAAA-MM` e o
+  `onChange` recebe o mesmo formato, então a lógica das páginas não mudou. O
+  Fechamento mantém o limite no mês atual: meses futuros e o próximo ano ficam
+  desabilitados.
+  - Teclado: setas navegam (atravessam o ano), Home/End vão ao primeiro e ao
+    último mês, PageUp/PageDown trocam o ano, Enter escolhe e Esc fecha
+    devolvendo o foco ao campo.
+  - Acessibilidade: o nome acessível é "rótulo + valor"; o mês escolhido usa
+    `aria-pressed` e o mês atual `aria-current="date"`.
+  - Não há opção "Limpar", porque as páginas sempre precisam de um mês.
+- **Ações IA (lista):** os itens não esticam mais para preencher a coluna. O
+  ícone fica num disco com o tom do status, o título usa até duas linhas e o
+  ponto colorido saiu (o status já aparece no texto e no ícone).
+- **Cartão de ação:** sem a faixa lateral e sem o cabeçalho amarelo. Um
+  medalhão com a seta de entrada/saída (ou o ícone de recorrência) identifica o
+  tipo. Confiança e status viraram pills, e os campos ficam num painel com
+  linhas finas. Os valores quebram linha em vez de cortar, para que o texto
+  completo apareça antes da confirmação. O aviso usa um ícone vetorial de
+  atenção no lugar do "•", e o rodapé segue o material do cartão. Em colunas
+  estreitas as pills descem e os campos ficam em duas colunas.
+- **Conversa:** as mensagens fazem um fade sob a barra superior em vez de
+  serem cortadas.

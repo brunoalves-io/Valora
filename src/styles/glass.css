@@ -734,3 +734,305 @@ td button.primary:hover:not(:disabled) { background: rgb(29 122 85 / 10%); }
   box-shadow: none;
 }
 .workspace .proposals-table td:last-child { min-width: 26rem; }
+
+/* --- 22. Month picker -----------------------------------------------------------
+   A glass popover replaces the native month popup (which CSS cannot style):
+   year header with round chevrons, a 4×3 month grid, "Este mês" shortcut. */
+.month-picker { position: relative; display: grid; gap: .375rem; min-width: 13.75rem; }
+.month-picker.is-open { z-index: 60; }
+.page-header:has(.month-picker.is-open), .monthly-close-header-actions:has(.month-picker.is-open) { position: relative; z-index: 60; }
+.month-picker-label { color: var(--valora-muted); font-size: var(--valora-text-caption); font-weight: 600; }
+.month-picker-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .75rem;
+  width: 100%;
+  min-height: var(--valora-control-height);
+  padding: 0 .5rem 0 .875rem;
+  border: 1px solid rgb(15 27 45 / 16%);
+  border-radius: var(--glass-radius-control);
+  background: rgb(255 255 255 / 80%);
+  color: var(--valora-text-strong);
+  font: inherit;
+  font-size: var(--valora-text-body);
+  font-weight: 600;
+  text-align: left;
+  box-shadow: inset 0 1px 2px rgb(16 34 56 / 4%);
+  cursor: pointer;
+  transition: background-color var(--valora-duration) var(--glass-ease), border-color var(--valora-duration) var(--glass-ease), box-shadow var(--valora-duration) var(--glass-ease);
+}
+.month-picker-trigger:hover { background: #fff; border-color: rgb(15 27 45 / 26%); }
+.month-picker-trigger:focus-visible, .month-picker-trigger[aria-expanded="true"] {
+  outline: none;
+  border-color: var(--valora-success);
+  background: #fff;
+  box-shadow: 0 0 0 4px rgb(73 195 144 / 24%);
+}
+.month-picker-value { white-space: nowrap; }
+.month-picker-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 1.875rem;
+  height: 1.875rem;
+  flex: 0 0 auto;
+  border-radius: .625rem;
+  background: rgb(29 122 85 / 9%);
+  color: var(--valora-success);
+}
+.month-picker-icon svg { width: 1.0625rem; height: 1.0625rem; }
+
+.month-picker-popover {
+  position: absolute;
+  top: calc(100% + .5rem);
+  width: 18rem;
+  padding: .75rem;
+  border: 1px solid rgb(255 255 255 / 75%);
+  border-radius: 1.25rem;
+  background: var(--glass-fill-strong);
+  -webkit-backdrop-filter: var(--glass-blur-strong);
+  backdrop-filter: var(--glass-blur-strong);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 85%), 0 4px 12px rgb(16 34 56 / 8%), 0 28px 56px -18px rgb(16 34 56 / 38%);
+  transform-origin: top right;
+  animation: month-picker-in 170ms var(--glass-ease) both;
+}
+.month-picker-popover[data-align="end"] { right: 0; }
+.month-picker-popover[data-align="start"] { left: 0; transform-origin: top left; }
+.month-picker-popover[data-side="top"] { top: auto; bottom: calc(100% + .5rem); transform-origin: bottom right; }
+@keyframes month-picker-in { from { opacity: 0; transform: translateY(-4px) scale(.97); } }
+@media (prefers-reduced-motion: reduce) { .month-picker-popover { animation: none; } }
+
+.month-picker-header { display: flex; align-items: center; justify-content: space-between; padding: 0 0 .625rem; }
+.month-picker-header strong { color: var(--valora-text-strong); font-size: 1rem; font-weight: 700; letter-spacing: -.01em; font-variant-numeric: tabular-nums; }
+.month-picker-nav {
+  display: inline-grid;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: rgb(15 27 45 / 5%);
+  color: var(--valora-text);
+  box-shadow: none;
+  cursor: pointer;
+}
+.month-picker-nav:hover:not(:disabled) { background: rgb(15 27 45 / 10%); color: var(--valora-text-strong); }
+.month-picker-nav:disabled { opacity: .35; cursor: default; }
+.month-picker-nav svg { width: 1rem; height: 1rem; stroke-width: 2.2; }
+
+.month-picker-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .375rem; }
+.month-picker-month {
+  min-height: var(--valora-control-height);
+  padding: 0;
+  border: 0;
+  border-radius: .75rem;
+  background: transparent;
+  color: var(--valora-text);
+  font: inherit;
+  font-size: .9375rem;
+  font-weight: 500;
+  box-shadow: none;
+  cursor: pointer;
+  transition: background-color var(--valora-duration) var(--glass-ease), color var(--valora-duration) var(--glass-ease);
+}
+.month-picker-month:hover:not(:disabled):not([aria-pressed="true"]) { background: rgb(15 27 45 / 6%); color: var(--valora-text-strong); }
+.month-picker-month.is-current:not([aria-pressed="true"]) { color: var(--valora-success); font-weight: 700; box-shadow: inset 0 0 0 1.5px rgb(29 122 85 / 35%); }
+.month-picker-month[aria-pressed="true"] {
+  background: var(--glass-action);
+  background-color: #1b7350;
+  color: #fff;
+  font-weight: 700;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 25%), 0 6px 14px -6px rgb(23 102 71 / 55%);
+}
+.month-picker-month:disabled { color: rgb(15 27 45 / 30%); cursor: not-allowed; }
+:is(.month-picker-month, .month-picker-nav, .month-picker-today):focus-visible { outline: 2px solid var(--valora-success); outline-offset: 2px; }
+
+.month-picker-footer { display: flex; justify-content: flex-end; margin-top: .625rem; padding-top: .625rem; border-top: 1px solid rgb(15 27 45 / 7%); }
+.month-picker-today {
+  min-height: 2.25rem;
+  padding: 0 .875rem;
+  border: 0;
+  border-radius: 999px;
+  background: rgb(29 122 85 / 10%);
+  color: var(--valora-success);
+  font: inherit;
+  font-size: var(--valora-text-small);
+  font-weight: 600;
+  box-shadow: none;
+  cursor: pointer;
+}
+.month-picker-today:hover:not(:disabled) { background: rgb(29 122 85 / 16%); }
+.month-picker-today:disabled { opacity: .45; cursor: not-allowed; }
+@media (forced-colors: active) {
+  .month-picker-month[aria-pressed="true"] { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+  .month-picker-popover { border: 1px solid CanvasText; }
+}
+@media (max-width: 980px) { .month-picker { min-width: 0; } }
+
+/* --- 23. Valora IA: action history and action cards ----------------------------
+   History rows are compact (the list no longer stretches rows to fill the
+   column). Action cards keep an explicit label and status but drop the yellow
+   band and the side rail: a tinted flow medallion and pills carry the state. */
+.ai-action-history-list, .ai-conversation-list { align-content: start; }
+.ai-action-history-item {
+  grid-template-columns: 2.25rem minmax(0, 1fr) auto;
+  gap: .75rem;
+  min-height: 3.5rem;
+  padding: .625rem .75rem;
+  border: 1px solid transparent;
+  border-radius: .875rem;
+  background: transparent;
+  box-shadow: none;
+  transition: background-color var(--valora-duration) var(--glass-ease), border-color var(--valora-duration) var(--glass-ease);
+}
+.ai-action-history-item:hover { border-color: rgb(15 27 45 / 6%); background: rgb(255 255 255 / 75%); }
+.ai-action-history-item:focus-visible { outline: 2px solid var(--valora-success); outline-offset: 2px; }
+.ai-action-history-icon {
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: 999px;
+  background: rgb(15 27 45 / 6%);
+  color: var(--valora-text);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 80%);
+}
+.ai-action-history-icon svg { width: 1rem; height: 1rem; stroke-width: 2; }
+.ai-action-history-item.proposed .ai-action-history-icon { background: var(--valora-warning-soft); color: var(--valora-warning); }
+.ai-action-history-item.confirmed .ai-action-history-icon { background: var(--valora-success-soft); color: var(--valora-success); }
+.ai-action-history-item.failed .ai-action-history-icon { background: var(--valora-danger-soft); color: var(--valora-danger); }
+.ai-action-history-copy strong { color: var(--valora-text-strong); font-size: var(--valora-text-small); font-weight: 600; }
+.ai-action-history-copy small { margin-top: .125rem; color: var(--valora-muted); }
+.ai-action-history-status { width: .5rem; height: .5rem; box-shadow: 0 0 0 3px rgb(255 255 255 / 85%); }
+.ai-action-history-status.proposed { background: #c58a1c; }
+.ai-action-history-status.confirmed { background: var(--valora-brand-green); }
+
+/* Messages fade under the chat top bar instead of being cut. */
+.ai-messages {
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 1rem);
+  mask-image: linear-gradient(to bottom, transparent 0, #000 1rem);
+}
+
+.workspace .ai-operation-card {
+  margin-top: .75rem;
+  border: 1px solid rgb(15 27 45 / 9%);
+  border-radius: var(--glass-radius);
+  background: rgb(255 255 255 / 88%);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 90%), 0 1px 2px rgb(16 34 56 / 5%), 0 14px 32px -20px rgb(16 34 56 / 35%);
+}
+.workspace .ai-operation-card::before { display: none; }
+.workspace .ai-operation-card.proposed { border-color: rgb(197 138 28 / 30%); }
+.workspace .ai-operation-card.failed { border-color: rgb(168 47 65 / 26%); }
+.workspace .ai-operation-card.cancelled { background: rgb(255 255 255 / 60%); }
+.workspace .ai-operation-card .ai-operation-card-header {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 1rem;
+  padding: 1.125rem 1.25rem 1rem;
+  border-bottom: 1px solid rgb(15 27 45 / 7%);
+  background: transparent;
+}
+.workspace .ai-operation-card.proposed .ai-operation-card-header { background: linear-gradient(180deg, rgb(197 138 28 / 7%), rgb(197 138 28 / 0%)); }
+.ai-operation-icon {
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: 999px;
+  background: radial-gradient(circle at 30% 25%, #fff 0%, #eef2f6 70%);
+  color: var(--valora-text);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 85%), inset 0 0 0 1px rgb(15 27 45 / 6%), 0 6px 14px -8px rgb(16 34 56 / 35%);
+}
+.ai-operation-icon svg { width: 1.25rem; height: 1.25rem; stroke-width: 2.1; }
+.ai-operation-icon.expense { background: radial-gradient(circle at 30% 25%, #fff 0%, #fbe4e8 70%); color: var(--valora-danger); }
+.ai-operation-icon.income { background: radial-gradient(circle at 30% 25%, #fff 0%, #e1f4ea 70%); color: var(--valora-success); }
+.ai-operation-heading { min-width: 0; }
+.workspace .ai-operation-kicker { margin-bottom: .125rem; color: var(--valora-muted); font-size: var(--valora-text-caption); font-weight: 600; letter-spacing: .01em; }
+.workspace .ai-operation-card-header h3 { margin: 0; color: var(--valora-text-strong); font-size: 1.125rem; font-weight: 700; letter-spacing: -.01em; }
+.workspace .ai-operation-card-header p { max-width: 40rem; margin-top: .25rem; color: var(--valora-muted); font-size: var(--valora-text-small); }
+.ai-operation-card-badges { gap: .375rem; }
+.ai-operation-card-badges > span { min-height: 1.625rem; gap: .375rem; padding: 0 .625rem; border: 1px solid transparent; font-weight: 600; }
+.ai-operation-card-badges .confidence::before { content: ""; width: .375rem; height: .375rem; border-radius: 999px; background: currentColor; }
+.ai-operation-card-badges .confidence.high { background: var(--valora-success-soft); color: var(--valora-success); border-color: rgb(29 122 85 / 14%); }
+.ai-operation-card-badges .confidence.medium { background: var(--valora-warning-soft); color: var(--valora-warning); border-color: rgb(128 88 19 / 16%); }
+.ai-operation-card-badges .confidence.low { background: var(--valora-danger-soft); color: var(--valora-danger); border-color: rgb(168 47 65 / 14%); }
+.ai-operation-card-badges .status { background: rgb(15 27 45 / 6%); color: var(--valora-text); border-color: rgb(15 27 45 / 8%); }
+.ai-operation-card-badges .status.confirmed { background: var(--valora-success-soft); color: var(--valora-success); }
+.ai-operation-card-badges .status.failed { background: var(--valora-danger-soft); color: var(--valora-danger); }
+
+/* Draft fields: an etched well with hairline rows. */
+.workspace .ai-operation-grid {
+  gap: 0 1.5rem;
+  margin: 1rem 1.25rem;
+  padding: .25rem 1rem;
+  border-radius: .875rem;
+  background: rgb(15 27 45 / 3%);
+  box-shadow: inset 0 0 0 1px rgb(15 27 45 / 6%);
+}
+.workspace .ai-operation-field { padding: .75rem 0; border-bottom: 0; border-top: 1px solid rgb(15 27 45 / 6%); }
+.workspace .ai-operation-grid > .ai-operation-field:nth-child(-n + 3) { border-top: 0; }
+@media (max-width: 820px) {
+  .workspace .ai-operation-card .ai-operation-card-header { grid-template-columns: auto minmax(0, 1fr); }
+  .workspace .ai-operation-card .ai-operation-card-header .ai-operation-card-badges { grid-column: 1 / -1; justify-content: flex-start; }
+  .workspace .ai-operation-grid > .ai-operation-field:nth-child(3) { border-top: 1px solid rgb(15 27 45 / 6%); }
+}
+@media (max-width: 560px) {
+  .workspace .ai-operation-grid > .ai-operation-field:nth-child(2) { border-top: 1px solid rgb(15 27 45 / 6%); }
+}
+.workspace .ai-operation-field span { color: var(--valora-muted); font-weight: 500; letter-spacing: 0; }
+.workspace .ai-operation-field strong { margin-top: .125rem; color: var(--valora-text-strong); font-weight: 600; white-space: normal; overflow-wrap: break-word; }
+
+/* Warnings: a calm note with a vector attention mark (no text bullets). */
+.workspace .ai-operation-warnings {
+  gap: .375rem;
+  margin: 0 1.25rem 1rem;
+  padding: .75rem 1rem;
+  border: 0;
+  border-radius: .875rem;
+  background: rgb(197 138 28 / 8%);
+  box-shadow: inset 0 0 0 1px rgb(197 138 28 / 20%);
+}
+.workspace .ai-operation-warnings span { display: flex; gap: .5rem; align-items: flex-start; color: var(--valora-warning); }
+.workspace .ai-operation-warnings span::before {
+  content: "";
+  flex: 0 0 1rem;
+  width: 1rem;
+  height: 1rem;
+  margin: .125rem 0 0;
+  background: currentColor;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M10.3 4.4a2 2 0 0 1 3.4 0l7.2 12.5A2 2 0 0 1 19.2 20H4.8a2 2 0 0 1-1.7-3.1Z'/%3E%3Cpath d='M12 9v4M12 16h.01'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M10.3 4.4a2 2 0 0 1 3.4 0l7.2 12.5A2 2 0 0 1 19.2 20H4.8a2 2 0 0 1-1.7-3.1Z'/%3E%3Cpath d='M12 9v4M12 16h.01'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+.workspace .ai-operation-failure { margin: 0 1.25rem 1rem; border: 0; border-radius: .875rem; background: var(--valora-danger-soft); box-shadow: inset 0 0 0 1px rgb(168 47 65 / 18%); color: var(--valora-danger); }
+
+/* Footer: same material, hairline, capsule actions. */
+.workspace .ai-operation-card .ai-operation-card-footer,
+.workspace .ai-operation-card.confirmed .ai-operation-card-footer,
+.workspace .ai-operation-card.failed .ai-operation-card-footer {
+  gap: 1rem;
+  padding: .875rem 1.25rem;
+  border-top: 1px solid rgb(15 27 45 / 7%);
+  background: transparent;
+}
+.workspace .ai-operation-card-footer > small { color: var(--valora-muted); }
+@media (forced-colors: active) { .workspace .ai-operation-warnings span::before { background: CanvasText; } }
+.ai-action-history-copy strong {
+  display: -webkit-box;
+  overflow: hidden;
+  white-space: normal;
+  line-height: 1.35;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+/* The status already reads from the tinted icon and the label; the dot only cost width. */
+.ai-action-history-item { grid-template-columns: 2.25rem minmax(0, 1fr); }
+.ai-action-history-status { display: none; }
+/* Narrow chat column: badges move under the summary instead of squeezing it. */
+.workspace .ai-operation-card { container-type: inline-size; }
+@container (max-width: 44rem) {
+  .workspace .ai-operation-card .ai-operation-card-header { grid-template-columns: auto minmax(0, 1fr); }
+  .workspace .ai-operation-card .ai-operation-card-header .ai-operation-card-badges { grid-column: 2; justify-content: flex-start; }
+  .workspace .ai-operation-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .workspace .ai-operation-grid > .ai-operation-field:nth-child(3) { border-top: 1px solid rgb(15 27 45 / 6%); }
+}
