@@ -4,6 +4,7 @@ import { useCompany } from "../contexts/CompanyContext";
 import { supabase } from "../lib/supabase";
 import { CashFlowProjection } from "./CashFlowProjection";
 import { FinancialScenarios } from "./FinancialScenarios";
+import { DateInput } from "./DateInput";
 
 type ReportBasis = "realized" | "scheduled";
 type ReportView = "cashflow" | "projection" | "scenarios" | "dre";
@@ -705,8 +706,7 @@ export function ReportsPage() {
 
         <label>
           De
-          <input
-            type="date"
+          <DateInput
             value={startDate}
             onChange={(event) => setStartDate(event.target.value)}
           />
@@ -714,8 +714,7 @@ export function ReportsPage() {
 
         <label>
           Até
-          <input
-            type="date"
+          <DateInput
             value={endDate}
             min={startDate}
             onChange={(event) => setEndDate(event.target.value)}

@@ -1,6 +1,7 @@
 
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { ConfirmDialog } from "./ConfirmDialog";
+import { DateInput } from "./DateInput";
 import { useCompany } from "../contexts/CompanyContext";
 import { supabase } from "../lib/supabase";
 import { getDeleteErrorMessage } from "../lib/deleteErrors";
@@ -545,8 +546,7 @@ export function RecurrencesPage() {
             </label>
             <label>
               Início
-              <input
-                type="date"
+              <DateInput
                 value={form.start_date}
                 onChange={(event) => setForm({ ...form, start_date: event.target.value })}
                 required
@@ -554,8 +554,7 @@ export function RecurrencesPage() {
             </label>
             <label>
               Término
-              <input
-                type="date"
+              <DateInput
                 min={form.start_date}
                 value={form.end_date}
                 onChange={(event) => setForm({ ...form, end_date: event.target.value })}

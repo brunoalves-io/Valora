@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useCompany } from "../contexts/CompanyContext";
 import { supabase } from "../lib/supabase";
+import { DateInput } from "./DateInput";
 
 type ObligationType = "income" | "expense";
 type StatusFilter = "all" | "pending" | "paid" | "overdue";
@@ -287,7 +288,7 @@ export function FinancialObligationsPage({ type }: { type: ObligationType }) {
             </label>
             <label>
               Vencimento
-              <input type="date" value={form.due_date} onChange={(event) => setForm({ ...form, due_date: event.target.value })} required />
+              <DateInput value={form.due_date} onChange={(event) => setForm({ ...form, due_date: event.target.value })} required />
             </label>
             <label>
               Status

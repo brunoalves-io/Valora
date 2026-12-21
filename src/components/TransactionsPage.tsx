@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { AITransactionDialog } from "./AITransactionDialog";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { StatementImportDialog } from "./StatementImportDialog";
+import { DateInput } from "./DateInput";
 import {
   TransactionOrganizerDialog,
   type OrganizerTransaction,
@@ -543,8 +544,7 @@ export function TransactionsPage() {
             </label>
             <label>
               Vencimento
-              <input
-                type="date"
+              <DateInput
                 value={form.due_date}
                 onChange={(event) => setForm({ ...form, due_date: event.target.value })}
                 required

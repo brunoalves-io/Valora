@@ -1,6 +1,7 @@
 
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { ConfirmDialog } from "./ConfirmDialog";
+import { DateInput } from "./DateInput";
 import { useCompany } from "../contexts/CompanyContext";
 import { supabase } from "../lib/supabase";
 import { getDeleteErrorMessage } from "../lib/deleteErrors";
@@ -659,8 +660,7 @@ export function CardsPage() {
             </label>
             <label>
               Data da compra
-              <input
-                type="date"
+              <DateInput
                 value={purchaseForm.purchase_date}
                 onChange={(event) =>
                   setPurchaseForm({ ...purchaseForm, purchase_date: event.target.value })

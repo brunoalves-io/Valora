@@ -2,6 +2,7 @@ import { InterfaceIcon } from "./InterfaceIcon";
 
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { ConfirmDialog } from "./ConfirmDialog";
+import { DateInput } from "./DateInput";
 import { useCompany } from "../contexts/CompanyContext";
 import { supabase } from "../lib/supabase";
 import { getDeleteErrorMessage } from "../lib/deleteErrors";
@@ -661,8 +662,7 @@ export function ProposalsPage() {
             </label>
             <label>
               Emissão
-              <input
-                type="date"
+              <DateInput
                 value={form.issue_date}
                 onChange={(event) => setForm({ ...form, issue_date: event.target.value })}
                 required
@@ -670,8 +670,7 @@ export function ProposalsPage() {
             </label>
             <label>
               Válida até
-              <input
-                type="date"
+              <DateInput
                 min={form.issue_date}
                 value={form.valid_until}
                 onChange={(event) => setForm({ ...form, valid_until: event.target.value })}
@@ -894,8 +893,7 @@ export function ProposalsPage() {
 
                           {proposal.status === "approved" && !proposal.converted_transaction_id && (
                             <div className="proposal-convert">
-                              <input
-                                type="date"
+                              <DateInput
                                 value={receivableDates[proposal.id] || todayIso()}
                                 onChange={(event) =>
                                   setReceivableDates((current) => ({

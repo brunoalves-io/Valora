@@ -209,3 +209,25 @@ Revisão tela a tela em 1440 px (todas as páginas, abas de Relatórios e modais
   estreitas as pills descem e os campos ficam em duas colunas.
 - **Conversa:** as mensagens fazem um fade sob a barra superior em vez de
   serem cortadas.
+
+### Calendário dos campos de data
+
+- Os 15 campos de data (Lançamentos, Contas a pagar/receber, Cartões,
+  Recorrências, Propostas, Relatórios, Cenários, extrato da conta e o diálogo
+  da Valora IA) usam `DateInput`. O `input type="date"` continua o mesmo, então
+  digitar a data, `required`, `min`/`max` e o `onChange` de cada página não
+  mudaram. Só o calendário trocou: o popup nativo do Chromium, que não aceita
+  estilo, virou um popover em vidro na camada superior (Popover API), que não é
+  cortado por cartões nem por modais.
+- O ícone do campo virou um bloco verde com o vetor de calendário. Ele abre o
+  calendário com o mouse; com o teclado, Alt+↓ ou F4. Clicar no texto da data
+  continua servindo para digitar.
+- No calendário: setas andam por dia/semana, Home/End vão ao início/fim da
+  semana, PageUp/PageDown trocam o mês (com Shift, o ano), Enter escolhe e Esc
+  fecha devolvendo o foco ao campo. O título abre a grade de meses para pular
+  de ano. Dias fora do `min`/`max` ficam desabilitados.
+- "Hoje" sempre aparece; "Limpar" só aparece em campos não obrigatórios, como no
+  popup nativo.
+- O valor escolhido é gravado pelo caminho nativo do campo (evento `input` e
+  `change`), então o `onChange` de cada página roda como antes. Teclas dentro
+  do calendário não chegam aos atalhos globais nem ao Esc dos modais.

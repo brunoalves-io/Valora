@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { DateInput } from "./DateInput";
 
 type AccountKind = "cash" | "checking" | "savings" | "wallet" | "other";
 
@@ -277,8 +278,7 @@ export function AccountStatementView({
 
           <label>
             De
-            <input
-              type="date"
+            <DateInput
               value={startDate}
               onChange={(event) => setStartDate(event.target.value)}
             />
@@ -286,8 +286,7 @@ export function AccountStatementView({
 
           <label>
             Até
-            <input
-              type="date"
+            <DateInput
               value={endDate}
               min={startDate || undefined}
               onChange={(event) => setEndDate(event.target.value)}

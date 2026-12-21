@@ -1,4 +1,5 @@
 import { StatusIcon } from "./StatusIcon";
+import { DateInput } from "./DateInput";
 import { useEffect, useMemo, useState } from "react";
 import { useCompany } from "../contexts/CompanyContext";
 import { supabase } from "../lib/supabase";
@@ -554,9 +555,8 @@ export function FinancialScenarios() {
 
             <label>
               <span>Início da nova despesa</span>
-              <input
+              <DateInput
                 className="scenario-date-input"
-                type="date"
                 value={monthlyExpenseStart}
                 onChange={(event) => setMonthlyExpenseStart(event.target.value)}
               />
@@ -583,9 +583,8 @@ export function FinancialScenarios() {
                     onChange={(event) => setOneOffAmount(event.target.value)}
                   />
                 </div>
-                <input
+                <DateInput
                   className="scenario-date-input"
-                  type="date"
                   value={oneOffDate}
                   onChange={(event) => setOneOffDate(event.target.value)}
                 />

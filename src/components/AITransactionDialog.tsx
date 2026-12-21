@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useDialogFocus } from "./useDialogFocus";
+import { DateInput } from "./DateInput";
 import { supabase } from "../lib/supabase";
 
 type Account = { id: string; name: string };
@@ -470,8 +471,7 @@ export function AITransactionDialog({
 
                 <label>
                   Data
-                  <input
-                    type="date"
+                  <DateInput
                     value={draft.due_date}
                     onChange={(event) =>
                       setDraft({ ...draft, due_date: event.target.value })
