@@ -112,3 +112,31 @@ componentes compartilhados ficam em `src/styles/system.css`, carregado por
   ocupar uma coluna inteira.
 - **Painéis executivos escuros:** o título passou a ter a especificidade
   correta, porque antes herdava a cor escura do título genérico de painel.
+
+## Liquid Glass
+
+Camada visual em `src/styles/glass.css`, carregada depois de `system.css`.
+Só CSS: nenhuma classe, handler ou dado mudou.
+
+- **Fundo ambiente:** campos de cor suaves (verde da marca, azul, turquesa,
+  pêssego) numa camada fixa atrás de tudo, para o vidro ter luz para refratar.
+- **Sidebar:** uma placa de vidro escuro flutuante (margem, raio de 24 px,
+  blur e reflexo na borda superior). A identidade navy foi mantida e o item
+  ativo virou uma pílula iluminada com barra verde.
+- **Superfícies claras:** painéis, KPIs, cards de conta, alertas e o painel
+  da IA usam vidro claro (66–80% de branco, blur de 26 px, saturação de
+  180%), com raio de 20 px e sombra em camadas. Superfícies aninhadas não
+  repetem o blur, para continuar nítidas e leves.
+- **Superfícies escuras:** a leitura executiva, o resumo da IA, o saldo
+  consolidado e os cartões de crédito viraram vidro escuro com reflexos de
+  cor da marca.
+- **Controles:** botões em cápsula (primário em verde esmeralda com reflexo e
+  contraste de 4,9 a 6,9:1), campos com preenchimento de vidro e anel de foco
+  verde, segmentados com trilho de vidro e seletor elevado, badges em cápsula.
+- **Diálogos:** lâminas de vidro fosco sobre o fundo desfocado.
+- **Acessibilidade:** o contraste continua com 0 violações no axe em todas as
+  telas. Há fallback sólido sem `backdrop-filter` e com
+  `prefers-reduced-transparency`, borda explícita em `forced-colors` e
+  `prefers-reduced-motion` respeitado.
+- **Layout:** a sidebar recolhida mantém 76 px, e em janelas de até 980 px a
+  placa encosta na borda.

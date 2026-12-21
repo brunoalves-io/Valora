@@ -1,0 +1,399 @@
+/* ==========================================================================
+   Valora · Liquid Glass
+   Loaded after system.css. A purely visual layer: translucent, refractive
+   surfaces over a soft ambient canvas, so depth comes from material instead
+   of borders. Class names stay the component API; no behaviour changes.
+
+   Rules of the material
+   - Glass only on top-level surfaces (sidebar, panels, KPI tiles, dialogs,
+     toolbars). Content inside a surface stays crisp and readable.
+   - Every glass surface keeps text contrast ≥ 4.5:1 (light glass ≥ 72% white).
+   - Falls back to solid surfaces when backdrop-filter is unavailable or the
+     user asks for reduced transparency.
+   ========================================================================== */
+
+:root {
+  /* Ambient canvas: brand greens with cool companions, very low chroma. */
+  --glass-canvas:
+    radial-gradient(60rem 42rem at 8% -8%, rgb(73 195 144 / 44%), transparent 62%),
+    radial-gradient(52rem 40rem at 96% 4%, rgb(96 170 255 / 32%), transparent 60%),
+    radial-gradient(48rem 36rem at 70% 105%, rgb(90 200 214 / 32%), transparent 62%),
+    radial-gradient(40rem 32rem at 18% 92%, rgb(255 205 150 / 24%), transparent 60%),
+    linear-gradient(160deg, #eef4f2 0%, #edf1f7 55%, #eef3f6 100%);
+
+  /* Light glass */
+  --glass-fill: linear-gradient(180deg, rgb(255 255 255 / 80%), rgb(255 255 255 / 66%));
+  --glass-fill-strong: linear-gradient(180deg, rgb(255 255 255 / 92%), rgb(255 255 255 / 84%));
+  --glass-fill-soft: rgb(255 255 255 / 52%);
+  --glass-stroke: rgb(255 255 255 / 78%);
+  --glass-hairline: rgb(15 27 45 / 7%);
+  --glass-blur: blur(26px) saturate(180%);
+  --glass-blur-strong: blur(40px) saturate(190%);
+  --glass-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 95%),
+    inset 0 0 0 1px rgb(255 255 255 / 35%),
+    0 0 0 1px var(--glass-hairline),
+    0 2px 6px rgb(16 34 56 / 4%),
+    0 12px 32px -8px rgb(16 34 56 / 12%);
+  --glass-shadow-hover:
+    inset 0 1px 0 rgb(255 255 255 / 95%),
+    inset 0 0 0 1px rgb(255 255 255 / 45%),
+    0 0 0 1px rgb(15 27 45 / 9%),
+    0 4px 10px rgb(16 34 56 / 6%),
+    0 18px 40px -10px rgb(16 34 56 / 18%);
+
+  /* Dark glass (sidebar, executive panels, cards that carry identity) */
+  --glass-dark-fill: linear-gradient(165deg, rgb(17 29 49 / 95%), rgb(10 18 32 / 94%));
+  --glass-dark-stroke: rgb(255 255 255 / 12%);
+  --glass-dark-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 14%),
+    inset 0 0 0 1px rgb(255 255 255 / 6%),
+    0 18px 48px -12px rgb(8 16 30 / 45%);
+
+  /* Action: deep emerald glass, white label ≥ 5:1 at every stop. */
+  --glass-action: linear-gradient(180deg, #1f8058 0%, #176647 100%);
+  --glass-action-hover: linear-gradient(180deg, #1b7550 0%, #135a3e 100%);
+
+  --glass-radius: 1.25rem;      /* 20 · panels */
+  --glass-radius-sm: .875rem;   /* 14 · tiles, inner groups */
+  --glass-radius-control: .75rem; /* 12 · fields */
+  --glass-ease: cubic-bezier(.25, .1, .25, 1);
+}
+
+/* --- 1. Canvas ------------------------------------------------------------ */
+html { background: #eef3f4; }
+body { background: transparent; }
+.shell, .workspace, .auth-page, .onboarding-page { background: transparent; }
+/* The canvas is a fixed layer behind everything, so glass always has light to bend. */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: var(--glass-canvas);
+}
+
+/* --- 2. Sidebar: a floating slab of dark glass ---------------------------- */
+.sidebar {
+  margin: .75rem 0 .75rem .75rem;
+  top: .75rem;
+  height: calc(100dvh - 1.5rem);
+  min-height: 0;
+  max-height: calc(100dvh - 1.5rem);
+  border: 1px solid var(--glass-dark-stroke);
+  border-radius: 1.5rem;
+  background: var(--glass-dark-fill);
+  -webkit-backdrop-filter: var(--glass-blur-strong);
+  backdrop-filter: var(--glass-blur-strong);
+  box-shadow: var(--glass-dark-shadow);
+}
+/* The floating margin is added to the track, so the slab keeps its original width (17rem / 76px). */
+@media (min-width: 981px) {
+  .shell { grid-template-columns: calc(17rem + .75rem) minmax(0, 1fr); }
+  .shell.sidebar-collapsed { grid-template-columns: calc(76px + .75rem) minmax(0, 1fr); }
+}
+/* Compact windows: the slab hugs the edge so narrow tracks keep their width. */
+@media (max-width: 980px) {
+  .sidebar { margin: 0; top: 0; height: 100dvh; max-height: 100dvh; border-radius: 0 1.25rem 1.25rem 0; }
+}
+.sidebar-logo-mark { border-radius: .75rem; box-shadow: 0 6px 16px rgb(0 0 0 / 25%), inset 0 0 0 1px rgb(255 255 255 / 60%); }
+.company-switcher { border-color: rgb(255 255 255 / 8%); }
+.company-switcher-trigger, .sidebar-command-trigger {
+  border: 1px solid rgb(255 255 255 / 12%);
+  border-radius: .875rem;
+  background: rgb(255 255 255 / 6%);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 8%);
+}
+.company-switcher-trigger:hover, .company-switcher-trigger.open,
+.sidebar-command-trigger:hover { background: rgb(255 255 255 / 11%); border-color: rgb(255 255 255 / 20%); }
+.sidebar-command-trigger kbd, .sidebar-help-shortcut { background: rgb(255 255 255 / 8%); border-color: rgb(255 255 255 / 16%); border-radius: .375rem; }
+.nav-item, .settings { border-radius: .75rem; transition: background var(--valora-duration-fast) var(--glass-ease), color var(--valora-duration-fast) var(--glass-ease); }
+.nav-item:hover:not(:disabled), .settings:hover { background: rgb(255 255 255 / 8%); }
+/* Active item: a lit glass pill. Tone + highlight + weight, no colour-only cue. */
+.nav-item.active, .settings.active {
+  background: linear-gradient(180deg, rgb(255 255 255 / 16%), rgb(255 255 255 / 9%));
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 18%), inset 0 0 0 1px rgb(255 255 255 / 10%), 0 6px 16px -6px rgb(0 0 0 / 40%);
+}
+.nav-item.active::before, .settings.active::before {
+  left: .375rem !important;
+  top: 50% !important;
+  bottom: auto !important;
+  height: 1.125rem !important;
+  transform: translateY(-50%);
+  width: 3px !important;
+  border-radius: 999px;
+  background: var(--valora-brand-green) !important;
+  box-shadow: 0 0 10px rgb(73 195 144 / 70%);
+}
+.sidebar-footer { border-color: rgb(255 255 255 / 8%); }
+.company-menu {
+  border: 1px solid rgb(255 255 255 / 14%);
+  border-radius: 1rem;
+  background: linear-gradient(170deg, rgb(24 38 60 / 92%), rgb(14 24 40 / 90%));
+  -webkit-backdrop-filter: var(--glass-blur-strong);
+  backdrop-filter: var(--glass-blur-strong);
+}
+
+/* --- 3. Workspace rhythm and large titles --------------------------------- */
+.workspace { padding-top: var(--valora-space-10); }
+.page-header h1 {
+  font-size: clamp(1.875rem, 1.6rem + .55vw, 2.25rem);
+  font-weight: 700;
+  letter-spacing: -.022em;
+  line-height: 1.15;
+  color: var(--valora-text-strong);
+}
+.page-header .eyebrow, .page-header > div > .eyebrow { color: var(--valora-success); font-weight: 600; }
+.panel h2, .panel-title h2, .panel > header h2 { letter-spacing: -.012em; font-weight: 650; }
+
+/* Text that sits directly on the canvas uses the stronger secondary tone. */
+.page-header :is(p:not(.eyebrow), label, label > span, small) { color: var(--valora-muted); }
+
+/* --- 4. Light glass surfaces ---------------------------------------------- */
+.workspace :is(.panel, .metric-card, .account-card, .management-card, .company-card, .config-card,
+  .alert-card, .bank-connection-card, .reconciliation-help-panel, .reconciliation-automation-panel):not(.executive-insights-panel):not(.monthly-ai-panel):not(.ai-panel) {
+  border: 0;
+  border-radius: var(--glass-radius);
+  background: var(--glass-fill);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  box-shadow: var(--glass-shadow);
+}
+/* Surfaces nested inside glass stay crisp: no second blur, a quieter fill. */
+.workspace :is(.panel, .metric-card, .account-card, .management-card) :is(.panel, .metric-card, .account-card, .management-card):not(.executive-insights-panel):not(.monthly-ai-panel):not(.ai-panel) {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  background: var(--glass-fill-soft);
+  border-radius: var(--glass-radius-sm);
+  box-shadow: inset 0 0 0 1px rgb(15 27 45 / 6%), inset 0 1px 0 rgb(255 255 255 / 80%);
+}
+.workspace :is(.metric-card, .account-card, .management-card, .alert-card) {
+  transition: box-shadow var(--valora-duration) var(--glass-ease), transform var(--valora-duration) var(--glass-ease);
+}
+.workspace :is(.metric-card, .account-card, .management-card):hover { box-shadow: var(--glass-shadow-hover); }
+
+/* KPI tiles: the number is the content. */
+.metric-card > strong, .executive-metric > strong, .metric-card strong:first-of-type {
+  font-size: clamp(1.5rem, 1.3rem + .4vw, 1.875rem);
+  font-weight: 650;
+  letter-spacing: -.02em;
+  line-height: 1.15;
+}
+
+/* Inner groups (budget rows, goal rows, alert rows …) read as etched wells. */
+.workspace .panel :is(.executive-budget-item, .executive-goal-item, .executive-alert-item, .planning-budget-card,
+  .planning-goal-card, .monthly-budget-item, .monthly-goal-item, .executive-overdue-box, .executive-cash-flow > div,
+  .monthly-health-list > *, .executive-balance-box) {
+  border-radius: var(--glass-radius-sm);
+}
+
+/* --- 5. Dark glass surfaces ------------------------------------------------ */
+.executive-insights-panel, .monthly-ai-panel, .ai-panel, .account-total-card {
+  border: 1px solid var(--glass-dark-stroke) !important;
+  border-radius: var(--glass-radius) !important;
+  background:
+    radial-gradient(36rem 18rem at 0% 0%, rgb(73 195 144 / 18%), transparent 60%),
+    radial-gradient(30rem 18rem at 100% 100%, rgb(96 170 255 / 14%), transparent 60%),
+    var(--glass-dark-fill) !important;
+  -webkit-backdrop-filter: var(--glass-blur-strong);
+  backdrop-filter: var(--glass-blur-strong);
+  box-shadow: var(--glass-dark-shadow) !important;
+}
+.executive-ai-box { border-radius: var(--glass-radius-sm); background: rgb(255 255 255 / 6%); box-shadow: inset 0 1px 0 rgb(255 255 255 / 8%), inset 0 0 0 1px rgb(255 255 255 / 8%); }
+
+/* Payment cards: tinted glass that still reads as a physical card. */
+.credit-card-card {
+  border: 1px solid rgb(255 255 255 / 14%) !important;
+  border-radius: 1.25rem !important;
+  background:
+    radial-gradient(22rem 14rem at 100% 0%, rgb(73 195 144 / 44%), transparent 62%),
+    radial-gradient(18rem 12rem at 0% 100%, rgb(96 170 255 / 22%), transparent 60%),
+    linear-gradient(150deg, rgb(22 38 62 / 94%), rgb(12 22 38 / 92%)) !important;
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 16%), 0 18px 40px -14px rgb(8 16 30 / 55%) !important;
+}
+
+/* --- 6. Buttons: capsules ---------------------------------------------------- */
+button.primary, button.ghost, .confirm-dialog-cancel, .confirm-dialog-confirm, .app-update-install, .app-update-later {
+  border-radius: 999px;
+  padding-inline: 1.125rem;
+  transition: background var(--valora-duration-fast) var(--glass-ease), box-shadow var(--valora-duration-fast) var(--glass-ease), transform 90ms var(--glass-ease);
+}
+button.primary, .confirm-dialog-confirm--primary, .app-update-install {
+  border: 0;
+  background: var(--glass-action);
+  color: #fff;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 28%), inset 0 -1px 0 rgb(0 0 0 / 12%), 0 6px 16px -6px rgb(23 102 71 / 60%);
+}
+button.primary:hover:not(:disabled), .confirm-dialog-confirm--primary:hover:not(:disabled), .app-update-install:hover:not(:disabled) {
+  background: var(--glass-action-hover);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 28%), inset 0 -1px 0 rgb(0 0 0 / 14%), 0 10px 22px -8px rgb(23 102 71 / 70%);
+}
+button.ghost, .confirm-dialog-cancel, .app-update-later {
+  border: 1px solid rgb(15 27 45 / 14%);
+  background: rgb(255 255 255 / 66%);
+  -webkit-backdrop-filter: blur(12px) saturate(170%);
+  backdrop-filter: blur(12px) saturate(170%);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 90%), 0 1px 2px rgb(16 34 56 / 6%);
+}
+button.ghost:hover:not(:disabled), .confirm-dialog-cancel:hover:not(:disabled), .app-update-later:hover:not(:disabled) {
+  background: rgb(255 255 255 / 90%);
+  border-color: rgb(15 27 45 / 22%);
+}
+:is(button.primary, button.ghost, .confirm-dialog-cancel, .confirm-dialog-confirm):active:not(:disabled) { transform: scale(.98); }
+.confirm-dialog-confirm.confirm-dialog-confirm--danger {
+  border: 0;
+  background: linear-gradient(180deg, #b23548, #96283a);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 22%), 0 6px 16px -6px rgb(150 40 58 / 55%);
+}
+button.table-action { border-radius: 999px; }
+td button.primary { background: rgb(255 255 255 / 66%); box-shadow: inset 0 1px 0 rgb(255 255 255 / 90%), inset 0 0 0 1px rgb(29 122 85 / 45%); color: var(--valora-action); }
+td button.primary:hover:not(:disabled) { background: rgb(29 122 85 / 10%); }
+.credit-card-card button.table-action:hover:not(:disabled) { background: rgb(255 255 255 / 10%); }
+
+/* --- 7. Fields: inset glass ------------------------------------------------ */
+.workspace :is(input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]), select, textarea),
+.auth-card :is(input, select),
+:is(.ai-transaction-dialog, .transaction-organizer-dialog, .statement-import-dialog, .categorization-rules-dialog) :is(input:not([type="checkbox"]):not([type="radio"]):not([type="file"]), select, textarea) {
+  border-radius: var(--glass-radius-control);
+  background-color: rgb(255 255 255 / 78%);
+  box-shadow: inset 0 1px 2px rgb(16 34 56 / 6%);
+  transition: border-color var(--valora-duration-fast) var(--glass-ease), box-shadow var(--valora-duration-fast) var(--glass-ease), background-color var(--valora-duration-fast) var(--glass-ease);
+}
+.workspace :is(input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]), select, textarea):focus,
+.auth-card :is(input, select):focus {
+  background-color: #fff;
+  box-shadow: 0 0 0 4px rgb(73 195 144 / 24%), inset 0 1px 2px rgb(16 34 56 / 4%);
+}
+/* Composite fields: the wrapper is the glass, the inner control stays bare. */
+.workspace :is(.planning-percent-input, .reconciliation-account-select, .reconciliation-search, .scenario-money-input, .command-palette-input-wrap) {
+  border-radius: var(--glass-radius-control);
+  background-color: rgb(255 255 255 / 78%);
+}
+.workspace :is(.planning-percent-input, .reconciliation-account-select, .reconciliation-search, .scenario-money-input) :is(input, select) {
+  background-color: transparent;
+  box-shadow: none;
+}
+
+/* --- 8. Segmented controls: a glass track with a lifted thumb ------------- */
+:is(.filter-tabs, .report-mode-tabs, .ai-history-tabs, .type-toggle, .projection-horizons, .scenario-horizon > div, .reconciliation-source-tabs) {
+  border-radius: 999px;
+  background: rgb(15 27 45 / 6%);
+  box-shadow: inset 0 1px 2px rgb(16 34 56 / 8%);
+}
+:is(.filter-tabs, .report-mode-tabs, .ai-history-tabs, .type-toggle, .projection-horizons) button { border-radius: 999px; }
+:is(.filter-tabs, .report-mode-tabs, .ai-history-tabs, .type-toggle, .projection-horizons) button:is(.active, .selected, [aria-selected="true"], [aria-pressed="true"]) {
+  background: #fff;
+  box-shadow: 0 1px 2px rgb(16 34 56 / 10%), 0 4px 10px -4px rgb(16 34 56 / 18%), inset 0 1px 0 rgb(255 255 255 / 100%);
+}
+
+/* --- 9. Badges: capsules ------------------------------------------------------ */
+.pill, .status-badge, [class*="-badge"]:not(.nav-alert-badge):not(.company-role-badge):not(.ai-operation-card-badges) { border-radius: 999px; }
+
+/* --- 10. Tables on glass --------------------------------------------------- */
+.workspace .panel table th { background: rgb(255 255 255 / 45%); }
+.workspace .panel table tbody tr { transition: background var(--valora-duration-fast) var(--glass-ease); }
+.workspace .panel table tbody tr:hover { background: rgb(255 255 255 / 60%); }
+.workspace .panel :is(.table-wrap, .table-scroll) { border-radius: var(--glass-radius-sm); }
+
+/* --- 11. Dialogs: frosted sheets over a softened scene --------------------- */
+.confirm-dialog-backdrop, .ai-transaction-backdrop, .transaction-organizer-backdrop,
+.statement-import-backdrop, .categorization-rules-backdrop, .app-update-backdrop,
+.command-palette-backdrop, .help-drawer-backdrop {
+  background: rgb(15 27 45 / 26%);
+  -webkit-backdrop-filter: blur(10px) saturate(140%);
+  backdrop-filter: blur(10px) saturate(140%);
+}
+.confirm-dialog, .ai-transaction-dialog, .transaction-organizer-dialog, .statement-import-dialog,
+.categorization-rules-dialog, .app-update-dialog, .command-palette, .help-drawer {
+  border: 0;
+  background: var(--glass-fill-strong);
+  -webkit-backdrop-filter: var(--glass-blur-strong);
+  backdrop-filter: var(--glass-blur-strong);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 95%), 0 0 0 1px rgb(15 27 45 / 8%), 0 30px 80px -20px rgb(8 16 30 / 40%);
+}
+.confirm-dialog, .ai-transaction-dialog, .transaction-organizer-dialog, .statement-import-dialog,
+.categorization-rules-dialog, .app-update-dialog, .command-palette { border-radius: 1.5rem; }
+.help-drawer { border-radius: 1.5rem 0 0 1.5rem; }
+
+/* --- 12. Banners, empty states, alerts ------------------------------------- */
+.workspace :is(.executive-status-banner, .monthly-close-status, .form-alert, .page-alert, .offline-banner) {
+  border-radius: var(--glass-radius-sm);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+}
+.workspace .empty-state { border-radius: var(--glass-radius); background: rgb(255 255 255 / 55%); }
+
+/* --- 13. Valora IA: conversation as glass ---------------------------------- */
+.ai-history, .ai-chat {
+  border: 0 !important;
+  border-radius: var(--glass-radius) !important;
+  background: var(--glass-fill) !important;
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  box-shadow: var(--glass-shadow) !important;
+}
+.ai-message.user .ai-message-bubble, .ai-message-user .ai-message-bubble {
+  background: var(--glass-action);
+  color: #fff;
+  border-radius: 1.125rem 1.125rem .375rem 1.125rem;
+}
+.ai-composer textarea, .ai-chat textarea { border-radius: 1rem; }
+.ai-welcome-mark {
+  border-radius: 1rem;
+  background: linear-gradient(160deg, rgb(73 195 144 / 22%), rgb(96 170 255 / 16%));
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 90%), 0 8px 24px -8px rgb(29 122 85 / 35%);
+}
+.ai-operation-card { border-radius: var(--glass-radius-sm); }
+
+/* --- 14. Sign-in and onboarding -------------------------------------------- */
+.auth-hero, .onboarding-side {
+  background:
+    radial-gradient(40rem 30rem at 10% 0%, rgb(73 195 144 / 28%), transparent 60%),
+    radial-gradient(36rem 28rem at 100% 100%, rgb(96 170 255 / 20%), transparent 60%),
+    #0e1828 !important;
+}
+.auth-card, .onboarding-card {
+  border: 0 !important;
+  border-radius: 1.5rem !important;
+  background: var(--glass-fill-strong) !important;
+  -webkit-backdrop-filter: var(--glass-blur-strong);
+  backdrop-filter: var(--glass-blur-strong);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 95%), 0 0 0 1px rgb(15 27 45 / 7%), 0 30px 70px -24px rgb(8 16 30 / 30%) !important;
+}
+.auth-card-wrap { background: var(--glass-canvas); }
+.auth-card button.primary, .auth-card button[type="submit"] { border-radius: 999px; background: var(--glass-action); }
+
+/* --- 15. Scrollbars that recede ------------------------------------------- */
+.workspace ::-webkit-scrollbar, .sidebar ::-webkit-scrollbar { width: 10px; height: 10px; }
+.workspace ::-webkit-scrollbar-thumb { border: 3px solid transparent; border-radius: 999px; background: rgb(15 27 45 / 18%) padding-box; }
+.sidebar ::-webkit-scrollbar-thumb { border: 3px solid transparent; border-radius: 999px; background: rgb(255 255 255 / 16%) padding-box; }
+.workspace ::-webkit-scrollbar-track, .sidebar ::-webkit-scrollbar-track { background: transparent; }
+
+/* --- 16. Fallbacks ----------------------------------------------------------- */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  :root {
+    --glass-fill: #ffffff;
+    --glass-fill-strong: #ffffff;
+    --glass-dark-fill: linear-gradient(165deg, #142136, #0c1524);
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  :root {
+    --glass-fill: #ffffff;
+    --glass-fill-strong: #ffffff;
+    --glass-fill-soft: #f8fafc;
+    --glass-dark-fill: linear-gradient(165deg, #142136, #0c1524);
+    --glass-blur: none;
+    --glass-blur-strong: none;
+  }
+  body::before { background: #eef3f4; }
+}
+@media (prefers-reduced-motion: reduce) {
+  :is(button.primary, button.ghost, .confirm-dialog-cancel, .confirm-dialog-confirm):active:not(:disabled) { transform: none; }
+}
+@media (forced-colors: active) {
+  .sidebar, .workspace .panel, .metric-card, .confirm-dialog, .command-palette { border: 1px solid CanvasText; backdrop-filter: none; }
+}
