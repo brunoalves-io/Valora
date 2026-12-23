@@ -6,16 +6,18 @@ import { supabase } from "../lib/supabase";
 import { InterfaceIcon } from "./InterfaceIcon";
 import { StatusIcon } from "./StatusIcon";
 import {
+  type BadgeTone,
   EmptyState,
+  flowMoney,
   LoadErrorState,
   LoadingState,
   Metric,
   MetricStrip,
+  money,
   Notice,
   PageHeader,
   PageNote,
   plural,
-  type BadgeTone,
 } from "./ui";
 
 type ProviderConfig = {
@@ -122,10 +124,6 @@ declare global {
   }
 }
 
-const money = new Intl.NumberFormat("pt-BR", {
-  style: "currency",
-  currency: "BRL",
-});
 
 function formatDateTime(value: string | null) {
   if (!value) return "Ainda não sincronizado";
@@ -865,8 +863,7 @@ export function BankConnectionsPage() {
                                   {new Intl.DateTimeFormat("pt-BR").format(
                                     new Date(latest.transaction_date + "T12:00:00"),
                                   )}{" "}
-                                  · {latest.movement_type === "income" ? "+" : "−"}{" "}
-                                  {money.format(Number(latest.amount))}
+                                  · {flowMoney(latest.movement_type, Number(latest.amount))}
                                 </small>
                               </>
                             ) : (

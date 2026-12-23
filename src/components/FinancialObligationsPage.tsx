@@ -10,6 +10,7 @@ import {
   LoadingState,
   Metric,
   MetricStrip,
+  money,
   Notice,
   PageHeader,
   plural,
@@ -33,7 +34,6 @@ type Transaction = {
   credit_card_id: string | null;
 };
 
-const money = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
 
 function parseMoney(value: string) {
   const clean = value.trim().replace(/\s/g, "");

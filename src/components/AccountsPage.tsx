@@ -2,7 +2,17 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { AccountStatementView } from "./AccountStatementView";
-import { Badge, EmptyState, LoadErrorState, LoadingState, Metric, MetricStrip, Notice, PageHeader } from "./ui";
+import {
+  Badge,
+  EmptyState,
+  LoadErrorState,
+  LoadingState,
+  Metric,
+  MetricStrip,
+  money,
+  Notice,
+  PageHeader,
+} from "./ui";
 import { useCompany } from "../contexts/CompanyContext";
 import { supabase } from "../lib/supabase";
 import { getDeleteErrorMessage } from "../lib/deleteErrors";
@@ -25,7 +35,6 @@ type Transaction = {
   account_id: string | null;
 };
 
-const money = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
 
 const kindLabels: Record<AccountKind, string> = {
   cash: "Caixa",

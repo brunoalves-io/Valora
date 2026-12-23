@@ -7,21 +7,25 @@ import { FinancialScenarios } from "./FinancialScenarios";
 import { DateInput } from "./DateInput";
 import { InterfaceIcon } from "./InterfaceIcon";
 import {
+  changeText,
   EmptyState,
   Flow,
+  flowMoney,
   LoadErrorState,
   LoadingState,
   Metric,
   MetricStrip,
+  money,
   Notice,
   PageHeader,
   PageNote,
   PanelHeader,
+  percentFormat,
+  plural,
   RankList,
   Segmented,
   Statement,
   TimeChart,
-  plural,
 } from "./ui";
 
 type ReportBasis = "realized" | "scheduled";
@@ -69,12 +73,10 @@ type DreSummary = {
   netMargin: number;
 };
 
-const money = new Intl.NumberFormat("pt-BR", {
-  style: "currency",
-  currency: "BRL",
-});
 
-const percent = new Intl.NumberFormat("pt-BR", {
+const percent = percentFormat(1, 1);
+/** The exported file keeps the plain hyphen, which spreadsheets read as a negative number. */
+const csvPercent = new Intl.NumberFormat("pt-BR", {
   style: "percent",
   minimumFractionDigits: 1,
   maximumFractionDigits: 1,
@@ -156,7 +158,7 @@ function variationText(current: number, previous: number) {
   const value = variation(current, previous);
   if (value === null) return "—";
   const sign = value > 0 ? "+" : "";
-  return `${sign}${percent.format(value)}`;
+  return `${sign}${csvPercent.format(value)}`;
 }
 
 function defaultDreGroup(type: TransactionType): DreGroup {
@@ -961,7 +963,7 @@ export function ReportsPage() {
                         <td>{item.cost_center_id ? costCenterNames.get(item.cost_center_id) ?? "—" : "—"}</td>
                         <td>{item.account_id ? accountNames.get(item.account_id) ?? "—" : "—"}</td>
                         <td className={`amount ${item.type}`}>
-                          {item.type === "income" ? "+" : "−"} {money.format(Number(item.amount))}
+                          {flowMoney(item.type, Number(item.amount))}
                         </td>
                       </tr>
                     );
@@ -998,7 +1000,7 @@ export function ReportsPage() {
               note={
                 variation(dre.netRevenue, previousDre.netRevenue) === null
                   ? "Sem período anterior para comparar"
-                  : `${variationText(dre.netRevenue, previousDre.netRevenue)} ante o período anterior`
+                  : `${changeText(dre.netRevenue, previousDre.netRevenue)} ante o período anterior`
               }
               tone={dre.netRevenue < 0 ? "negative" : "neutral"}
             />

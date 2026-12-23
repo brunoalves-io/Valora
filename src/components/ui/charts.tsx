@@ -1,13 +1,7 @@
 // TSX · ui/charts.tsx · bars and lines over time, on one honest scale · React
 import { Fragment, useState, type CSSProperties, type KeyboardEvent } from "react";
+import { compactMoney, money } from "./format";
 
-const money = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
-const axisMoney = new Intl.NumberFormat("pt-BR", {
-  style: "currency",
-  currency: "BRL",
-  notation: "compact",
-  maximumFractionDigits: 1,
-});
 
 export type ChartTone = "income" | "expense" | "balance" | "reference";
 
@@ -199,7 +193,7 @@ export function TimeChart({
               {pane.title && <p className="chart-pane-title">{pane.title}</p>}
 
               <div className="chart-axis" aria-hidden="true">
-                {ticks.slice().reverse().map((tick) => <span key={tick}>{axisMoney.format(tick)}</span>)}
+                {ticks.slice().reverse().map((tick) => <span key={tick}>{compactMoney.format(tick)}</span>)}
               </div>
 
               <div className={`chart-plot chart-plot--${pane.size ?? "md"}`} aria-hidden="true">
@@ -301,7 +295,7 @@ export function TimeChart({
             >
               {row.values.map((value, index) => (
                 <span key={points[index].key} className={value < 0 ? "is-negative" : undefined}>
-                  {axisMoney.format(value)}
+                  {compactMoney.format(value)}
                 </span>
               ))}
             </div>

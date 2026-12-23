@@ -12,10 +12,12 @@ import {
   MeterKey,
   Metric,
   MetricStrip,
+  money,
   Notice,
   PageHeader,
   PageNote,
   PanelHeader,
+  percentFormat,
   plural,
 } from "./ui";
 
@@ -75,16 +77,8 @@ type DeleteTarget =
   | { kind: "budget"; id: string; label: string }
   | { kind: "goal"; id: string; label: string };
 
-const money = new Intl.NumberFormat("pt-BR", {
-  style: "currency",
-  currency: "BRL",
-});
 
-const percent = new Intl.NumberFormat("pt-BR", {
-  style: "percent",
-  minimumFractionDigits: 0,
-  maximumFractionDigits: 1,
-});
+const percent = percentFormat(0, 1);
 
 const goalLabels: Record<GoalKind, string> = {
   revenue: "Meta de receita",

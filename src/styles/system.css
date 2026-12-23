@@ -257,7 +257,7 @@ details.disclosure[open] > summary::before { transform: rotate(45deg) translate(
 .table-scroll tbody tr { transition: background-color var(--valora-duration-fast) var(--valora-ease); }
 .table-scroll tbody tr:hover { background-color: var(--valora-surface-hover); }
 .table-scroll tbody tr.is-selected, .table-scroll tbody tr[aria-selected="true"] { background-color: var(--valora-surface-selected); }
-.table-scroll td > strong:first-child { color: var(--valora-text-strong); font-weight: var(--valora-weight-medium); }
+.table-scroll td > strong:where(:first-child) { color: var(--valora-text-strong); font-weight: var(--valora-weight-medium); }
 .table-scroll :is(.num, .amount) { text-align: end; }
 .table-scroll td.num-date > .badge { margin-inline-start: var(--valora-space-2); vertical-align: middle; }
 .table-scroll td.amount { font-weight: var(--valora-weight-semibold); }
@@ -714,8 +714,10 @@ details.disclosure[open] > summary::before { transform: rotate(45deg) translate(
 .chart-area { fill: var(--tone); opacity: .09; }
 .chart-dot { position: absolute; width: .5625rem; height: .5625rem; border-radius: 50%; background-color: var(--tone); box-shadow: 0 0 0 2px var(--valora-surface); transform: translate(-50%, 50%); forced-color-adjust: none; }
 .chart-dot--danger { --tone: var(--valora-danger); width: .75rem; height: .75rem; }
-.chart-flag { position: absolute; z-index: 1; padding: .0625rem .4375rem; border-radius: var(--valora-radius-xs); background-color: var(--valora-danger-soft); color: var(--valora-danger); font-size: var(--valora-text-micro); font-weight: var(--valora-weight-semibold); white-space: nowrap; transform: translate(.75rem, 50%); }
-.chart-flag[data-side="start"] { transform: translate(calc(-100% - .75rem), 50%); }
+.chart-flag { position: absolute; z-index: 1; padding: .0625rem .4375rem; border-radius: var(--valora-radius-xs); background-color: var(--valora-danger-soft); color: var(--valora-danger); font-size: var(--valora-text-micro); font-weight: var(--valora-weight-semibold); white-space: nowrap; }
+/* A line that turns negative comes from above on the left: its name sits where the line does not pass. */
+.chart-flag[data-side="end"] { transform: translate(.25rem, -.75rem); }
+.chart-flag[data-side="start"] { transform: translate(calc(-100% - .25rem), calc(100% + .75rem)); }
 .chart-names { position: relative; grid-column: 2; height: 2rem; color: var(--valora-muted); font-size: var(--valora-text-small); }
 .chart-names > span { position: absolute; inset-block-start: .5rem; line-height: 1.25rem; white-space: nowrap; transform: translateX(-50%); }
 .chart-names > [data-edge="start"] { transform: none; }

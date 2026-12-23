@@ -5,12 +5,14 @@ import {
   LoadingState,
   Metric,
   MetricStrip,
+  money,
   PageNote,
   PanelHeader,
+  plural,
   Segmented,
+  signedMoney,
   StatusBanner,
   TimeChart,
-  plural,
 } from "./ui";
 import { useEffect, useMemo, useState } from "react";
 import { useCompany } from "../contexts/CompanyContext";
@@ -54,10 +56,6 @@ type Forecast = {
   expense: number;
 };
 
-const money = new Intl.NumberFormat("pt-BR", {
-  style: "currency",
-  currency: "BRL",
-});
 
 function localIso(date: Date) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(
@@ -101,10 +99,6 @@ const PRESETS = [
   { key: "delay", title: "Recebimentos +15 dias", detail: "Clientes pagando mais tarde", income: 0, expense: 0, delay: 15 },
   { key: "stress", title: "Cenário de estresse", detail: "Receitas −15%, despesas +15% e atraso", income: -15, expense: 15, delay: 15 },
 ] as const;
-
-function signed(value: number) {
-  return `${value > 0 ? "+" : value < 0 ? "−" : ""}${money.format(Math.abs(value))}`;
-}
 
 function parseNumber(value: string) {
   const clean = value.trim().replace(/\s/g, "");
@@ -605,7 +599,7 @@ export function FinancialScenarios() {
             />
             <Metric
               label="Impacto líquido"
-              value={signed(model.impact)}
+              value={signedMoney(model.impact)}
               note={`Sobre ${money.format(model.baseline.projectedBalance)} na base`}
               tone={model.impact < 0 ? "negative" : model.impact > 0 ? "positive" : "neutral"}
             />
@@ -669,7 +663,7 @@ export function FinancialScenarios() {
                           {money.format(row.simulated)}
                         </strong>
                       </td>
-                      <td className="num">{signed(row.simulated - row.base)}</td>
+                      <td className="num">{signedMoney(row.simulated - row.base)}</td>
                     </tr>
                   ))}
                 </tbody>

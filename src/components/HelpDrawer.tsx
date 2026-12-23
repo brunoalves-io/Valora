@@ -58,7 +58,7 @@ export function HelpDrawer({ open, onClose }: Props) {
             <h3>Atalhos</h3>
             <dl className="help-list">
               {shortcuts.map((item) => (
-                <div key={item.title}><dt>{item.title}</dt><dd>{item.copy}</dd><kbd>{item.keys}</kbd></div>
+                <div key={item.title}><dt>{item.title}</dt><dd>{item.copy}</dd><dd className="help-aside"><kbd>{item.keys}</kbd></dd></div>
               ))}
             </dl>
           </section>
@@ -76,14 +76,14 @@ export function HelpDrawer({ open, onClose }: Props) {
             <h3>Como ler os estados</h3>
             <dl className="help-list">
               {states.map((item) => (
-                <div key={item.label}><dt>{item.copy}</dt><Badge tone={item.tone}>{item.label}</Badge></div>
+                <div key={item.label}><dt>{item.copy}</dt><dd className="help-aside"><Badge tone={item.tone}>{item.label}</Badge></dd></div>
               ))}
             </dl>
           </section>
         </div>
 
         <footer className="dialog-footer">
-          <p className="dialog-note">Ações com impacto financeiro sempre pedem confirmação.</p>
+          <p className="dialog-note">O Valora prioriza a confirmação antes de ações com impacto financeiro.</p>
           <button type="button" className="ghost" onClick={onClose}>Entendi</button>
         </footer>
       </aside>

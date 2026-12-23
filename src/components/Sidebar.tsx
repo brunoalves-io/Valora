@@ -181,7 +181,7 @@ export function Sidebar<Page extends string>({
       >
         <InterfaceIcon name="search" />
         <span>Buscar</span>
-        <kbd>Ctrl K</kbd>
+        <kbd aria-hidden="true">Ctrl K</kbd>
       </button>
 
       <nav id="primary-navigation" aria-label="Navegação principal">
@@ -211,7 +211,7 @@ export function Sidebar<Page extends string>({
                   >
                     <span className="nav-icon"><InterfaceIcon name={item.icon} /></span>
                     <span className="nav-label">{item.label}</span>
-                    {hasAlerts && <b className="nav-alert-badge">{unreadAlerts > 99 ? "99+" : unreadAlerts}</b>}
+                    {hasAlerts && <b className="nav-alert-badge" aria-hidden="true">{unreadAlerts > 99 ? "99+" : unreadAlerts}</b>}
                   </button>
                 );
               })}
@@ -332,7 +332,7 @@ function CompanySwitcher({
         }}
         aria-expanded={open}
         aria-controls={open ? "company-menu" : undefined}
-        aria-label={`Empresa ativa: ${activeCompany?.name ?? "Empresa"}. Trocar empresa`}
+        aria-label={`Empresa ativa: ${activeCompany?.name ?? "Empresa"}${activeRole ? `, ${roleLabel(activeRole)}` : ""}. Trocar empresa`}
         title={activeCompany?.name ?? "Trocar empresa"}
       >
         <CompanyAvatar company={activeCompany} className="company-switcher-avatar" />

@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { InterfaceIcon } from "./InterfaceIcon";
 import { StatusIcon } from "./StatusIcon";
-import { Notice } from "./ui";
+import { money, Notice } from "./ui";
 
 export type AITransactionDraft = {
   type: "income" | "expense" | null;
@@ -62,10 +62,6 @@ type Props = {
   onCancel: () => void;
 };
 
-const money = new Intl.NumberFormat("pt-BR", {
-  style: "currency",
-  currency: "BRL",
-});
 
 function formatDate(value: string | null | undefined) {
   if (!value) return "Não informado";

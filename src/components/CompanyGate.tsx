@@ -7,9 +7,8 @@ import { EntryHeading, EntryLayout } from "./EntryLayout";
 import { InterfaceIcon } from "./InterfaceIcon";
 import { SplashScreen } from "./SplashScreen";
 import { StatusIcon } from "./StatusIcon";
-import { Notice } from "./ui";
+import { money, Notice } from "./ui";
 
-const money = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
 const steps = ["Empresa", "Primeira conta", "Revisão"];
 
 type AccountKind = "cash" | "checking" | "savings" | "wallet" | "other";

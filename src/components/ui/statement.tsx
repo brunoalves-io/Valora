@@ -1,10 +1,7 @@
 // TSX · ui/statement.tsx · financial statement with comparison · React
-const money = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
-const percent = new Intl.NumberFormat("pt-BR", {
-  style: "percent",
-  minimumFractionDigits: 1,
-  maximumFractionDigits: 1,
-});
+import { money, percentFormat } from "./format";
+
+const percent = percentFormat(1, 1);
 
 /** "—" when there is nothing to compare with. */
 export function changeText(current: number, previous: number) {

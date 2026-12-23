@@ -10,6 +10,7 @@ import {
   Meter,
   Metric,
   MetricStrip,
+  money,
   Notice,
   PageHeader,
   PanelHeader,
@@ -46,10 +47,6 @@ type Named = { id: string; name: string };
 type Partner = { id: string; name: string; kind: "customer" | "supplier" | "both"; active: boolean };
 type Category = { id: string; name: string; type: "income" | "expense" | "both"; active?: boolean };
 
-const money = new Intl.NumberFormat("pt-BR", {
-  style: "currency",
-  currency: "BRL",
-});
 
 function parseMoney(value: string) {
   const clean = value.trim().replace(/\s/g, "");

@@ -2,7 +2,17 @@
 import { useMemo, useState } from "react";
 import { DateInput } from "./DateInput";
 import { InterfaceIcon } from "./InterfaceIcon";
-import { EmptyState, Flow, Metric, MetricStrip, PageHeader, plural, Segmented } from "./ui";
+import {
+  EmptyState,
+  Flow,
+  flowMoney,
+  Metric,
+  MetricStrip,
+  money,
+  PageHeader,
+  plural,
+  Segmented,
+} from "./ui";
 
 type AccountKind = "cash" | "checking" | "savings" | "wallet" | "other";
 
@@ -31,10 +41,6 @@ type Props = {
   onBack: () => void;
 };
 
-const money = new Intl.NumberFormat("pt-BR", {
-  style: "currency",
-  currency: "BRL",
-});
 
 const kindLabels: Record<AccountKind, string> = {
   cash: "Caixa",
@@ -341,7 +347,7 @@ export function AccountStatementView({
                         </td>
                         <td><Flow type={transaction.type} /></td>
                         <td className={`amount ${transaction.type}`}>
-                          {transaction.type === "income" ? "+" : "−"} {money.format(amount)}
+                          {flowMoney(transaction.type, amount)}
                         </td>
                         <td className="num">{money.format(balance)}</td>
                       </tr>

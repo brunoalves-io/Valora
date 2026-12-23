@@ -5,15 +5,17 @@ import { DateInput } from "./DateInput";
 import { InterfaceIcon } from "./InterfaceIcon";
 import {
   Badge,
+  type BadgeTone,
   EmptyState,
+  flowMoney,
   LoadErrorState,
   LoadingState,
   Metric,
   MetricStrip,
+  money,
   Notice,
   PageHeader,
   Segmented,
-  type BadgeTone,
 } from "./ui";
 import { useCompany } from "../contexts/CompanyContext";
 import { supabase } from "../lib/supabase";
@@ -50,10 +52,6 @@ type ProposalItemForm = {
   unit_price: string;
 };
 
-const money = new Intl.NumberFormat("pt-BR", {
-  style: "currency",
-  currency: "BRL",
-});
 
 const statusLabels: Record<ProposalStatus, string> = {
   draft: "Rascunho",
@@ -786,7 +784,7 @@ export function ProposalsPage() {
                 <div><dt>Subtotal</dt><dd>{money.format(calculatedSubtotal)}</dd></div>
                 <div>
                   <dt>Desconto</dt>
-                  <dd>− {money.format(Number.isFinite(calculatedDiscount) ? calculatedDiscount : 0)}</dd>
+                  <dd>{flowMoney("expense", Number.isFinite(calculatedDiscount) ? calculatedDiscount : 0)}</dd>
                 </div>
                 <div className="sum-total"><dt>Total</dt><dd>{money.format(calculatedTotal)}</dd></div>
               </dl>

@@ -6,18 +6,20 @@ import { StatusIcon } from "./StatusIcon";
 import { OPEN_FINANCE_EMPTY_MESSAGE, reconciliationGuidance } from "./reconciliationGuidance";
 import {
   Badge,
+  type BadgeTone,
   EmptyState,
   Flow,
+  flowMoney,
   LoadErrorState,
   LoadingState,
   Metric,
   MetricStrip,
+  money,
   Notice,
   PageHeader,
   PageNote,
-  Segmented,
   plural,
-  type BadgeTone,
+  Segmented,
 } from "./ui";
 import { useCompany } from "../contexts/CompanyContext";
 import { supabase } from "../lib/supabase";
@@ -102,10 +104,6 @@ type Recommendation = {
   confidence: "strong" | "possible" | "none";
 };
 
-const money = new Intl.NumberFormat("pt-BR", {
-  style: "currency",
-  currency: "BRL",
-});
 
 function normalizedWords(value: string) {
   return new Set(
@@ -2156,7 +2154,7 @@ export function BankReconciliationPage() {
                             )}
                           </td>
                           <td className="amount num-date">
-                            {row.type === "income" ? "+" : "−"} {money.format(row.amount)}
+                            {flowMoney(row.type, row.amount)}
                             <span className="cell-subtitle"><Flow type={row.type} /></span>
                           </td>
                           <td className="cell-category">

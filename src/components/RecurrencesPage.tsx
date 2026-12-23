@@ -7,10 +7,12 @@ import {
   Badge,
   EmptyState,
   Flow,
+  flowMoney,
   LoadErrorState,
   LoadingState,
   Metric,
   MetricStrip,
+  money,
   Notice,
   PageHeader,
   Segmented,
@@ -48,10 +50,6 @@ type Partner = {
   active: boolean;
 };
 
-const money = new Intl.NumberFormat("pt-BR", {
-  style: "currency",
-  currency: "BRL",
-});
 
 const frequencyLabels: Record<Frequency, string> = {
   weekly: "Semanal",
@@ -724,7 +722,7 @@ export function RecurrencesPage() {
                       <Badge tone={rule.active ? "success" : "neutral"}>{rule.active ? "Ativa" : "Pausada"}</Badge>
                     </td>
                     <td className={"amount " + rule.type}>
-                      {rule.type === "income" ? "+" : "−"} {money.format(Number(rule.amount))}
+                      {flowMoney(rule.type, Number(rule.amount))}
                     </td>
                     <td>
                       <div className="record-actions">

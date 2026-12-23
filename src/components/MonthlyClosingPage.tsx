@@ -6,20 +6,23 @@ import { useCompany } from "../contexts/CompanyContext";
 import { supabase } from "../lib/supabase";
 import {
   Badge,
+  changeText,
   LoadErrorState,
   LoadingState,
   Meter,
   Metric,
   MetricStrip,
+  money,
   Notice,
   PageHeader,
   PageNote,
   PanelHeader,
+  percentFormat,
+  plural,
   RankList,
   Statement,
   StatusBanner,
   TimeChart,
-  plural,
 } from "./ui";
 
 type DreSnapshot = {
@@ -119,12 +122,10 @@ type MonthlyClosing = {
   closed_at: string;
 };
 
-const money = new Intl.NumberFormat("pt-BR", {
-  style: "currency",
-  currency: "BRL",
-});
 
-const percent = new Intl.NumberFormat("pt-BR", {
+const percent = percentFormat(1, 1);
+/** The exported file keeps the plain hyphen, which spreadsheets read as a negative number. */
+const csvPercent = new Intl.NumberFormat("pt-BR", {
   style: "percent",
   minimumFractionDigits: 1,
   maximumFractionDigits: 1,
@@ -191,12 +192,6 @@ function formatDateTime(value: string) {
 function variation(current: number, previous: number) {
   if (Math.abs(previous) < 0.009) return null;
   return (current - previous) / Math.abs(previous);
-}
-
-function variationText(current: number, previous: number) {
-  const value = variation(current, previous);
-  if (value === null) return "—";
-  return `${value > 0 ? "+" : ""}${percent.format(value)}`;
 }
 
 function buildDreRows(dre: DreSnapshot) {
@@ -434,7 +429,7 @@ export function MonthlyClosingPage() {
       ["Receitas realizadas", numberValue(displayed.income).toFixed(2).replace(".", ",")],
       ["Despesas realizadas", numberValue(displayed.expense).toFixed(2).replace(".", ",")],
       ["Resultado", numberValue(displayed.result).toFixed(2).replace(".", ",")],
-      ["Margem", percent.format(numberValue(displayed.margin))],
+      ["Margem", csvPercent.format(numberValue(displayed.margin))],
       ["Saldo final", numberValue(displayed.ending_balance).toFixed(2).replace(".", ",")],
       ["A receber em atraso no fim do mês", numberValue(displayed.overdue_receivable).toFixed(2).replace(".", ",")],
       ["A pagar em atraso no fim do mês", numberValue(displayed.overdue_payable).toFixed(2).replace(".", ",")],
@@ -454,7 +449,7 @@ export function MonthlyClosingPage() {
         numberValue(item.amount).toFixed(2).replace(".", ","),
         numberValue(item.committed).toFixed(2).replace(".", ","),
         numberValue(item.remaining).toFixed(2).replace(".", ","),
-        percent.format(numberValue(item.usage_ratio)),
+        csvPercent.format(numberValue(item.usage_ratio)),
       ]),
       [],
       ["Metas", "Objetivo", "Realizado", "Atingida"],
@@ -562,7 +557,7 @@ export function MonthlyClosingPage() {
   const previousName = previousClosing ? shortMonth(previousClosing.period_start) : "";
   const compared = (current: number, previous: number | string) =>
     previousClosing && variation(current, numberValue(previous)) !== null
-      ? `${variationText(current, numberValue(previous))} ante ${previousName}`
+      ? `${changeText(current, numberValue(previous))} ante ${previousName}`
       : null;
 
   return (

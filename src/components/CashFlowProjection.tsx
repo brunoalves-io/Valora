@@ -6,15 +6,17 @@ import {
   Badge,
   EmptyState,
   Flow,
+  flowMoney,
   LoadErrorState,
   LoadingState,
   Metric,
   MetricStrip,
+  money,
   PanelHeader,
+  plural,
   Segmented,
   StatusBanner,
   TimeChart,
-  plural,
 } from "./ui";
 
 type Horizon = 7 | 30 | 60 | 90;
@@ -45,10 +47,6 @@ type DailyPoint = {
   balance: number;
 };
 
-const money = new Intl.NumberFormat("pt-BR", {
-  style: "currency",
-  currency: "BRL",
-});
 
 function localIso(date: Date) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(
@@ -524,7 +522,7 @@ export function CashFlowProjection() {
                         : "Sem conta"}
                     </td>
                     <td className={`amount ${item.type}`}>
-                      {item.type === "income" ? "+" : "−"} {money.format(Number(item.amount))}
+                      {flowMoney(item.type, Number(item.amount))}
                     </td>
                   </tr>
                 ))}

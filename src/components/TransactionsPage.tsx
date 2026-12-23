@@ -9,6 +9,7 @@ import {
   Badge,
   EmptyState,
   Flow,
+  flowMoney,
   LoadErrorState,
   LoadingState,
   Notice,
@@ -49,10 +50,6 @@ type Transaction = {
   partner_id: string | null;
 };
 
-const money = new Intl.NumberFormat("pt-BR", {
-  style: "currency",
-  currency: "BRL",
-});
 
 function parseMoney(value: string) {
   const clean = value.trim().replace(/\s/g, "");
@@ -774,7 +771,7 @@ export function TransactionsPage() {
                         </Badge>
                       </td>
                       <td className={`amount ${item.type}`}>
-                        {item.type === "income" ? "+" : "−"} {money.format(Number(item.amount))}
+                        {flowMoney(item.type, Number(item.amount))}
                       </td>
                       <td>
                         <div className="record-actions">

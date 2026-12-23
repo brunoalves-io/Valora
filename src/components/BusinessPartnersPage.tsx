@@ -2,7 +2,18 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { InterfaceIcon } from "./InterfaceIcon";
-import { Badge, EmptyState, LoadErrorState, LoadingState, Metric, MetricStrip, Notice, PageHeader, plural } from "./ui";
+import {
+  Badge,
+  EmptyState,
+  LoadErrorState,
+  LoadingState,
+  Metric,
+  MetricStrip,
+  money,
+  Notice,
+  PageHeader,
+  plural,
+} from "./ui";
 import { useCompany } from "../contexts/CompanyContext";
 import { supabase } from "../lib/supabase";
 import { getDeleteErrorMessage } from "../lib/deleteErrors";
@@ -30,10 +41,6 @@ type Transaction = {
   type: "income" | "expense";
 };
 
-const money = new Intl.NumberFormat("pt-BR", {
-  style: "currency",
-  currency: "BRL",
-});
 
 function partnerMatchesView(kind: PartnerKind, view: ViewKind) {
   return kind === view || kind === "both";

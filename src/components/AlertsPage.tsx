@@ -8,6 +8,7 @@ import {
   EmptyState,
   LoadErrorState,
   LoadingState,
+  money,
   Notice,
   PageHeader,
   PanelHeader,
@@ -51,10 +52,6 @@ type AutomationRule = {
   threshold: number | string;
 };
 
-const money = new Intl.NumberFormat("pt-BR", {
-  style: "currency",
-  currency: "BRL",
-});
 
 const ruleMeta: Record<
   RuleKind,

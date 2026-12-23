@@ -1,7 +1,7 @@
 // TSX · StatementImportDialog.tsx · read a bank file, review its rows, import them · React
 import { useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
 import { InterfaceIcon } from "./InterfaceIcon";
-import { Badge, Dialog, Flow, Metric, MetricStrip, Notice, plural } from "./ui";
+import { Badge, Dialog, Flow, flowMoney, Metric, MetricStrip, money, Notice, plural } from "./ui";
 import { supabase } from "../lib/supabase";
 import {
   parseStatementFile,
@@ -27,10 +27,6 @@ type Props = {
   onImported: () => Promise<void> | void;
 };
 
-const money = new Intl.NumberFormat("pt-BR", {
-  style: "currency",
-  currency: "BRL",
-});
 
 export function StatementImportDialog({
   open,
@@ -426,7 +422,7 @@ export function StatementImportDialog({
                     </td>
                     <td><Flow type={row.type} /></td>
                     <td className={`amount ${row.type}`}>
-                      {row.type === "income" ? "+" : "−"} {money.format(row.amount)}
+                      {flowMoney(row.type, row.amount)}
                     </td>
                   </tr>
                 ))}

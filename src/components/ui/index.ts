@@ -3,6 +3,7 @@ export * from "./charts";
 export * from "./controls";
 export * from "./Dialog";
 export * from "./feedback";
+export * from "./format";
 export * from "./layout";
 export * from "./statement";
 export * from "./text";

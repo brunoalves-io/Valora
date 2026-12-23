@@ -4,19 +4,23 @@ import { useCompany } from "../contexts/CompanyContext";
 import { supabase } from "../lib/supabase";
 import {
   Badge,
+  compactMoney,
+  flowMoney,
   LoadErrorState,
   LoadingState,
   Meter,
   MeterKey,
   Metric,
   MetricStrip,
+  money,
   Notice,
   PageHeader,
   PanelHeader,
+  percentFormat,
+  plural,
   SignalList,
   StatusBanner,
   TimeChart,
-  plural,
 } from "./ui";
 
 type DashboardNavTarget = "planning" | "reports" | "alerts" | "ai" | "accounts";
@@ -116,22 +120,9 @@ type PlanningContext = {
   goals?: PlanningGoal[];
 };
 
-const money = new Intl.NumberFormat("pt-BR", {
-  style: "currency",
-  currency: "BRL",
-});
 
-const compactMoney = new Intl.NumberFormat("pt-BR", {
-  style: "currency",
-  currency: "BRL",
-  notation: "compact",
-  maximumFractionDigits: 1,
-});
 
-const percent = new Intl.NumberFormat("pt-BR", {
-  style: "percent",
-  maximumFractionDigits: 0,
-});
+const percent = percentFormat(0, 0);
 
 const goalLabels: Record<PlanningGoal["kind"], string> = {
   revenue: "Meta de receita",
@@ -668,8 +659,8 @@ export function Dashboard({
                 <div>
                   <dl className="sum-list sum-list--full">
                     <div><dt>Saldo atual</dt><dd>{money.format(executive.currentBalance)}</dd></div>
-                    <div><dt>A receber</dt><dd>+ {money.format(executive.receivable30)}</dd></div>
-                    <div><dt>A pagar</dt><dd>− {money.format(executive.payable30)}</dd></div>
+                    <div><dt>A receber</dt><dd>{flowMoney("income", executive.receivable30)}</dd></div>
+                    <div><dt>A pagar</dt><dd>{flowMoney("expense", executive.payable30)}</dd></div>
                     <div className="sum-total">
                       <dt>Saldo previsto</dt>
                       <dd className={executive.projected30 < 0 ? "is-negative" : undefined}>
@@ -700,7 +691,7 @@ export function Dashboard({
                             {item.partner && <small>{item.partner}</small>}
                           </div>
                           <span className={`amount ${item.type}`}>
-                            {item.type === "income" ? "+" : "−"} {money.format(numberValue(item.amount))}
+                            {flowMoney(item.type, numberValue(item.amount))}
                           </span>
                         </li>
                       ))}
@@ -781,11 +772,9 @@ export function Dashboard({
                   <li key={item.id}>
                     <div>
                       <strong>{item.name}</strong>
-                      {item.status !== "healthy" && (
-                        <Badge tone={item.status === "exceeded" ? "danger" : "warning"}>
-                          {item.status === "exceeded" ? "Estourado" : "Atenção"}
-                        </Badge>
-                      )}
+                      <Badge tone={item.status === "exceeded" ? "danger" : item.status === "warning" ? "warning" : "success"}>
+                        {item.status === "exceeded" ? "Estourado" : item.status === "warning" ? "Atenção" : "No plano"}
+                      </Badge>
                       <b>{percent.format(item.ratio)}</b>
                     </div>
                     <Meter
