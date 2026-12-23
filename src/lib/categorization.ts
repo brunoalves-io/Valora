@@ -79,23 +79,45 @@ function meaningfulWords(value: string) {
     );
 }
 
-export function categoryDescriptionSimilarity(a: string, b: string) {
-  const leftWords = new Set(meaningfulWords(a));
-  const rightWords = new Set(meaningfulWords(b));
+/** A description as the comparisons see it. */
+type Cleaned = { text: string; words: Set<string> };
 
-  if (!leftWords.size || !rightWords.size) {
-    const left = normalizeCategorizationText(a);
-    const right = normalizeCategorizationText(b);
-    return left && right && left === right && !GENERIC_TOKENS.has(left) ? 1 : 0;
+function clean(description: string): Cleaned {
+  return {
+    text: normalizeCategorizationText(description),
+    words: new Set(meaningfulWords(description)),
+  };
+}
+
+/**
+ * Every line of a statement is compared with the whole history. Cleaning a text is the slow part,
+ * so each entry of the history is cleaned once and not once per line.
+ */
+const cleanedHistory = new WeakMap<CategorizedHistoryItem, Cleaned>();
+
+function cleanItem(item: CategorizedHistoryItem) {
+  const known = cleanedHistory.get(item);
+  if (known) return known;
+  const cleaned = clean(item.description);
+  cleanedHistory.set(item, cleaned);
+  return cleaned;
+}
+
+function similarityOf(left: Cleaned, right: Cleaned) {
+  if (!left.words.size || !right.words.size) {
+    return left.text && left.text === right.text && !GENERIC_TOKENS.has(left.text) ? 1 : 0;
   }
 
   let overlap = 0;
-  for (const word of leftWords) {
-    if (rightWords.has(word)) overlap += 1;
+  for (const word of left.words) {
+    if (right.words.has(word)) overlap += 1;
   }
 
-  const union = new Set([...leftWords, ...rightWords]).size;
-  return union ? overlap / union : 0;
+  return overlap / (left.words.size + right.words.size - overlap);
+}
+
+export function categoryDescriptionSimilarity(a: string, b: string) {
+  return similarityOf(clean(a), clean(b));
 }
 
 export function rulePatternFromDescription(description: string) {
@@ -180,7 +202,7 @@ export function suggestCategory({
     };
   }
 
-  const normalizedDescription = normalizeCategorizationText(description);
+  const current = clean(description);
   const scores = new Map<
     string,
     { max: number; strongMatches: number; exactMatches: number }
@@ -195,24 +217,23 @@ export function suggestCategory({
       continue;
     }
 
-    const similarity = categoryDescriptionSimilarity(description, item.description);
+    const past = cleanItem(item);
+    const similarity = similarityOf(current, past);
     const exact =
-      normalizedDescription.length >= 3 &&
-      normalizedDescription === normalizeCategorizationText(item.description) &&
-      meaningfulWords(description).length > 0;
+      current.text.length >= 3 && current.text === past.text && current.words.size > 0;
 
     if (similarity < 0.35 && !exact) continue;
 
-    const current = scores.get(item.category_id) ?? {
+    const score = scores.get(item.category_id) ?? {
       max: 0,
       strongMatches: 0,
       exactMatches: 0,
     };
 
-    current.max = Math.max(current.max, exact ? 1 : similarity);
-    if (similarity >= 0.55) current.strongMatches += 1;
-    if (exact) current.exactMatches += 1;
-    scores.set(item.category_id, current);
+    score.max = Math.max(score.max, exact ? 1 : similarity);
+    if (similarity >= 0.55) score.strongMatches += 1;
+    if (exact) score.exactMatches += 1;
+    scores.set(item.category_id, score);
   }
 
   const ranked = Array.from(scores.entries())

@@ -188,7 +188,7 @@ vencimento: quem confirma vê de onde o dinheiro sai ou onde ele entra.
 
 ## Datas e leitura de listas
 
-O servidor conta os dias em UTC e, em São Paulo, o dia dele vira às 21h.
+O servidor conta os dias em UTC e, em São Paulo, o dia dele vira às 21h. No aplicativo:
 
 - Hoje é `localDate()`; o dia de uma baixa é `settledDate(paid_at)`. Nunca
   `toISOString().slice(0, 10)`.
@@ -196,9 +196,16 @@ O servidor conta os dias em UTC e, em São Paulo, o dia dele vira às 21h.
   para o servidor.
 - Para comparar com instantes gravados, `startOfLocalDay(dia)`.
 
-O servidor também limita quantas linhas devolve por pedido (1.000 por padrão).
-`readRows` repete o pedido até a lista acabar; a consulta precisa de
-`count: "exact"` e de uma ordem sem empates.
+O servidor também limita quantas linhas devolve por pedido (1.000 por padrão), sem
+avisar. Toda lista que vira soma, saldo ou conferência é lida com `readRows`, que repete
+o pedido até a lista acabar.
+
+- A consulta precisa de `count: "exact"` e de uma ordem sem empates: a da tela e, por
+  último, `id`.
+- Se um pedido falha, não vem linha nenhuma: uma parte da lista nunca passa por ela
+  inteira. Se a lista muda durante a leitura, ela é lida de novo.
+- Quem trocou de tela, mês ou conta já fez outro pedido: a resposta antiga é descartada
+  (`latestRead`).
 
 ## Montagem de uma tela
 

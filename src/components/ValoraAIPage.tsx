@@ -8,6 +8,7 @@ import {
   type AIActionStatus,
 } from "./AIOperationCard";
 import { useCompany } from "../contexts/CompanyContext";
+import { readRows } from "../lib/readRows";
 import { supabase } from "../lib/supabase";
 import { Badge, Glass, LoadErrorState, LoadingState, Notice, PageHeader, Segmented, plural, type BadgeTone } from "./ui";
 
@@ -215,6 +216,7 @@ export function ValoraAIPage() {
   async function loadActionNames() {
     if (!supabase || !activeCompany) return;
 
+    const client = supabase;
     const companyId = activeCompany.id;
     const [accountResult, categoryResult, centerResult, partnerResult, tagResult] =
       await Promise.all([
@@ -236,12 +238,16 @@ export function ValoraAIPage() {
           .eq("company_id", companyId)
           .eq("active", true)
           .order("name"),
-        supabase
-          .from("business_partners")
-          .select("id, name")
-          .eq("company_id", companyId)
-          .eq("active", true)
-          .order("name"),
+        readRows<NamedItem>((from, to) =>
+          client
+            .from("business_partners")
+            .select("id, name", { count: "exact" })
+            .eq("company_id", companyId)
+            .eq("active", true)
+            .order("name")
+            .order("id")
+            .range(from, to),
+        ),
         supabase
           .from("transaction_tags")
           .select("id, name")
@@ -252,7 +258,7 @@ export function ValoraAIPage() {
     if (!accountResult.error) setAccounts((accountResult.data ?? []) as NamedItem[]);
     if (!categoryResult.error) setCategories((categoryResult.data ?? []) as NamedItem[]);
     if (!centerResult.error) setCostCenters((centerResult.data ?? []) as NamedItem[]);
-    if (!partnerResult.error) setPartners((partnerResult.data ?? []) as NamedItem[]);
+    if (!partnerResult.error) setPartners(partnerResult.data);
     if (!tagResult.error) setTags((tagResult.data ?? []) as NamedItem[]);
   }
 

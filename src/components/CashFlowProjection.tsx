@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useCompany } from "../contexts/CompanyContext";
+import { readRows } from "../lib/readRows";
 import { supabase } from "../lib/supabase";
 import { InterfaceIcon } from "./InterfaceIcon";
 import {
@@ -89,8 +90,14 @@ export function CashFlowProjection() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
+  // An older read that answers after a newer one is dropped.
+  const latestRead = useRef(0);
+
   async function load() {
     if (!supabase || !activeCompany) return;
+    const client = supabase;
+    const companyId = activeCompany.id;
+    const read = ++latestRead.current;
 
     setLoading(true);
     setError("");
@@ -102,13 +109,19 @@ export function CashFlowProjection() {
         .eq("company_id", activeCompany.id)
         .eq("active", true)
         .order("name"),
-      supabase
-        .from("transactions")
-        .select("id, description, amount, type, status, due_date, paid_at, account_id")
-        .eq("company_id", activeCompany.id)
-        .neq("status", "cancelled")
-        .order("due_date", { ascending: true }),
+      readRows<Transaction>((from, to) =>
+        client
+          .from("transactions")
+          .select("id, description, amount, type, status, due_date, paid_at, account_id", { count: "exact" })
+          .eq("company_id", companyId)
+          .neq("status", "cancelled")
+          .order("due_date", { ascending: true })
+          .order("created_at", { ascending: true })
+          .order("id")
+          .range(from, to),
+      ),
     ]);
+    if (read !== latestRead.current) return;
 
     if (accountResult.error || txResult.error) {
       setError(
@@ -118,7 +131,7 @@ export function CashFlowProjection() {
       );
     } else {
       setAccounts((accountResult.data ?? []) as Account[]);
-      setTransactions((txResult.data ?? []) as Transaction[]);
+      setTransactions(txResult.data);
     }
 
     setLoading(false);

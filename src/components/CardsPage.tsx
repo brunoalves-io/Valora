@@ -1,5 +1,5 @@
 // TSX · CardsPage.tsx · credit cards, purchases and statements · React
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { DateInput } from "./DateInput";
 import {
@@ -18,6 +18,7 @@ import {
 } from "./ui";
 import { useCompany } from "../contexts/CompanyContext";
 import { localDate } from "../lib/dates";
+import { readRows } from "../lib/readRows";
 import { supabase } from "../lib/supabase";
 import { getDeleteErrorMessage } from "../lib/deleteErrors";
 
@@ -103,8 +104,14 @@ export function CardsPage() {
     partner_id: "",
   });
 
+  // An older read that answers after a newer one is dropped.
+  const latestRead = useRef(0);
+
   async function load() {
     if (!supabase || !activeCompany) return;
+    const client = supabase;
+    const companyId = activeCompany.id;
+    const read = ++latestRead.current;
     setLoading(true);
     setError("");
 
@@ -116,13 +123,18 @@ export function CardsPage() {
           .eq("company_id", activeCompany.id)
           .order("active", { ascending: false })
           .order("name"),
-        supabase
-          .from("transactions")
-          .select("id, description, amount, due_date, status, credit_card_id, installment_number, installment_total")
-          .eq("company_id", activeCompany.id)
-          .not("credit_card_id", "is", null)
-          .neq("status", "cancelled")
-          .order("due_date", { ascending: true }),
+        readRows<CardTransaction>((from, to) =>
+          client
+            .from("transactions")
+            .select("id, description, amount, due_date, status, credit_card_id, installment_number, installment_total", { count: "exact" })
+            .eq("company_id", companyId)
+            .not("credit_card_id", "is", null)
+            .neq("status", "cancelled")
+            .order("due_date", { ascending: true })
+            .order("created_at", { ascending: true })
+            .order("id")
+            .range(from, to),
+        ),
         supabase
           .from("financial_accounts")
           .select("id, name")
@@ -141,12 +153,17 @@ export function CardsPage() {
           .eq("company_id", activeCompany.id)
           .eq("active", true)
           .order("name"),
-        supabase
-          .from("business_partners")
-          .select("id, name, kind, active")
-          .eq("company_id", activeCompany.id)
-          .order("name"),
+        readRows<Partner>((from, to) =>
+          client
+            .from("business_partners")
+            .select("id, name, kind, active", { count: "exact" })
+            .eq("company_id", companyId)
+            .order("name")
+            .order("id")
+            .range(from, to),
+        ),
       ]);
+    if (read !== latestRead.current) return;
 
     const firstError =
       cardResult.error ||
@@ -162,11 +179,11 @@ export function CardsPage() {
       const loadedCards = (cardResult.data ?? []) as Card[];
       const loadedAccounts = (accountResult.data ?? []) as Named[];
       setCards(loadedCards);
-      setTransactions((txResult.data ?? []) as CardTransaction[]);
+      setTransactions(txResult.data);
       setAccounts(loadedAccounts);
       setCategories((categoryResult.data ?? []) as Category[]);
       setCostCenters((costCenterResult.data ?? []) as Named[]);
-      setPartners((partnerResult.data ?? []) as Partner[]);
+      setPartners(partnerResult.data);
 
       setPurchaseForm((current) => ({
         ...current,

@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
 import { InterfaceIcon } from "./InterfaceIcon";
 import { Badge, Dialog, Flow, flowMoney, Metric, MetricStrip, money, Notice, plural } from "./ui";
+import { readRows } from "../lib/readRows";
 import { supabase } from "../lib/supabase";
 import {
   parseStatementFile,
@@ -17,6 +18,13 @@ type Account = {
 type ImportRowState = StatementImportRow & {
   selected: boolean;
   duplicate: boolean;
+};
+
+type ExistingEntry = {
+  description: string;
+  amount: number;
+  type: "income" | "expense";
+  due_date: string;
 };
 
 type Props = {
@@ -78,13 +86,17 @@ export function StatementImportDialog({
       const minDate = dates[0];
       const maxDate = dates[dates.length - 1];
 
-      const { data, error: queryError } = await client
-        .from("transactions")
-        .select("description, amount, type, due_date")
-        .eq("company_id", companyId)
-        .eq("account_id", accountId)
-        .gte("due_date", minDate)
-        .lte("due_date", maxDate);
+      const { data, error: queryError } = await readRows<ExistingEntry>((from, to) =>
+        client
+          .from("transactions")
+          .select("description, amount, type, due_date", { count: "exact" })
+          .eq("company_id", companyId)
+          .eq("account_id", accountId)
+          .gte("due_date", minDate)
+          .lte("due_date", maxDate)
+          .order("id")
+          .range(from, to),
+      );
 
       if (cancelled) return;
 
@@ -95,7 +107,7 @@ export function StatementImportDialog({
       }
 
       const existing = new Set(
-        (data ?? []).map((item) =>
+        data.map((item) =>
           statementRowSignature({
             date: item.due_date,
             description: item.description,

@@ -1,5 +1,5 @@
 // TSX · ProposalsPage.tsx · quotes, approvals and conversion into receivables · React
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { DateInput } from "./DateInput";
 import { InterfaceIcon } from "./InterfaceIcon";
@@ -19,6 +19,7 @@ import {
 } from "./ui";
 import { useCompany } from "../contexts/CompanyContext";
 import { localDate, localDateIn } from "../lib/dates";
+import { readRows } from "../lib/readRows";
 import { supabase } from "../lib/supabase";
 import { getDeleteErrorMessage } from "../lib/deleteErrors";
 
@@ -113,25 +114,41 @@ export function ProposalsPage() {
     { description: "", quantity: "1", unit_price: "" },
   ]);
 
+  // An older read that answers after a newer one is dropped.
+  const latestRead = useRef(0);
+
   async function load() {
     if (!supabase || !activeCompany) return;
+    const client = supabase;
+    const companyId = activeCompany.id;
+    const read = ++latestRead.current;
     setLoading(true);
     setError("");
 
     const [proposalResult, customerResult] = await Promise.all([
-      supabase
-        .from("proposals")
-        .select(
-          "id, customer_id, proposal_number, title, status, issue_date, valid_until, notes, subtotal, discount, total, converted_transaction_id",
-        )
-        .eq("company_id", activeCompany.id)
-        .order("proposal_number", { ascending: false }),
-      supabase
-        .from("business_partners")
-        .select("id, name, active, kind")
-        .eq("company_id", activeCompany.id)
-        .order("name"),
+      readRows<Proposal>((from, to) =>
+        client
+          .from("proposals")
+          .select(
+            "id, customer_id, proposal_number, title, status, issue_date, valid_until, notes, subtotal, discount, total, converted_transaction_id",
+            { count: "exact" },
+          )
+          .eq("company_id", companyId)
+          .order("proposal_number", { ascending: false })
+          .order("id")
+          .range(from, to),
+      ),
+      readRows<Customer>((from, to) =>
+        client
+          .from("business_partners")
+          .select("id, name, active, kind", { count: "exact" })
+          .eq("company_id", companyId)
+          .order("name")
+          .order("id")
+          .range(from, to),
+      ),
     ]);
+    if (read !== latestRead.current) return;
 
     if (proposalResult.error || customerResult.error) {
       setError(
@@ -140,8 +157,8 @@ export function ProposalsPage() {
           "Erro ao carregar propostas.",
       );
     } else {
-      setProposals((proposalResult.data ?? []) as Proposal[]);
-      const loadedCustomers = (customerResult.data ?? []) as Customer[];
+      setProposals(proposalResult.data);
+      const loadedCustomers = customerResult.data;
       setCustomers(loadedCustomers);
       setForm((current) => ({
         ...current,

@@ -1,7 +1,8 @@
 // TSX · BankConnectionsPage.tsx · institutions, external accounts and their link to Valora · React
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { useCompany } from "../contexts/CompanyContext";
+import { readRows } from "../lib/readRows";
 import { supabase } from "../lib/supabase";
 import { InterfaceIcon } from "./InterfaceIcon";
 import { StatusIcon } from "./StatusIcon";
@@ -227,8 +228,13 @@ export function BankConnectionsPage() {
   const [success, setSuccess] = useState("");
   const [loadFailed, setLoadFailed] = useState(false);
 
+  // An older read that answers after a newer one is dropped.
+  const latestRead = useRef(0);
+
   async function loadData() {
     if (!supabase || !activeCompany) return;
+    const client = supabase;
+    const read = ++latestRead.current;
 
     setLoading(true);
     setError("");
@@ -256,12 +262,15 @@ export function BankConnectionsPage() {
         .select("*")
         .eq("company_id", companyId)
         .order("name"),
-      supabase
-        .from("bank_connection_transactions")
-        .select("id, external_account_id, movement_type, status, amount, description, transaction_date")
-        .eq("company_id", companyId)
-        .order("transaction_date", { ascending: false })
-        .limit(5000),
+      readRows<BankTransaction>((from, to) =>
+        client
+          .from("bank_connection_transactions")
+          .select("id, external_account_id, movement_type, status, amount, description, transaction_date", { count: "exact" })
+          .eq("company_id", companyId)
+          .order("transaction_date", { ascending: false })
+          .order("id")
+          .range(from, to),
+      ),
       supabase
         .from("financial_accounts")
         .select("id, name, active")
@@ -274,6 +283,7 @@ export function BankConnectionsPage() {
         .order("started_at", { ascending: false })
         .limit(50),
     ]);
+    if (read !== latestRead.current) return;
 
     if (configResult.error) {
       setConfig(null);
@@ -305,7 +315,7 @@ export function BankConnectionsPage() {
     setLoadFailed(Boolean(schemaError));
     setConnections((connectionsResult.data ?? []) as BankConnection[]);
     setExternalAccounts((accountsResult.data ?? []) as ExternalAccount[]);
-    setTransactions((transactionResult.data ?? []) as BankTransaction[]);
+    setTransactions(transactionResult.data);
     setLocalAccounts((localAccountsResult.data ?? []) as LocalAccount[]);
     setSyncRuns((syncRunsResult.data ?? []) as SyncRun[]);
     setLoading(false);

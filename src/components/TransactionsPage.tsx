@@ -196,6 +196,8 @@ export function TransactionsPage() {
    */
   async function load({ quiet = false, tag = tagFilter } = {}) {
     if (!supabase || !activeCompany) return "";
+    const client = supabase;
+    const companyId = activeCompany.id;
     const read = ++latestRead.current;
     if (!quiet) setLoading(true);
 
@@ -219,11 +221,15 @@ export function TransactionsPage() {
         .eq("company_id", activeCompany.id)
         .eq("active", true)
         .order("name"),
-      supabase
-        .from("business_partners")
-        .select("id, name, kind, active")
-        .eq("company_id", activeCompany.id)
-        .order("name"),
+      readRows<Partner>((from, to) =>
+        client
+          .from("business_partners")
+          .select("id, name, kind, active", { count: "exact" })
+          .eq("company_id", companyId)
+          .order("name")
+          .order("id")
+          .range(from, to),
+      ),
     ]);
     if (read !== latestRead.current) return "";
 
@@ -244,7 +250,7 @@ export function TransactionsPage() {
       setAccounts((accountResult.data ?? []) as Account[]);
       setCategories((categoryResult.data ?? []) as Category[]);
       setCostCenters((costCenterResult.data ?? []) as CostCenter[]);
-      setPartners((partnerResult.data ?? []) as Partner[]);
+      setPartners(partnerResult.data);
       await loadExtras();
     }
 
