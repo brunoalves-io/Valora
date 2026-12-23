@@ -877,7 +877,7 @@ export function CardsPage() {
                         </td>
                         <td className="amount">{money.format(open)}</td>
                         <td className="num">{money.format(available)}</td>
-                        <td>
+                        <td className="num-date">
                           Vence dia {card.due_day}
                           <small className="cell-subtitle">Fecha dia {card.closing_day}</small>
                         </td>

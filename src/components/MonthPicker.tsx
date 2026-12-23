@@ -1,6 +1,7 @@
 // TSX · MonthPicker.tsx · month selector (replaces the unstylable native month popup) · React
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { InterfaceIcon } from "./InterfaceIcon";
+import { Glass } from "./ui/Glass";
 
 type MonthPickerProps = {
   /** Visible label shown above the field ("Período", "Competência"). */
@@ -229,6 +230,7 @@ export function MonthPicker({ label, value, onChange, min, max, className }: Mon
           data-side={placement.side}
           onKeyDown={onPopoverKeyDown}
         >
+          <Glass />
           <div className="month-picker-header">
             <button
               type="button"

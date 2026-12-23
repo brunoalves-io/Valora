@@ -63,7 +63,8 @@
 /* --- 2. Reconciliation ----------------------------------------------------------------
    Four numbered steps: account and source side by side, the loading action under both,
    and the comparison below. The confirmation stays in sight while the list scrolls. */
-.reconciliation-header-actions { display: flex; flex-wrap: wrap; gap: var(--valora-space-2); }
+.page-header-actions:has(> .reconciliation-header-actions) { margin-block: -.375rem; border-radius: 1.625rem; }
+.reconciliation-header-actions { display: flex; flex-wrap: wrap; gap: .25rem; }
 .reconciliation-header-actions > button { min-height: var(--valora-field-height); }
 
 .reconciliation-help > ol { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--valora-space-4) var(--valora-space-8); padding: 0; list-style: none; counter-reset: step; }
@@ -164,7 +165,7 @@
 .reconciliation-table .cell-category > .cell-subtitle { display: flex; flex-wrap: wrap; gap: 0 var(--valora-space-3); }
 .link-button { color: var(--valora-primary-ink); font-size: inherit; font-weight: var(--valora-weight-semibold); border-radius: .25rem; }
 .link-button:hover:not(:disabled) { text-decoration: underline; text-underline-offset: .1875rem; }
-.save-bar.reconciliation-confirm { margin: 0; border-block-start: 1px solid var(--valora-border); }
+.save-bar.reconciliation-confirm { margin: var(--valora-space-3); }
 
 @media (max-width: 1180px) {
   .reconciliation-premium-setup { grid-template-columns: minmax(0, 1fr); }

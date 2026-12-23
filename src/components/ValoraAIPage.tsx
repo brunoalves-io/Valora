@@ -9,7 +9,7 @@ import {
 } from "./AIOperationCard";
 import { useCompany } from "../contexts/CompanyContext";
 import { supabase } from "../lib/supabase";
-import { Badge, LoadErrorState, LoadingState, Notice, PageHeader, Segmented, plural, type BadgeTone } from "./ui";
+import { Badge, Glass, LoadErrorState, LoadingState, Notice, PageHeader, Segmented, plural, type BadgeTone } from "./ui";
 
 type Conversation = {
   id: string;
@@ -760,174 +760,177 @@ export function ValoraAIPage() {
             </div>
           )}
 
-          <div
-            className="ai-messages"
-            role="log"
-            tabIndex={0}
-            aria-label="Conversa com Valora IA"
-            aria-live="polite"
-            aria-busy={loadingMessages}
-          >
-            <div className="ai-thread">
-            {loadingMessages ? (
-              <LoadingState label="Abrindo a conversa" shape="lines" rows={5} />
-            ) : messagesFailed && !hasMessages ? (
-              <LoadErrorState
-                title="Não foi possível abrir a conversa"
-                message="As mensagens continuam guardadas. Tente carregar de novo."
-                onRetry={() => { if (activeConversationId) void loadMessages(activeConversationId); }}
-              />
-            ) : !hasMessages ? (
-              <div className="ai-welcome">
-                <div className="ai-mark" aria-hidden="true"><InterfaceIcon name="sparkle" /></div>
-                <h2>O que você quer saber ou registrar?</h2>
-                <p>
-                  Consultas voltam como resposta. Quando o pedido muda dados, a Valora IA
-                  mostra a proposta completa e espera você confirmar.
-                </p>
+          <div className="ai-scroll">
+            <div
+              className="ai-messages"
+              role="log"
+              tabIndex={0}
+              aria-label="Conversa com Valora IA"
+              aria-live="polite"
+              aria-busy={loadingMessages}
+            >
+              <div className="ai-thread">
+              {loadingMessages ? (
+                <LoadingState label="Abrindo a conversa" shape="lines" rows={5} />
+              ) : messagesFailed && !hasMessages ? (
+                <LoadErrorState
+                  title="Não foi possível abrir a conversa"
+                  message="As mensagens continuam guardadas. Tente carregar de novo."
+                  onRetry={() => { if (activeConversationId) void loadMessages(activeConversationId); }}
+                />
+              ) : !hasMessages ? (
+                <div className="ai-welcome">
+                  <div className="ai-mark" aria-hidden="true"><InterfaceIcon name="sparkle" /></div>
+                  <h2>O que você quer saber ou registrar?</h2>
+                  <p>
+                    Consultas voltam como resposta. Quando o pedido muda dados, a Valora IA
+                    mostra a proposta completa e espera você confirmar.
+                  </p>
 
-                <div className="ai-suggestions">
-                  {suggestions.map((suggestion) => (
+                  <div className="ai-suggestions">
+                    {suggestions.map((suggestion) => (
+                      <button
+                        type="button"
+                        key={suggestion.text}
+                        onClick={() => void ask(suggestion.text)}
+                        disabled={sending}
+                      >
+                        <span><InterfaceIcon name={suggestion.icon} /> {suggestion.kind}</span>
+                        <strong>{suggestion.text}</strong>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ) : (
+                messages.map((message) => {
+                  const actionId =
+                    message.role === "assistant" &&
+                    typeof message.metadata?.ai_action_id === "string"
+                      ? message.metadata.ai_action_id
+                      : "";
+                  const action =
+                    message.role === "assistant" &&
+                    message.metadata?.action &&
+                    typeof message.metadata.action === "object"
+                      ? (message.metadata.action as AIOperationAction)
+                      : null;
+                  const actionLog = actionId ? actionLogMap.get(actionId) : null;
+                  const actionStatus =
+                    actionLog?.status ??
+                    (actionId ? "proposed" : null);
+                  const actionErrorText =
+                    message.role === "assistant" &&
+                    typeof message.metadata?.action_error === "string"
+                      ? message.metadata.action_error
+                      : "";
+                  const isAction = Boolean(action && actionId && actionStatus);
+
+                  return (
+                    <article className={"ai-message " + message.role} key={message.id}>
+                      {message.role === "assistant" && (
+                        <div className="ai-mark" aria-hidden="true"><InterfaceIcon name="sparkle" /></div>
+                      )}
+                      <div className="ai-message-body">
+                        <div className="ai-message-author">
+                          <strong>{message.role === "user" ? "Você" : "Valora IA"}</strong>
+                          {message.role === "assistant" && (
+                            <span>{isAction ? "Proposta de ação" : "Resposta"}</span>
+                          )}
+                          <time dateTime={message.created_at}>{formatTime(message.created_at)}</time>
+                        </div>
+                        <div className="ai-message-content">{message.content}</div>
+
+                        {actionErrorText && (
+                          <Notice tone="error" title="A ação não foi preparada">{actionErrorText}</Notice>
+                        )}
+
+                        {action && actionId && actionStatus && (
+                          <AIOperationCard
+                            action={action}
+                            actionId={actionId}
+                            status={actionStatus}
+                            errorMessage={actionLog?.error_message}
+                            names={actionNames}
+                            canManage={canManage}
+                            busy={actionBusyId === actionId}
+                            onConfirm={() => void confirmAIAction(actionId)}
+                            onCancel={() => void cancelAIAction(actionId)}
+                          />
+                        )}
+                      </div>
+                    </article>
+                  );
+                })
+              )}
+
+              {sending && (
+                <article className="ai-message assistant">
+                  <div className="ai-mark" aria-hidden="true"><InterfaceIcon name="sparkle" /></div>
+                  <div className="ai-message-body">
+                    <div className="ai-message-author"><strong>Valora IA</strong></div>
+                    <p className="ai-thinking">
+                      <span aria-hidden="true"><i /><i /><i /></span>
+                      Analisando os dados financeiros
+                    </p>
+                  </div>
+                </article>
+              )}
+
+              <div ref={endRef} />
+              </div>
+            </div>
+
+            <div className="ai-dock">
+              {error && (
+                <Notice
+                  tone="error"
+                  action={retryRequest && (
                     <button
                       type="button"
-                      key={suggestion.text}
-                      onClick={() => void ask(suggestion.text)}
+                      className="ghost"
+                      onClick={() => void retryLastRequest()}
                       disabled={sending}
+                      aria-busy={sending || undefined}
                     >
-                      <span><InterfaceIcon name={suggestion.icon} /> {suggestion.kind}</span>
-                      <strong>{suggestion.text}</strong>
+                      Tentar novamente
                     </button>
-                  ))}
-                </div>
-              </div>
-            ) : (
-              messages.map((message) => {
-                const actionId =
-                  message.role === "assistant" &&
-                  typeof message.metadata?.ai_action_id === "string"
-                    ? message.metadata.ai_action_id
-                    : "";
-                const action =
-                  message.role === "assistant" &&
-                  message.metadata?.action &&
-                  typeof message.metadata.action === "object"
-                    ? (message.metadata.action as AIOperationAction)
-                    : null;
-                const actionLog = actionId ? actionLogMap.get(actionId) : null;
-                const actionStatus =
-                  actionLog?.status ??
-                  (actionId ? "proposed" : null);
-                const actionErrorText =
-                  message.role === "assistant" &&
-                  typeof message.metadata?.action_error === "string"
-                    ? message.metadata.action_error
-                    : "";
-                const isAction = Boolean(action && actionId && actionStatus);
+                  )}
+                >
+                  {error}
+                </Notice>
+              )}
 
-                return (
-                  <article className={"ai-message " + message.role} key={message.id}>
-                    {message.role === "assistant" && (
-                      <div className="ai-mark" aria-hidden="true"><InterfaceIcon name="sparkle" /></div>
-                    )}
-                    <div className="ai-message-body">
-                      <div className="ai-message-author">
-                        <strong>{message.role === "user" ? "Você" : "Valora IA"}</strong>
-                        {message.role === "assistant" && (
-                          <span>{isAction ? "Proposta de ação" : "Resposta"}</span>
-                        )}
-                        <time dateTime={message.created_at}>{formatTime(message.created_at)}</time>
-                      </div>
-                      <div className="ai-message-content">{message.content}</div>
+              <form className="ai-composer" onSubmit={submit}>
+                <Glass />
+                <textarea
+                  aria-label="Mensagem para Valora IA"
+                  aria-describedby="ai-composer-help"
+                  value={question}
+                  onChange={(event) => setQuestion(event.target.value)}
+                  placeholder='Ex.: "Crie uma conta a pagar de R$ 780 para sexta-feira"'
+                  maxLength={5000}
+                  rows={2}
+                  readOnly={sending}
+                  onKeyDown={(event) => {
+                    if (
+                      event.key === "Enter" &&
+                      !event.shiftKey &&
+                      !event.nativeEvent.isComposing
+                    ) {
+                      event.preventDefault();
+                      if (question.trim()) void ask(question);
+                    }
+                  }}
+                />
+                <button className="primary" disabled={sending || !question.trim()} aria-busy={sending || undefined}>
+                  {!sending && <InterfaceIcon name="send" />} Enviar
+                </button>
+              </form>
 
-                      {actionErrorText && (
-                        <Notice tone="error" title="A ação não foi preparada">{actionErrorText}</Notice>
-                      )}
-
-                      {action && actionId && actionStatus && (
-                        <AIOperationCard
-                          action={action}
-                          actionId={actionId}
-                          status={actionStatus}
-                          errorMessage={actionLog?.error_message}
-                          names={actionNames}
-                          canManage={canManage}
-                          busy={actionBusyId === actionId}
-                          onConfirm={() => void confirmAIAction(actionId)}
-                          onCancel={() => void cancelAIAction(actionId)}
-                        />
-                      )}
-                    </div>
-                  </article>
-                );
-              })
-            )}
-
-            {sending && (
-              <article className="ai-message assistant">
-                <div className="ai-mark" aria-hidden="true"><InterfaceIcon name="sparkle" /></div>
-                <div className="ai-message-body">
-                  <div className="ai-message-author"><strong>Valora IA</strong></div>
-                  <p className="ai-thinking">
-                    <span aria-hidden="true"><i /><i /><i /></span>
-                    Analisando os dados financeiros
-                  </p>
-                </div>
-              </article>
-            )}
-
-            <div ref={endRef} />
+              <p className="ai-disclaimer" id="ai-composer-help">
+                Enter envia, Shift + Enter quebra a linha. A IA pode errar e não substitui orientação contábil, fiscal ou jurídica.
+              </p>
             </div>
-          </div>
-
-          <div className="ai-dock">
-            {error && (
-              <Notice
-                tone="error"
-                action={retryRequest && (
-                  <button
-                    type="button"
-                    className="ghost"
-                    onClick={() => void retryLastRequest()}
-                    disabled={sending}
-                    aria-busy={sending || undefined}
-                  >
-                    Tentar novamente
-                  </button>
-                )}
-              >
-                {error}
-              </Notice>
-            )}
-
-            <form className="ai-composer" onSubmit={submit}>
-              <textarea
-                aria-label="Mensagem para Valora IA"
-                aria-describedby="ai-composer-help"
-                value={question}
-                onChange={(event) => setQuestion(event.target.value)}
-                placeholder='Ex.: "Crie uma conta a pagar de R$ 780 para sexta-feira"'
-                maxLength={5000}
-                rows={2}
-                readOnly={sending}
-                onKeyDown={(event) => {
-                  if (
-                    event.key === "Enter" &&
-                    !event.shiftKey &&
-                    !event.nativeEvent.isComposing
-                  ) {
-                    event.preventDefault();
-                    if (question.trim()) void ask(question);
-                  }
-                }}
-              />
-              <button className="primary" disabled={sending || !question.trim()} aria-busy={sending || undefined}>
-                {!sending && <InterfaceIcon name="send" />} Enviar
-              </button>
-            </form>
-
-            <p className="ai-disclaimer" id="ai-composer-help">
-              Enter envia, Shift + Enter quebra a linha. A IA pode errar e não substitui orientação contábil, fiscal ou jurídica.
-            </p>
           </div>
         </section>
       </section>

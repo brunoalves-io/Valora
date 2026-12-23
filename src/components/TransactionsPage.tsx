@@ -58,6 +58,9 @@ const TRANSACTION_COLUMNS =
 /** Entries shown at first and added by each “Mostrar mais”. */
 const PAGE_SIZE = 100;
 
+/** Where an entry of the list is in the window right now. */
+const rowTop = (id: string) => document.getElementById(`edit-${id}`)?.closest("tr")?.getBoundingClientRect().top;
+
 function parseMoney(value: string) {
   const clean = value.trim().replace(/\s/g, "");
   if (clean.includes(",")) return Number(clean.replace(/\./g, "").replace(",", "."));
@@ -105,7 +108,7 @@ export function TransactionsPage() {
   const canManage = activeRole === "owner" || activeRole === "admin";
   const latestRead = useRef(0);
   const listEnd = useRef<HTMLParagraphElement>(null);
-  const editedRow = useRef<{ id: string; scroll: number } | null>(null);
+  const editedRow = useRef<{ id: string; beside: string; top: number } | null>(null);
 
   async function loadExtras() {
     if (!supabase || !activeCompany) return;
@@ -296,12 +299,14 @@ export function TransactionsPage() {
     void load({ tag: "" });
   }, [activeCompany?.id]);
 
-  // Closing the edit form goes back to the entry it was opened from, however far down the list.
+  // Closing the edit form goes back to the entry it was opened from, however far down the list. The entry
+  // beside it marks the place: the edited one can move, and a new text can change the height of every row.
   useLayoutEffect(() => {
     if (showForm || !editedRow.current) return;
-    const { id, scroll } = editedRow.current;
+    const { id, beside, top } = editedRow.current;
     editedRow.current = null;
-    window.scrollTo({ top: scroll });
+    const now = rowTop(beside) ?? rowTop(id);
+    if (now !== undefined) window.scrollBy({ top: now - top });
     document.getElementById(`edit-${id}`)?.focus({ preventScroll: true });
   }, [showForm]);
 
@@ -415,7 +420,9 @@ export function TransactionsPage() {
     });
     setError("");
     setShowForm(true);
-    editedRow.current = { id: item.id, scroll: window.scrollY };
+    const index = displayedTransactions.indexOf(item);
+    const beside = (displayedTransactions[index - 1] ?? displayedTransactions[index + 1] ?? item).id;
+    editedRow.current = { id: item.id, beside, top: rowTop(beside) ?? 0 };
     // From far down a long list, gliding past every row would only delay the form.
     window.scrollTo({ top: 0, behavior: window.scrollY > 2 * window.innerHeight ? "auto" : "smooth" });
   }
@@ -918,7 +925,7 @@ export function TransactionsPage() {
                             onClick={() => requestDeleteTransaction(item)}
                             disabled={deletingId === item.id}
                           >
-                            {deletingId === item.id ? "Excluindo..." : "Excluir"}
+                            Excluir
                           </button>
                         </div>
                       </td>

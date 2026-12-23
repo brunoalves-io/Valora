@@ -1,6 +1,7 @@
 // TSX · EntryLayout.tsx · brand panel and content of sign-in, first access and setup · React
 import type { ReactNode } from "react";
 import valoraLogo from "../assets/valora-logo.svg";
+import { lens } from "../lib/liquidGlass";
 import { InterfaceIcon, type InterfaceIconName } from "./InterfaceIcon";
 
 export function EntryLayout({
@@ -38,7 +39,7 @@ export function EntryLayout({
         </div>
       </aside>
       <main className={wide ? "entry-main entry-main--wide" : "entry-main"}>
-        <div>{children}</div>
+        <div className="entry-card" ref={lens}>{children}</div>
       </main>
     </div>
   );

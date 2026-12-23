@@ -10,6 +10,7 @@ import {
   EmptyState,
   Flow,
   flowMoney,
+  Glass,
   LoadErrorState,
   LoadingState,
   Metric,
@@ -2253,6 +2254,7 @@ export function BankReconciliationPage() {
             )}
 
             <div className="save-bar reconciliation-confirm">
+              <Glass />
               {feedbackInBar && feedback}
               {hasTransactionConflict && (
                 <Notice tone="error" title="O mesmo lançamento foi escolhido em mais de uma linha">

@@ -11,11 +11,6 @@
   --valora-chart-balance: #3b6ea8;
   --valora-chart-reference: #7f8da1;
   --valora-sidebar: #101a2b;
-  --valora-sidebar-raised: #1a263b;
-  --valora-sidebar-hover: #17223a;
-  --valora-sidebar-border: #223048;
-  --valora-sidebar-text: #c9d3e1;
-  --valora-sidebar-muted: #94a4bb;
 
   /* Accent: the brand green deep enough for white text (5.3:1) */
   --valora-primary: #1d7a55;
@@ -26,7 +21,7 @@
   --valora-primary-ink: #176849;
 
   /* Neutral surfaces: canvas → surface → raised */
-  --valora-bg: #f5f6f8;
+  --valora-bg: #f3f5f8;
   --valora-surface: #ffffff;
   --valora-surface-soft: #f9fafb;
   --valora-surface-sunken: #eff1f4;
@@ -87,19 +82,34 @@
   --valora-field-height: 2.75rem;   /* 44 · form fields */
   --valora-content-max: 110rem;     /* 1760 · lines and grids stay proportionate */
 
-  /* Shape: the inner radius is always smaller than the outer one */
+  /* Shape: corners are concentric, the inner radius is the outer one minus the gap between them */
   --valora-radius-xs: .25rem;
-  --valora-radius-sm: .5rem;
-  --valora-radius-md: .625rem;
-  --valora-radius-lg: .75rem;
-  --valora-radius-xl: 1rem;
+  --valora-radius-sm: .625rem;
+  --valora-radius-md: .75rem;
+  --valora-radius-lg: 1rem;
+  --valora-radius-xl: 1.25rem;
   --valora-radius-pill: 999px;
 
   /* Depth: panels sit on the canvas, only things that float cast a real shadow */
   --valora-shadow-xs: 0 1px 2px rgb(15 27 45 / 4%);
   --valora-shadow-md: 0 1px 3px rgb(15 27 45 / 8%), 0 10px 28px rgb(15 27 45 / 13%);
   --valora-shadow-lg: 0 2px 6px rgb(15 27 45 / 8%), 0 28px 64px rgb(15 27 45 / 24%);
-  --valora-overlay: rgb(16 26 43 / 46%);
+  --valora-overlay: rgb(16 26 43 / 34%);
+
+  /* Glass: the more there is to read on it, the less it lets through */
+  --glass-clear: rgb(255 255 255 / 50%);
+  --glass-regular: rgb(255 255 255 / 66%);
+  --glass-reading: rgb(255 255 255 / 80%);
+  --glass-frame: rgb(255 255 255 / 34%);
+  --glass-solid: #ffffff;
+  --glass-tint: var(--glass-regular);
+  --glass-edge: linear-gradient(135deg, rgb(255 255 255), rgb(255 255 255 / 40%) 28%, rgb(255 255 255 / 22%) 62%, rgb(255 255 255 / 90%));
+  --glass-shadow: 0 0 0 .5px rgb(15 27 45 / 11%), 0 1px 2px rgb(15 27 45 / 6%), 0 10px 32px rgb(15 27 45 / 12%);
+
+  /* Chrome that floats keeps the same distance from the window, and content scrolls under it */
+  --valora-dock: .625rem;
+  --valora-bar: 3.75rem;
+  --valora-bar-clear: calc(var(--valora-dock) + var(--valora-bar) + .375rem);
   --valora-focus-color: #176849;
 
   --valora-check-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='m3 8.5 3.25 3.25L13 5' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
@@ -156,6 +166,12 @@
   --valora-income: #83dfb4;
   --valora-expense: #ff9cab;
   --valora-focus-color: #49c390;
+  --glass-clear: rgb(23 37 58 / 62%);
+  --glass-regular: rgb(23 37 58 / 74%);
+  --glass-reading: rgb(23 37 58 / 86%);
+  --glass-frame: rgb(255 255 255 / 14%);
+  --glass-solid: #17253a;
+  --glass-edge: linear-gradient(135deg, rgb(255 255 255 / 45%), rgb(255 255 255 / 10%) 30%, rgb(255 255 255 / 6%) 62%, rgb(255 255 255 / 32%));
   color-scheme: dark;
 }
 
@@ -179,16 +195,24 @@ button.primary, button.ghost,
   max-width: 100%;
   padding: .375rem var(--valora-space-4);
   border: 1px solid transparent;
-  border-radius: var(--valora-radius-sm);
+  border-radius: var(--valora-radius-pill);
   font-size: var(--valora-text-body);
   font-weight: var(--valora-weight-semibold);
   line-height: 1.3;
   text-align: center;
   transition: background-color var(--valora-duration-fast) var(--valora-ease),
     border-color var(--valora-duration-fast) var(--valora-ease),
-    color var(--valora-duration-fast) var(--valora-ease);
+    color var(--valora-duration-fast) var(--valora-ease),
+    scale var(--valora-duration) var(--valora-ease-out);
 }
+:is(button.primary, button.ghost, .confirm-dialog-cancel, .confirm-dialog-confirm):active:not(:disabled) { scale: .975; }
 
+/* Tinted glass: colour deep enough for white text, light on the upper edge and at the rim. */
+:is(button.primary, .confirm-dialog-confirm):not(:disabled) {
+  background-image: linear-gradient(180deg, rgb(255 255 255 / 15%), rgb(255 255 255 / 3%) 34%, rgb(255 255 255 / 0) 60%, rgb(255 255 255 / 7%));
+  background-origin: border-box;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 34%), inset 0 0 0 1px rgb(255 255 255 / 9%), 0 1px 2px rgb(15 27 45 / 18%), 0 4px 12px rgb(15 27 45 / 10%);
+}
 button.primary, .confirm-dialog-confirm--primary {
   background-color: var(--valora-primary);
   color: var(--valora-on-primary);
@@ -328,6 +352,56 @@ button.icon-button:disabled { opacity: .45; }
   text-overflow: ellipsis;
 }
 :where(select[multiple], select[size]) { padding-inline-end: .75rem; background-image: none; }
+/* The list that opens is ours too. Engines without it keep the one from the system. */
+@supports (appearance: base-select) {
+  :where(select:not([multiple], [size])), ::picker(select) { appearance: base-select; }
+  /* One line, cut with an ellipsis. The chosen text sits in a box of the browser's own, where text-overflow
+     does not reach: the clamp cuts it, and the icon (Valora draws its own) covers what is left below. */
+  :where(select:not([multiple], [size])) {
+    position: relative;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 1;
+    align-content: center;
+    overflow: hidden;
+    text-align: start;
+  }
+  select::picker-icon { content: ""; position: absolute; inset: calc(50% + .5lh) 0 0; background-color: inherit; }
+  ::picker(select) {
+    min-width: anchor-size(width);
+    max-width: min(32rem, calc(100vw - 2rem));
+    /* Below the field when it fits there, above it otherwise; never taller than the larger side. */
+    max-height: min(24rem, calc(50dvh - 2.5rem));
+    margin-block: .375rem;
+    position-try-order: normal;
+    padding: .375rem;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    border: 0;
+    border-radius: var(--valora-radius-lg);
+    background-color: var(--glass-reading);
+    -webkit-backdrop-filter: blur(18px) saturate(1.4);
+    backdrop-filter: blur(18px) saturate(1.4);
+    box-shadow: inset 0 0 0 1px rgb(255 255 255 / 70%), var(--glass-shadow);
+    animation: valora-dialog-in var(--valora-duration) var(--valora-ease-out);
+  }
+  select option {
+    align-items: center;
+    gap: var(--valora-space-2);
+    min-height: 2.25rem;
+    padding: .375rem .625rem;
+    border-radius: var(--valora-radius-sm);
+    color: var(--valora-text);
+    font-size: var(--valora-text-body);
+    font-weight: var(--valora-weight-regular);
+    line-height: 1.4;
+    white-space: normal;
+  }
+  select option:is(:hover, :focus-visible):not(:disabled) { outline: none; background-color: rgb(15 27 45 / 7%); color: var(--valora-text-strong); }
+  select option:checked { color: var(--valora-text-strong); font-weight: var(--valora-weight-semibold); }
+  select option:disabled { color: var(--valora-muted-soft); }
+  select option::checkmark { flex: none; width: 1rem; height: 1rem; background: currentColor; mask: var(--valora-check-mask) center / contain no-repeat; content: ""; color: var(--valora-primary); }
+}
 :where(input, select, textarea):hover:not(:disabled, :focus) { border-color: var(--valora-muted); }
 :is(input:not([type="checkbox"], [type="radio"], [type="file"], [type="range"]), select, textarea):focus {
   outline: 2px solid var(--valora-focus-color);
@@ -389,6 +463,7 @@ label > small { color: var(--valora-muted); font-size: var(--valora-text-small);
   border: 0;
   background-color: transparent;
 }
+.input-group > select { border-block: 1px solid transparent; border-radius: inherit; background-color: inherit; background-clip: padding-box; }
 .input-group > :is(input, select):focus { outline: none; }
 .input-group > :is(span, svg):first-child { flex: none; margin-inline-start: .75rem; }
 .input-group > :is(span, svg):last-child { flex: none; margin-inline-end: .75rem; }
@@ -493,8 +568,9 @@ input.switch:disabled { opacity: .55; }
 .loading-state--cards .loading-rows > i { width: auto; height: 10rem; border-radius: var(--valora-radius-lg); }
 .loading-state--page { display: grid; gap: var(--valora-space-5); }
 .loading-state--page .loading-rows { border: 1px solid var(--valora-border); border-radius: var(--valora-radius-lg); background: var(--valora-surface); }
-.loading-metrics { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1px; overflow: hidden; border: 1px solid var(--valora-border); border-radius: var(--valora-radius-lg); }
-.loading-metrics > i { height: 6.5rem; border-radius: 0; }
+.loading-metrics { display: grid; grid-template-columns: repeat(4, 1fr); border: 1px solid var(--valora-border); border-radius: var(--valora-radius-lg); background: var(--valora-surface); }
+.loading-metrics > i { position: relative; width: 58%; height: 1.5rem; margin: 3rem var(--valora-space-6) 2rem; }
+.loading-metrics > i::before { content: ""; position: absolute; inset-block-start: -1.5rem; width: 64%; height: .75rem; border-radius: inherit; background: inherit; }
 
 /* --- 6. Dialogs ---------------------------------------------------------------
    One window: header, scrolling body, footer. Same backdrop, close button and
@@ -507,24 +583,43 @@ input.switch:disabled { opacity: .55; }
   place-items: center;
   padding: clamp(.5rem, 3vmin, 2rem);
   background: var(--valora-overlay);
-  animation: valora-fade var(--valora-duration) var(--valora-ease) both;
+  animation: valora-overlay-in var(--valora-duration) var(--valora-ease) both;
 }
 .confirm-dialog-backdrop { z-index: 120; }
+/* A window is a solid sheet in a frame of glass: what is read never sits on the glass itself.
+   No parent of glass may fade: it would see nothing behind it. The overlay changes colour instead. */
+.dialog, .confirm-dialog, .entry-card {
+  --frame: .5625rem;
+  --lens-rim: 9;
+  --lens-depth: 26;
+  --lens-frost: 6;
+  border: var(--frame) solid transparent;
+  border-radius: calc(var(--valora-radius-xl) + var(--frame));
+  background: linear-gradient(var(--glass-frame), var(--glass-frame)) border-box, var(--valora-surface) padding-box;
+  -webkit-backdrop-filter: blur(10px) saturate(1.4);
+  backdrop-filter: var(--glass-filter, blur(10px) saturate(1.4));
+  color: var(--valora-text);
+  box-shadow: 0 0 0 .5px rgb(15 27 45 / 16%), var(--valora-shadow-lg);
+  outline: 1px solid rgb(255 255 255 / 62%);
+  outline-offset: -1px;
+}
 .dialog, .confirm-dialog {
   display: flex;
   flex-direction: column;
-  width: min(100%, 42rem);
+  width: min(100%, var(--size, 42rem) + 2 * var(--frame));
   max-height: 100%;
   overflow: hidden;
-  border-radius: var(--valora-radius-xl);
-  background-color: var(--valora-surface);
-  color: var(--valora-text);
-  box-shadow: var(--valora-shadow-lg);
-  outline: 1px solid rgb(15 27 45 / 8%);
   animation: valora-dialog-in 200ms var(--valora-ease-out) both;
 }
-.dialog--sm { width: min(100%, 30rem); }
-.dialog--lg { width: min(100%, 60rem); }
+.dialog--sm { --size: 30rem; }
+.dialog--lg { --size: 60rem; }
+/* The two windows made of glass from edge to edge: a search and a guide, never figures. */
+.command-palette, .help-drawer {
+  background-color: var(--glass-reading);
+  -webkit-backdrop-filter: blur(20px) saturate(1.4);
+  backdrop-filter: var(--glass-filter, blur(20px) saturate(1.4));
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 60%), 0 0 0 .5px rgb(15 27 45 / 16%), var(--valora-shadow-lg);
+}
 
 .dialog-header {
   display: flex;
@@ -580,7 +675,7 @@ input.switch:disabled { opacity: .55; }
 .dialog-table thead th { position: sticky; inset-block-start: 0; z-index: 1; }
 @media (min-width: 760px) { .dialog-table { overflow: visible; } }
 
-.confirm-dialog { width: min(100%, 28rem); overflow-y: auto; }
+.confirm-dialog { --size: 28rem; overflow-y: auto; }
 .confirm-dialog-content {
   display: grid;
   grid-template-columns: 2.5rem minmax(0, 1fr);
@@ -623,6 +718,7 @@ input.switch:disabled { opacity: .55; }
   padding: var(--valora-space-3) var(--valora-space-6) var(--valora-space-6);
 }
 @media (max-height: 420px), (max-width: 420px) {
+  .dialog, .confirm-dialog { --frame: .25rem; --lens-rim: 4; }
   .confirm-dialog-content { gap: var(--valora-space-3); padding: var(--valora-space-3) var(--valora-space-4) var(--valora-space-2); }
   .confirm-dialog-details { margin: 0 var(--valora-space-4) var(--valora-space-2); }
   .confirm-dialog-warning { margin-inline: var(--valora-space-4); padding: var(--valora-space-2) var(--valora-space-3); }
@@ -635,6 +731,7 @@ input.switch:disabled { opacity: .55; }
 /* --- 7. Motion and contrast modes ---------------------------------------------- */
 @keyframes valora-spin { to { transform: rotate(1turn); } }
 @keyframes valora-fade { from { opacity: 0; } }
+@keyframes valora-overlay-in { from { background-color: transparent; } }
 @keyframes valora-shimmer { from { background-position: 100% 0; } to { background-position: -50% 0; } }
 @keyframes valora-dialog-in { from { opacity: 0; transform: translateY(.5rem) scale(.985); } }
 
@@ -651,4 +748,10 @@ input.switch:disabled { opacity: .55; }
   button, .badge, .notice, .panel, .metrics, .segmented { border: 1px solid ButtonText; }
   .segmented button[aria-pressed="true"], .nav-item[aria-current] { outline: 2px solid Highlight; outline-offset: -2px; }
   .meter-value { background: Highlight !important; }
+  .button-plus { forced-color-adjust: none; background: ButtonText; }
+  @supports (appearance: base-select) {
+    ::picker(select) { border: 1px solid CanvasText; }
+    select option:is(:hover, :focus-visible):not(:disabled) { outline: 2px solid Highlight; outline-offset: -2px; }
+    select option::checkmark { forced-color-adjust: none; background: CanvasText; }
+  }
 }

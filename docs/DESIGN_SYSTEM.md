@@ -19,8 +19,9 @@ permissão faz parte desta camada.
    secundárias (borda) ou discretas (texto).
 4. **Cor confirma, não informa sozinha.** Todo estado tem palavra, e quase sempre
    símbolo: "Atenção", "Estourado", seta de entrada ou saída, sinal + ou −.
-5. **Só o que flutua tem sombra de verdade.** Modais, menus e calendários.
-   Painéis ficam apoiados no fundo.
+5. **Só o que flutua é de vidro e tem sombra de verdade.** Menu, barra do topo,
+   janelas, calendários e listas suspensas. O que se lê e compara (painéis,
+   tabelas, valores, campos) fica em superfície sólida, apoiada no fundo.
 
 ## Onde fica cada coisa
 
@@ -32,10 +33,14 @@ permissão faz parte desta camada.
 | `src/styles/refinement.css` | Conexões bancárias e Conciliação bancária |
 | `src/styles/system.css` | padrões de tela: painéis, faixa de métricas, tabelas, filtros, formulários, medidores, gráficos |
 | `src/styles/screens.css` | composição de telas específicas, Valora IA e telas de entrada |
+| `src/styles/glass.css` | vidro: a luz do fundo, o material e o que entra no lugar dele |
 | `src/components/ui/` | os mesmos padrões como componentes React |
+| `src/lib/liquidGlass.ts` | a lente que curva a imagem na borda do vidro |
+| `src/lib/dates.ts` | dias no calendário de quem usa |
+| `src/lib/readRows.ts` | leitura de listas longas até o fim |
 
-A ordem de carga é a da tabela. Uma tela posiciona essas peças; não redefine a
-aparência delas.
+As folhas de estilo carregam na ordem da tabela. Uma tela posiciona essas peças;
+não redefine a aparência delas.
 
 ## Tokens
 
@@ -46,9 +51,16 @@ aparência delas.
 - **Pesos:** 400 leitura, 500 ênfase, 600 títulos, valores e ações. Não há caixa
   alta aplicada por CSS.
 - **Espaço (px):** 4 · 8 · 12 · 16 · 20 · 24 · 32 · 40 · 48.
-- **Alturas (px):** 40 para botões, 44 para campos, 52 para linhas de tabela.
-- **Cantos (px):** 4 · 8 controles · 10 · 12 painéis · 16 diálogos · pílula.
-- **Sombras:** `xs` painéis, `md` menus, `lg` diálogos.
+- **Alturas (px):** 40 para botões, 44 para campos, 52 para linhas de tabela, 60
+  para a barra do topo (`--valora-bar`).
+- **Cantos (px):** 4 · 10 campos · 12 · 16 painéis · 20 menu e janelas · pílula
+  para botões. Um canto dentro do outro é concêntrico: o raio de fora é o de
+  dentro mais o espaço entre eles.
+- **Sombras:** `xs` painéis, `md` menus, `lg` diálogos, `--glass-shadow` vidro.
+- **Vidro:** `--glass-clear` menu, `--glass-regular` barra do topo,
+  `--glass-reading` listas, busca e ajuda, `--glass-frame` moldura das janelas,
+  `--glass-solid` quando não há vidro. Do mais transparente ao que se lê melhor.
+- **Folga da janela:** 10 px (`--valora-dock`) entre o vidro e a borda.
 - **Largura do conteúdo:** 110 rem; 124 rem em monitores grandes. Em ultrawide o
   conteúdo fica centralizado em vez de esticar.
 - **Movimento:** 110 e 170 ms; `prefers-reduced-motion` desliga.
@@ -57,6 +69,49 @@ aparência delas.
   `muted`, `muted-soft`), ação (`primary`) e significado (`success`, `warning`,
   `danger`, `info`, `income`, `expense`), sempre com o prefixo `--valora-`. Todo
   texto tem contraste mínimo de 4,5:1.
+
+## Vidro
+
+`<Glass />` é uma placa: entra como primeiro filho de uma superfície com
+`position` e `isolation: isolate`, que continua sem fundo próprio.
+
+```tsx
+<div className="save-bar"><Glass />…</div>
+```
+
+O tom vem de `--glass-tint`. A lente vem de `--lens-rim` (largura da borda que
+curva), `--lens-depth` (quanto curva) e `--lens-frost` (quanto embaça o meio),
+números sem unidade definidos no CSS da superfície.
+
+- **Texto sobre vidro** precisa de 4,5:1 com o pior fundo que possa passar atrás.
+  O que se lê com calma usa `--glass-reading`.
+- **Nada acima do vidro pode esmaecer.** Um pai com `opacity` menor que 1,
+  `filter`, `mask`, `clip-path` ou outro `backdrop-filter` deixa o vidro sem ver o
+  que está atrás. Quem abre anima só `transform`, e o conteúdo aparece por
+  dentro; o fundo escuro das janelas muda de cor, não de opacidade.
+- **Janelas** são uma folha sólida em uma moldura de vidro (`--frame`). A lente
+  delas vem de `useModal`, sem `<Glass />`. Só a busca e a ajuda, que não mostram
+  valores, são vidro por inteiro.
+- **Peso.** O navegador reenvia o mapa da lente à placa de vídeo a cada quadro. Por
+  isso ele é só quatro cantos e uma fatia de cada lado, que o filtro estica: poucos
+  KB em qualquer tamanho. Uma imagem do tamanho do menu custava 7 ms por quadro e
+  derrubava a rolagem de 180 para 90 quadros por segundo.
+- **Sem vidro, a mesma superfície fica sólida:** efeitos de transparência
+  desligados no Windows, alto contraste, cores forçadas ou um navegador sem o
+  recurso. Os casos estão no fim de `glass.css`.
+
+### Barra do topo
+
+`PageHeader` vira a barra de vidro conforme a página rola. Um único interruptor
+decide isso, `--bar`, em `system.css`: ele desliga onde título e ações não cabem
+em uma linha (menos de 1180 px com o menu aberto, 960 px com ele recolhido) e em
+janelas de até 560 px de altura. Aí o cabeçalho rola junto com a página. Nenhuma
+tela precisa saber disso.
+
+### Menu
+
+O menu acompanha a página: ao chegar por busca, atalho ou link, ele rola até o
+item aberto.
 
 ## Componentes
 
@@ -83,6 +138,7 @@ Importados de `"./ui"`.
 | Qualquer janela | `Dialog` |
 | Confirmação | `ConfirmDialog` |
 | Data e mês | `DateInput`, `MonthPicker` |
+| Superfície que flutua | `Glass` |
 | Entrada no aplicativo | `EntryLayout` |
 
 ### Valores na tela
@@ -92,6 +148,12 @@ Importados de `"./ui"`.
 menos verdadeiro (−), que alinha com o +; valores que aparecem como zero não
 levam sinal. **Arquivos exportados não usam esses formatadores**: a planilha
 precisa do hífen comum.
+
+### Campos de escolha
+
+São `<select>` comuns, com a lista do Valora (`appearance: base-select`); onde o
+recurso não existe, abre a lista do sistema. Com o campo fechado, a seta do
+teclado abre a lista em vez de trocar o valor sem aviso.
 
 ### Diálogos
 
@@ -109,13 +171,34 @@ vencimento: quem confirma vê de onde o dinheiro sai ou onde ele entra.
 - Primeira coluna com o nome; valores à direita, com algarismos de largura igual.
 - Só fios horizontais. As ações da linha são texto cinza e ganham cor com o
   ponteiro ou o teclado, mas nunca ficam escondidas.
-- Em listas longas, `table-scroll--sticky` mantém o cabeçalho visível a partir de
-  1360 px. Abaixo disso, o que não couber rola de lado dentro do painel, com uma
-  sombra na borda enquanto houver mais colunas.
+- Em listas longas, `table-scroll--sticky` mantém o cabeçalho visível, logo abaixo
+  da barra do topo, a partir de 1360 px. Abaixo disso, o que não couber rola de
+  lado dentro do painel, com uma sombra na borda enquanto houver mais colunas.
+- Uma lista que mostra só uma parte diz quantos itens existem e oferece o resto
+  (`list-more`: "Mostrar mais", "Mostrar todos"). Um filtro procura em todos, não
+  só nos que estão na tela.
+- Depois de editar ou excluir, a pessoa continua no mesmo lugar. A referência é a
+  posição de uma linha vizinha, não a da rolagem: o conteúdo muda a largura das
+  colunas e, com ela, a altura das linhas. Pelo mesmo motivo, o texto das ações da
+  linha não muda durante a gravação.
 - A janela abre em 1280 × 800 e pode chegar a 1000 × 680. Em 1280 toda tabela
   precisa caber inteira.
 - Informação de apoio vai na segunda linha da célula (`cell-subtitle`) antes de
   virar mais uma coluna.
+
+## Datas e leitura de listas
+
+O servidor conta os dias em UTC e, em São Paulo, o dia dele vira às 21h.
+
+- Hoje é `localDate()`; o dia de uma baixa é `settledDate(paid_at)`. Nunca
+  `toISOString().slice(0, 10)`.
+- Uma baixa feita agora grava `settledNow()`, que cai no mesmo dia para a pessoa e
+  para o servidor.
+- Para comparar com instantes gravados, `startOfLocalDay(dia)`.
+
+O servidor também limita quantas linhas devolve por pedido (1.000 por padrão).
+`readRows` repete o pedido até a lista acabar; a consulta precisa de
+`count: "exact"` e de uma ordem sem empates.
 
 ## Montagem de uma tela
 
@@ -154,6 +237,9 @@ dados na tela, eles ficam e o erro aparece em um `Notice`.
 
 - `npx tsc -b` e `npm run build`.
 - Os scripts `scripts/verify-*.mjs` e `scripts/test-reconciliation-guidance.mjs`.
-- Olhar a tela em 1000, 1280, 1920, 2560 e 3440 px de largura, e nos estados
-  carregando, vazio, erro e somente leitura.
+- Olhar a tela em 1000, 1280, 1920, 2560 e 3440 px de largura, no topo e rolada,
+  e nos estados carregando, vazio, erro e somente leitura.
+- Se houver vidro novo, olhar também com os efeitos de transparência do Windows
+  desligados, e medir a rolagem no próprio aplicativo: ela precisa acompanhar a taxa
+  do monitor.
 - Percorrer com Tab: todo controle tem foco visível e nome.

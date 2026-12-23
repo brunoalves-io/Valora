@@ -2,8 +2,12 @@
 import type { ReactNode } from "react";
 import { InterfaceIcon } from "../InterfaceIcon";
 import { StatusIcon } from "../StatusIcon";
+import { Glass } from "./Glass";
 
-/** One title per screen, one supporting sentence, actions aligned with the title. */
+/**
+ * One title per screen, one supporting sentence, actions aligned with the title.
+ * Once the page scrolls it condenses into a bar of glass: short title, no sentence, actions in reach.
+ */
 export function PageHeader({
   title,
   description,
@@ -18,17 +22,28 @@ export function PageHeader({
 }) {
   return (
     <header className="page-header">
+      <Glass />
       <div className="page-header-copy">
         {back && (
-          <button type="button" className="text-button page-back" onClick={back.onClick}>
+          <button
+            type="button"
+            className="page-back"
+            onClick={back.onClick}
+            aria-label={back.label}
+            title={`Voltar para ${back.label}`}
+          >
             <InterfaceIcon name="chevron-left" />
-            {back.label}
           </button>
         )}
         <h1>{title}</h1>
         {description && <p>{description}</p>}
       </div>
-      {actions && <div className="page-header-actions">{actions}</div>}
+      {actions && (
+        <div className="page-header-actions">
+          <Glass />
+          {actions}
+        </div>
+      )}
     </header>
   );
 }
