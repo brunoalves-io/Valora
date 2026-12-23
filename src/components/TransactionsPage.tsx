@@ -1,5 +1,5 @@
 // TSX · TransactionsPage.tsx · every income and expense in one list · React
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { AITransactionDialog } from "./AITransactionDialog";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { DateInput } from "./DateInput";
@@ -23,6 +23,7 @@ import {
 } from "./TransactionOrganizerDialog";
 import { useCompany } from "../contexts/CompanyContext";
 import { localDate, settledNow } from "../lib/dates";
+import { readRows } from "../lib/readRows";
 import { supabase } from "../lib/supabase";
 import { getDeleteErrorMessage } from "../lib/deleteErrors";
 
@@ -51,6 +52,11 @@ type Transaction = {
   partner_id: string | null;
 };
 
+const TRANSACTION_COLUMNS =
+  "id, description, amount, type, status, due_date, paid_at, account_id, category_id, cost_center_id, partner_id";
+
+/** Entries shown at first and added by each “Mostrar mais”. */
+const PAGE_SIZE = 100;
 
 function parseMoney(value: string) {
   const clean = value.trim().replace(/\s/g, "");
@@ -61,6 +67,9 @@ function parseMoney(value: string) {
 export function TransactionsPage() {
   const { activeCompany, activeRole } = useCompany();
   const [transactions, setTransactions] = useState<Transaction[]>([]);
+  const [total, setTotal] = useState(0);
+  const [listBusy, setListBusy] = useState<"tag" | "more" | "all" | null>(null);
+  const [listError, setListError] = useState("");
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [costCenters, setCostCenters] = useState<CostCenter[]>([]);
@@ -94,9 +103,14 @@ export function TransactionsPage() {
   });
 
   const canManage = activeRole === "owner" || activeRole === "admin";
+  const latestRead = useRef(0);
+  const listEnd = useRef<HTMLParagraphElement>(null);
+  const editedRow = useRef<{ id: string; scroll: number } | null>(null);
 
   async function loadExtras() {
     if (!supabase || !activeCompany) return;
+    const client = supabase;
+    const companyId = activeCompany.id;
 
     const [tagResult, linkResult, attachmentResult] = await Promise.all([
       supabase
@@ -104,14 +118,23 @@ export function TransactionsPage() {
         .select("id, name")
         .eq("company_id", activeCompany.id)
         .order("name"),
-      supabase
-        .from("transaction_tag_links")
-        .select("transaction_id, tag_id")
-        .eq("company_id", activeCompany.id),
-      supabase
-        .from("transaction_attachments")
-        .select("id, transaction_id, file_path")
-        .eq("company_id", activeCompany.id),
+      readRows<TransactionTagLink>((from, to) =>
+        client
+          .from("transaction_tag_links")
+          .select("transaction_id, tag_id", { count: "exact" })
+          .eq("company_id", companyId)
+          .order("transaction_id")
+          .order("tag_id")
+          .range(from, to),
+      ),
+      readRows<TransactionAttachmentSummary>((from, to) =>
+        client
+          .from("transaction_attachments")
+          .select("id, transaction_id, file_path", { count: "exact" })
+          .eq("company_id", companyId)
+          .order("id")
+          .range(from, to),
+      ),
     ]);
 
     const firstError = tagResult.error || linkResult.error || attachmentResult.error;
@@ -138,23 +161,43 @@ export function TransactionsPage() {
 
     setExtrasReady(true);
     setTransactionTags((tagResult.data ?? []) as TransactionTag[]);
-    setTagLinks((linkResult.data ?? []) as TransactionTagLink[]);
-    setAttachmentSummaries(
-      (attachmentResult.data ?? []) as TransactionAttachmentSummary[],
-    );
+    setTagLinks(linkResult.data);
+    setAttachmentSummaries(attachmentResult.data);
   }
 
-  async function load() {
-    if (!supabase || !activeCompany) return;
-    setLoading(true);
+  /** The list from its first entry up to `upTo`, always read whole so it is one consistent picture. */
+  function readTransactions(upTo: number, tag: string) {
+    const client = supabase!;
+    const companyId = activeCompany!.id;
+
+    return readRows<Transaction>((from, to) => {
+      const query = client
+        .from("transactions")
+        .select(tag ? `${TRANSACTION_COLUMNS}, transaction_tag_links!inner(tag_id)` : TRANSACTION_COLUMNS, {
+          count: "exact",
+        })
+        .eq("company_id", companyId);
+
+      return (tag ? query.eq("transaction_tag_links.tag_id", tag) : query)
+        .order("due_date", { ascending: false })
+        .order("created_at", { ascending: false })
+        .order("id")
+        .range(from, to)
+        .overrideTypes<Transaction[], { merge: false }>();
+    }, upTo);
+  }
+
+  /**
+   * Everything this screen shows. `quiet` keeps the list in place, with as many entries as it had,
+   * while it is read again. Returns what went wrong, if anything did.
+   */
+  async function load({ quiet = false, tag = tagFilter } = {}) {
+    if (!supabase || !activeCompany) return "";
+    const read = ++latestRead.current;
+    if (!quiet) setLoading(true);
 
     const [txResult, accountResult, categoryResult, costCenterResult, partnerResult] = await Promise.all([
-      supabase
-        .from("transactions")
-        .select("id, description, amount, type, status, due_date, paid_at, account_id, category_id, cost_center_id, partner_id")
-        .eq("company_id", activeCompany.id)
-        .order("due_date", { ascending: false })
-        .limit(100),
+      readTransactions(quiet ? Math.max(PAGE_SIZE, transactions.length) : PAGE_SIZE, tag),
       supabase
         .from("financial_accounts")
         .select("id, name")
@@ -179,18 +222,22 @@ export function TransactionsPage() {
         .eq("company_id", activeCompany.id)
         .order("name"),
     ]);
+    if (read !== latestRead.current) return "";
 
+    let failure = "";
     if (txResult.error || accountResult.error || categoryResult.error || costCenterResult.error || partnerResult.error) {
-      setError(
+      failure =
         txResult.error?.message ||
-          accountResult.error?.message ||
-          categoryResult.error?.message ||
-          costCenterResult.error?.message ||
-          partnerResult.error?.message ||
-          "Erro ao carregar dados.",
-      );
+        accountResult.error?.message ||
+        categoryResult.error?.message ||
+        costCenterResult.error?.message ||
+        partnerResult.error?.message ||
+        "Erro ao carregar dados.";
+      setError(failure);
     } else {
-      setTransactions((txResult.data ?? []) as Transaction[]);
+      setTransactions(txResult.data);
+      setTotal(txResult.total);
+      setListError("");
       setAccounts((accountResult.data ?? []) as Account[]);
       setCategories((categoryResult.data ?? []) as Category[]);
       setCostCenters((costCenterResult.data ?? []) as CostCenter[]);
@@ -199,11 +246,64 @@ export function TransactionsPage() {
     }
 
     setLoading(false);
+    setListBusy(null);
+    return failure;
+  }
+
+  /** Only the list changes. A newer read makes an older one "stale", and its answer is dropped. */
+  async function updateList(busy: "tag" | "more" | "all", upTo: number, tag: string) {
+    const read = ++latestRead.current;
+    setListBusy(busy);
+    setListError("");
+
+    const result = await readTransactions(upTo, tag);
+    if (read !== latestRead.current) return { status: "stale" as const };
+
+    setListBusy(null);
+    if (result.error) return { status: "failed" as const, message: result.error.message };
+    setTransactions(result.data);
+    setTotal(result.total);
+    return { status: "done" as const };
+  }
+
+  async function filterByTag(tag: string) {
+    const previous = tagFilter;
+    setTagFilter(tag);
+    setError("");
+
+    const result = await updateList("tag", PAGE_SIZE, tag);
+    if (result.status === "failed") {
+      setTagFilter(previous);
+      setError(result.message);
+    }
+  }
+
+  async function showMore(all: boolean) {
+    const upTo = all ? Infinity : transactions.length + PAGE_SIZE;
+    const result = await updateList(all ? "all" : "more", upTo, tagFilter);
+    if (result.status === "failed") setListError(result.message);
+    // The buttons leave with the last entries: keep the keyboard where the person was.
+    if (result.status === "done" && upTo >= total) {
+      requestAnimationFrame(() => listEnd.current?.focus({ preventScroll: true }));
+    }
   }
 
   useEffect(() => {
-    void load();
+    setTransactions([]);
+    setTotal(0);
+    setTagFilter("");
+    setListBusy(null);
+    void load({ tag: "" });
   }, [activeCompany?.id]);
+
+  // Closing the edit form goes back to the entry it was opened from, however far down the list.
+  useLayoutEffect(() => {
+    if (showForm || !editedRow.current) return;
+    const { id, scroll } = editedRow.current;
+    editedRow.current = null;
+    window.scrollTo({ top: scroll });
+    document.getElementById(`edit-${id}`)?.focus({ preventScroll: true });
+  }, [showForm]);
 
   const visibleCategories = useMemo(
     () => categories.filter((item) => item.type === form.type || item.type === "both"),
@@ -315,7 +415,9 @@ export function TransactionsPage() {
     });
     setError("");
     setShowForm(true);
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    editedRow.current = { id: item.id, scroll: window.scrollY };
+    // From far down a long list, gliding past every row would only delay the form.
+    window.scrollTo({ top: 0, behavior: window.scrollY > 2 * window.innerHeight ? "auto" : "smooth" });
   }
 
   function requestDeleteTransaction(item: Transaction) {
@@ -360,9 +462,11 @@ export function TransactionsPage() {
       return;
     }
 
+    setTransactions((current) => current.filter((row) => row.id !== item.id));
+    setTotal((current) => current - 1);
     setDeletingId(null);
     setPendingDelete(null);
-    await load();
+    await load({ quiet: true });
   }
 
   async function submit(event: FormEvent) {
@@ -460,12 +564,17 @@ export function TransactionsPage() {
       }
     }
 
+    const failure = await load({ quiet: true });
     setSaving(false);
     resetForm();
-    await load();
+    if (failure) setError(failure);
   }
 
-  const loadFailed = Boolean(error) && !loading && !showForm && transactions.length === 0;
+  const loadFailed = Boolean(error) && !loading && !showForm && !tagFilter && transactions.length === 0;
+  const remaining = total - transactions.length;
+  const totalLabel = tagFilter
+    ? plural(total, "lançamento com esta tag", "lançamentos com esta tag")
+    : plural(total, "lançamento", "lançamentos");
   const installmentCount = Number(form.installments);
 
   return (
@@ -677,12 +786,12 @@ export function TransactionsPage() {
       {!showForm && !loadFailed && error && <Notice tone="error">{error}</Notice>}
 
       <section className="panel table-panel">
-        {!loading && transactions.length > 0 && (
+        {!loading && (transactions.length > 0 || tagFilter) && (
           <div className="toolbar">
             {extrasReady === true && (
               <label>
                 Tag
-                <select value={tagFilter} onChange={(event) => setTagFilter(event.target.value)}>
+                <select value={tagFilter} onChange={(event) => void filterByTag(event.target.value)}>
                   <option value="">Todas as tags</option>
                   {transactionTags.map((tag) => (
                     <option key={tag.id} value={tag.id}>{tag.name}</option>
@@ -691,9 +800,11 @@ export function TransactionsPage() {
               </label>
             )}
             <span className="toolbar-count" role="status">
-              {tagFilter
-                ? `${displayedTransactions.length} de ${plural(transactions.length, "lançamento", "lançamentos")}`
-                : plural(transactions.length, "lançamento", "lançamentos")}
+              {listBusy === "tag"
+                ? "Procurando em todos os lançamentos..."
+                : remaining > 0
+                  ? `${displayedTransactions.length.toLocaleString("pt-BR")} de ${totalLabel}`
+                  : totalLabel}
             </span>
           </div>
         )}
@@ -702,7 +813,7 @@ export function TransactionsPage() {
           <LoadingState label="Carregando lançamentos" rows={9} />
         ) : loadFailed ? (
           <LoadErrorState title="Não foi possível carregar os lançamentos" message={error} onRetry={() => void load()} />
-        ) : transactions.length === 0 ? (
+        ) : transactions.length === 0 && !tagFilter ? (
           <EmptyState
             icon="transactions"
             title="Nenhum lançamento ainda"
@@ -714,11 +825,13 @@ export function TransactionsPage() {
           >
             Lançamentos são as receitas e despesas da empresa. Cadastre um a um ou importe o extrato do banco.
           </EmptyState>
+        ) : displayedTransactions.length === 0 && listBusy === "tag" ? (
+          <LoadingState label="Procurando lançamentos com esta tag" rows={5} />
         ) : displayedTransactions.length === 0 ? (
           <EmptyState
             icon="tag"
             title="Nenhum lançamento com esta tag"
-            action={<button type="button" className="ghost" onClick={() => setTagFilter("")}>Mostrar todos</button>}
+            action={<button type="button" className="ghost" onClick={() => void filterByTag("")}>Mostrar todos</button>}
           >
             Use “Organizar” em um lançamento para aplicar tags a ele.
           </EmptyState>
@@ -792,6 +905,7 @@ export function TransactionsPage() {
                           </button>
                           <button
                             type="button"
+                            id={`edit-${item.id}`}
                             className="table-action"
                             onClick={() => editTransaction(item)}
                             disabled={deletingId === item.id}
@@ -815,6 +929,38 @@ export function TransactionsPage() {
             </table>
           </div>
         )}
+
+        {!loading && listBusy !== "tag" && total > PAGE_SIZE && displayedTransactions.length > 0 && (
+          <div className="list-more">
+            {listError && <Notice tone="error">{listError}</Notice>}
+            {remaining > 0 ? (
+              <>
+                <button
+                  type="button"
+                  className="ghost"
+                  onClick={() => void showMore(false)}
+                  disabled={Boolean(listBusy)}
+                  aria-busy={listBusy === "more" || undefined}
+                >
+                  {listBusy === "more" ? "Carregando..." : `Mostrar mais ${Math.min(PAGE_SIZE, remaining)}`}
+                </button>
+                {remaining > PAGE_SIZE && (
+                  <button
+                    type="button"
+                    className="ghost"
+                    onClick={() => void showMore(true)}
+                    disabled={Boolean(listBusy)}
+                    aria-busy={listBusy === "all" || undefined}
+                  >
+                    {listBusy === "all" ? "Carregando..." : `Mostrar todos os ${total.toLocaleString("pt-BR")}`}
+                  </button>
+                )}
+              </>
+            ) : (
+              <p ref={listEnd} tabIndex={-1}>Fim da lista: {totalLabel}.</p>
+            )}
+          </div>
+        )}
       </section>
 
       <AITransactionDialog
@@ -827,7 +973,7 @@ export function TransactionsPage() {
         partners={partners}
         tags={transactionTags}
         onClose={() => setShowAITransaction(false)}
-        onCreated={load}
+        onCreated={async () => void (await load({ quiet: true }))}
       />
       <TransactionOrganizerDialog
         open={Boolean(organizingTransaction)}
@@ -835,14 +981,14 @@ export function TransactionsPage() {
         transaction={organizingTransaction}
         canManage={canManage}
         onClose={() => setOrganizingTransaction(null)}
-        onChanged={loadExtras}
+        onChanged={async () => void (await (tagFilter ? load({ quiet: true }) : loadExtras()))}
       />
       <StatementImportDialog
         open={showImport}
         companyId={activeCompany?.id ?? ""}
         accounts={accounts}
         onClose={() => setShowImport(false)}
-        onImported={load}
+        onImported={async () => void (await load({ quiet: true }))}
       />
       <ConfirmDialog
         open={Boolean(pendingDelete)}
