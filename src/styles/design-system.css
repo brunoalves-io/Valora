@@ -599,6 +599,7 @@ input.switch:disabled { opacity: .55; }
 .confirm-dialog-icon--primary { background-color: var(--valora-success-soft); color: var(--valora-success); }
 .confirm-dialog-copy { display: grid; align-content: center; gap: var(--valora-space-1); min-height: 2.5rem; }
 .confirm-dialog-copy p { color: var(--valora-text); font-size: var(--valora-text-body); overflow-wrap: anywhere; }
+.confirm-dialog-details { margin: 0 var(--valora-space-6) var(--valora-space-4); }
 .confirm-dialog-warning {
   display: grid;
   grid-template-columns: 1.125rem minmax(0, 1fr);
@@ -623,6 +624,7 @@ input.switch:disabled { opacity: .55; }
 }
 @media (max-height: 420px), (max-width: 420px) {
   .confirm-dialog-content { gap: var(--valora-space-3); padding: var(--valora-space-3) var(--valora-space-4) var(--valora-space-2); }
+  .confirm-dialog-details { margin: 0 var(--valora-space-4) var(--valora-space-2); }
   .confirm-dialog-warning { margin-inline: var(--valora-space-4); padding: var(--valora-space-2) var(--valora-space-3); }
   .confirm-dialog-actions { padding: var(--valora-space-2) var(--valora-space-4) var(--valora-space-3); }
   .dialog-header { padding: var(--valora-space-3) var(--valora-space-3) var(--valora-space-2) var(--valora-space-4); }

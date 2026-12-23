@@ -61,6 +61,8 @@ export function useModal({ open, busy = false, closeOnBackdrop = true, onClose }
 
   function onBackdropMouseDown(event: MouseEvent<HTMLElement>) {
     if (event.target !== event.currentTarget) return;
+    // The second half of the double click that opened the dialog is not a wish to close it.
+    if (event.detail > 1) return;
     if (current.current.busy || !current.current.closeOnBackdrop) return;
     current.current.onClose?.();
   }

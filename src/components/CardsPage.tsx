@@ -43,6 +43,14 @@ type CardTransaction = {
   installment_total: number | null;
 };
 
+type Statement = {
+  key: string;
+  cardId: string;
+  dueDate: string;
+  total: number;
+  items: CardTransaction[];
+};
+
 type Named = { id: string; name: string };
 type Partner = { id: string; name: string; kind: "customer" | "supplier" | "both"; active: boolean };
 type Category = { id: string; name: string; type: "income" | "expense" | "both"; active?: boolean };
@@ -74,6 +82,8 @@ export function CardsPage() {
   const [editingCardId, setEditingCardId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<Card | null>(null);
+  const [pendingPayment, setPendingPayment] = useState<Statement | null>(null);
+  const [paying, setPaying] = useState(false);
   const [error, setError] = useState("");
   const [statementAccounts, setStatementAccounts] = useState<Record<string, string>>({});
   const [cardForm, setCardForm] = useState({
@@ -201,16 +211,7 @@ export function CardsPage() {
   }, [transactions]);
 
   const statements = useMemo(() => {
-    const map = new Map<
-      string,
-      {
-        key: string;
-        cardId: string;
-        dueDate: string;
-        total: number;
-        items: CardTransaction[];
-      }
-    >();
+    const map = new Map<string, Statement>();
 
     for (const item of transactions) {
       if (!item.credit_card_id || item.status !== "pending") continue;
@@ -407,21 +408,27 @@ export function CardsPage() {
     await load();
   }
 
-  async function payStatement(cardId: string, dueDate: string) {
-    if (!supabase) return;
-
-    const card = cardMap.get(cardId);
-    const accountId =
+  /** The account a statement is paid from: the one picked on its row, the card's default, or the first one. */
+  function paymentAccountId(cardId: string, dueDate: string) {
+    return (
       statementAccounts[cardId + "|" + dueDate] ||
-      card?.default_payment_account_id ||
+      cardMap.get(cardId)?.default_payment_account_id ||
       accounts[0]?.id ||
-      "";
+      ""
+    );
+  }
+
+  async function payStatement(cardId: string, dueDate: string) {
+    if (!supabase || paying) return;
+
+    const accountId = paymentAccountId(cardId, dueDate);
 
     if (!accountId) {
       setError("Selecione uma conta para pagar a fatura.");
       return;
     }
 
+    setPaying(true);
     setError("");
 
     const { error: rpcError } = await supabase.rpc("pay_card_statement", {
@@ -429,6 +436,9 @@ export function CardsPage() {
       p_due_date: dueDate,
       p_account_id: accountId,
     });
+
+    setPaying(false);
+    setPendingPayment(null);
 
     if (rpcError) {
       setError(rpcError.message);
@@ -925,14 +935,9 @@ export function CardsPage() {
                   </thead>
                   <tbody>
                     {statements.map((statement) => {
-                      const card = cardMap.get(statement.cardId);
                       const cardName = cardNames.get(statement.cardId) ?? "Cartão";
                       const statementKey = statement.cardId + "|" + statement.dueDate;
-                      const defaultAccount =
-                        statementAccounts[statementKey] ||
-                        card?.default_payment_account_id ||
-                        accounts[0]?.id ||
-                        "";
+                      const defaultAccount = paymentAccountId(statement.cardId, statement.dueDate);
 
                       return (
                         <tr key={statement.key}>
@@ -971,7 +976,7 @@ export function CardsPage() {
                               type="button"
                               className="ghost write-action"
                               disabled={!defaultAccount}
-                              onClick={() => void payStatement(statement.cardId, statement.dueDate)}
+                              onClick={() => setPendingPayment(statement)}
                             >
                               Pagar fatura
                             </button>
@@ -996,6 +1001,37 @@ export function CardsPage() {
         onCancel={() => { if (!deletingId) setPendingDelete(null); }}
         onConfirm={() => void confirmDeleteCard()}
       />
+      <ConfirmDialog
+        open={Boolean(pendingPayment)}
+        tone="primary"
+        title="Pagar esta fatura?"
+        description={
+          pendingPayment
+            ? `A fatura de “${cardNames.get(pendingPayment.cardId) ?? "Cartão"}” passa a constar como paga e o valor sai do saldo da conta.`
+            : ""
+        }
+        showWarningIcon={false}
+        warning="O Valora só registra o pagamento. Nenhum dinheiro é movimentado no banco."
+        confirmLabel="Pagar fatura"
+        busyLabel="Registrando..."
+        busy={paying}
+        onCancel={() => { if (!paying) setPendingPayment(null); }}
+        onConfirm={() => { if (pendingPayment) void payStatement(pendingPayment.cardId, pendingPayment.dueDate); }}
+      >
+        {pendingPayment && (
+          <dl className="fact-list">
+            <div><dt>Total</dt><dd><strong>{money.format(pendingPayment.total)}</strong></dd></div>
+            <div>
+              <dt>Conta de pagamento</dt>
+              <dd>
+                {accounts.find((account) => account.id === paymentAccountId(pendingPayment.cardId, pendingPayment.dueDate))?.name ?? "Conta inativa"}
+              </dd>
+            </div>
+            <div><dt>Vencimento</dt><dd>{new Date(pendingPayment.dueDate + "T12:00:00").toLocaleDateString("pt-BR")}</dd></div>
+            <div><dt>Itens</dt><dd>{plural(pendingPayment.items.length, "parcela", "parcelas")}</dd></div>
+          </dl>
+        )}
+      </ConfirmDialog>
     </>
   );
 }

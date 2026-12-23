@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useCompany } from "../contexts/CompanyContext";
 import { supabase } from "../lib/supabase";
+import { ConfirmDialog } from "./ConfirmDialog";
 import { DateInput } from "./DateInput";
 import {
   Badge,
@@ -50,6 +51,8 @@ export function FinancialObligationsPage({ type }: { type: ObligationType }) {
   const [partners, setPartners] = useState<Partner[]>([]);
   const [filter, setFilter] = useState<StatusFilter>("pending");
   const [settlementAccounts, setSettlementAccounts] = useState<Record<string, string>>({});
+  const [pendingSettlement, setPendingSettlement] = useState<Transaction | null>(null);
+  const [settling, setSettling] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [showForm, setShowForm] = useState(false);
@@ -134,6 +137,8 @@ export function FinancialObligationsPage({ type }: { type: ObligationType }) {
   }
 
   useEffect(() => {
+    // Payables and receivables share this component: a question about one never carries over to the other.
+    setPendingSettlement(null);
     void load();
   }, [activeCompany?.id, type]);
 
@@ -226,13 +231,16 @@ export function FinancialObligationsPage({ type }: { type: ObligationType }) {
   }
 
   async function markAsPaid(item: Transaction) {
-    if (!supabase) return;
+    if (!supabase || settling) return;
 
     const settlementAccountId = item.account_id || settlementAccounts[item.id];
     if (!settlementAccountId) {
       setError("Selecione uma conta ou caixa para concluir a baixa.");
       return;
     }
+
+    setSettling(true);
+    setError("");
 
     const { error: updateError } = await supabase
       .from("transactions")
@@ -243,6 +251,9 @@ export function FinancialObligationsPage({ type }: { type: ObligationType }) {
       })
       .eq("id", item.id);
 
+    setSettling(false);
+    setPendingSettlement(null);
+
     if (updateError) {
       setError(updateError.message);
       return;
@@ -250,6 +261,7 @@ export function FinancialObligationsPage({ type }: { type: ObligationType }) {
     await load();
   }
 
+  const pendingAccountId = pendingSettlement && (pendingSettlement.account_id || settlementAccounts[pendingSettlement.id]);
   const loadFailed = Boolean(error) && !loading && !showForm && items.length === 0;
   const emptyCopy: Record<StatusFilter, { title: string; text: string }> = {
     pending: {
@@ -483,7 +495,7 @@ export function FinancialObligationsPage({ type }: { type: ObligationType }) {
                               className="table-action"
                               disabled={!item.account_id && !settlementAccounts[item.id]}
                               title={!item.account_id && !settlementAccounts[item.id] ? "Escolha a conta para dar baixa" : undefined}
-                              onClick={() => void markAsPaid(item)}
+                              onClick={() => setPendingSettlement(item)}
                             >
                               {actionLabel}
                             </button>
@@ -498,6 +510,33 @@ export function FinancialObligationsPage({ type }: { type: ObligationType }) {
           </div>
         )}
       </section>
+
+      <ConfirmDialog
+        open={Boolean(pendingSettlement)}
+        tone="primary"
+        title={`${actionLabel}?`}
+        description={
+          pendingSettlement
+            ? `“${pendingSettlement.description}” passa a constar como ${isExpense ? "pago e o valor sai do" : "recebido e o valor entra no"} saldo da conta.`
+            : ""
+        }
+        confirmLabel={actionLabel}
+        busyLabel="Registrando..."
+        busy={settling}
+        onCancel={() => { if (!settling) setPendingSettlement(null); }}
+        onConfirm={() => { if (pendingSettlement) void markAsPaid(pendingSettlement); }}
+      >
+        {pendingSettlement && (
+          <dl className="fact-list">
+            <div><dt>Valor</dt><dd><strong>{money.format(Number(pendingSettlement.amount))}</strong></dd></div>
+            <div><dt>Conta</dt><dd>{accounts.find((account) => account.id === pendingAccountId)?.name ?? "Conta inativa"}</dd></div>
+            <div><dt>Vencimento</dt><dd>{new Date(pendingSettlement.due_date + "T12:00:00").toLocaleDateString("pt-BR")}</dd></div>
+            {pendingSettlement.partner_id && (
+              <div><dt>{isExpense ? "Fornecedor" : "Cliente"}</dt><dd>{partnerNames.get(pendingSettlement.partner_id) ?? "—"}</dd></div>
+            )}
+          </dl>
+        )}
+      </ConfirmDialog>
     </>
   );
 }

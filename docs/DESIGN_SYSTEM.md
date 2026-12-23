@@ -100,6 +100,10 @@ fora, foco preso e devolução do foco. Com `busy`, nada fecha a janela durante 
 gravação. O botão principal fica à direita; em confirmações, o foco começa em
 "Cancelar". Vermelho só quando a ação apaga algo.
 
+Dar baixa (pagar fatura, marcar como pago ou recebido) também passa pelo
+`ConfirmDialog`, com `tone="primary"` e uma `fact-list` com valor, conta e
+vencimento: quem confirma vê de onde o dinheiro sai ou onde ele entra.
+
 ### Tabelas
 
 - Primeira coluna com o nome; valores à direita, com algarismos de largura igual.
@@ -132,7 +136,7 @@ dados na tela, eles ficam e o erro aparece em um `Notice`.
 
 ## O que a consolidação removeu
 
-| | 1.0.45 | Agora |
+| | 1.0.45 | 1.0.46 |
 | --- | ---: | ---: |
 | CSS no código | 510 KB | 150 KB |
 | CSS entregue (minificado) | 403 KB | 125 KB |
