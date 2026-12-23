@@ -31,6 +31,7 @@
 /* --- 2. Page header ------------------------------------------------------------ */
 .page-header {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
   gap: var(--valora-space-4) var(--valora-space-8);
@@ -41,16 +42,13 @@
   font-size: var(--valora-text-title);
   line-height: 1.2;
   letter-spacing: -.02em;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
-.page-header-copy { min-width: 0; }
+/* The title keeps a readable width; when the actions no longer fit beside it, they go below. */
+.page-header-copy { flex: 1 1 20rem; min-width: 0; }
 .page-header-copy > p { max-width: 44rem; margin-block-start: var(--valora-space-1); color: var(--valora-muted); text-wrap: pretty; }
 button.page-back { margin: 0 0 var(--valora-space-1) -.625rem; min-height: 1.75rem; padding-inline: .375rem .625rem; }
-.page-header-actions { display: flex; flex: none; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--valora-space-2); }
-@media (max-width: 900px) {
-  .page-header { flex-wrap: wrap; }
-  .page-header-actions { flex: 0 1 auto; justify-content: flex-start; }
-}
+.page-header-actions { display: flex; flex: 0 1 auto; flex-wrap: wrap; align-items: center; gap: var(--valora-space-2); }
 
 /* --- 3. Panels ------------------------------------------------------------------- */
 .panel {
@@ -234,6 +232,16 @@ details.disclosure[open] > summary::before { transform: rotate(45deg) translate(
 /* --- 6. Tables --------------------------------------------------------------------------- */
 /* Positioned, so hidden column names stay inside the scroller instead of widening the page. */
 .table-scroll { position: relative; overflow-x: auto; }
+/* Wider than its panel: a shade at the edge tells that the table goes on. It leaves when there is nothing more. */
+@media (max-width: 1359px) {
+  .table-scroll {
+    background:
+      linear-gradient(90deg, var(--valora-surface) 40%, transparent) 0 0 / 2.5rem 100% no-repeat local,
+      linear-gradient(270deg, var(--valora-surface) 40%, transparent) 100% 0 / 2.5rem 100% no-repeat local,
+      linear-gradient(90deg, rgb(15 27 45 / 14%), transparent) 0 0 / .75rem 100% no-repeat scroll,
+      linear-gradient(270deg, rgb(15 27 45 / 14%), transparent) 100% 0 / .75rem 100% no-repeat scroll;
+  }
+}
 :is(.table-scroll) :is(th, td) {
   padding: .625rem var(--valora-space-4);
   border-block-end: 1px solid var(--valora-border-subtle);
@@ -256,6 +264,11 @@ details.disclosure[open] > summary::before { transform: rotate(45deg) translate(
 /* The name identifies the row: on narrower windows the other columns give way first. */
 .table-scroll--sticky td:first-child:has(> strong:first-child) { min-width: 13rem; }
 @media (max-width: 1440px) { .table-scroll :is(th, td):not(:first-child, :last-child) { padding-inline: .625rem; } }
+/* The window opens at 1280 px: everything in a row has to fit there too. */
+@media (max-width: 1359px) {
+  .table-scroll :is(th, td):not(:first-child, :last-child) { padding-inline: .5rem; }
+  .table-scroll--sticky td:first-child:has(> strong:first-child) { min-width: 10.5rem; }
+}
 .table-scroll td:has(> .record-actions) { padding-block: .25rem; }
 .table-scroll tbody tr:last-child td { border-block-end: 0; }
 .table-scroll tbody tr { transition: background-color var(--valora-duration-fast) var(--valora-ease); }
@@ -396,10 +409,10 @@ details.disclosure[open] > summary::before { transform: rotate(45deg) translate(
   .form-panel > .notice { margin-inline-start: calc(17rem + var(--valora-space-10)); }
 }
 @media (max-width: 1180px) {
-  .form-grid > * , .form-grid > :is(.col-2, .col-3, .col-5) { grid-column: span 6; }
-  .form-grid > :is(.col-8, .col-9, .col-12) { grid-column: 1 / -1; }
+  .form-grid > *, .form-grid > :is(.col-3, .col-5) { grid-column: span 6; }
+  .form-grid > :is(.col-8, .col-9, .col-12), .form-grid > .field:has(> .segmented) { grid-column: 1 / -1; }
 }
-@media (max-width: 720px) { .form-grid > :is(*, .col-2, .col-3, .col-5, .col-6) { grid-column: 1 / -1; } }
+@media (max-width: 720px) { .form-grid > :is(*, .col-3, .col-5, .col-6) { grid-column: 1 / -1; } }
 
 /* In a dialog the width is the dialog's, not the window's. */
 .form-grid > .col-4 { grid-column: span 4; }

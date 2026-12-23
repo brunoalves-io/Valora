@@ -360,7 +360,6 @@ export function AlertsPage({
                             min="0"
                             max="90"
                             value={rule.days_before}
-                            disabled={!rule.enabled}
                             onChange={(event) =>
                               void updateRule(rule, {
                                 days_before: Math.max(0, Math.min(90, Number(event.target.value))),
@@ -383,7 +382,6 @@ export function AlertsPage({
                             min="1"
                             max="365"
                             value={rule.horizon_days}
-                            disabled={!rule.enabled}
                             onChange={(event) =>
                               void updateRule(rule, {
                                 horizon_days: Math.max(
@@ -402,7 +400,6 @@ export function AlertsPage({
                           <span aria-hidden="true">R$</span>
                           <input
                             value={String(rule.threshold)}
-                            disabled={!rule.enabled}
                             onChange={(event) =>
                               void updateRule(rule, {
                                 threshold: Number(event.target.value.replace(",", ".")) || 0,

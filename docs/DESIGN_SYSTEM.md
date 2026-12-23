@@ -106,7 +106,10 @@ gravação. O botão principal fica à direita; em confirmações, o foco começ
 - Só fios horizontais. As ações da linha são texto cinza e ganham cor com o
   ponteiro ou o teclado, mas nunca ficam escondidas.
 - Em listas longas, `table-scroll--sticky` mantém o cabeçalho visível a partir de
-  1360 px. Abaixo disso, a tabela rola de lado dentro do painel.
+  1360 px. Abaixo disso, o que não couber rola de lado dentro do painel, com uma
+  sombra na borda enquanto houver mais colunas.
+- A janela abre em 1280 × 800 e pode chegar a 1000 × 680. Em 1280 toda tabela
+  precisa caber inteira.
 - Informação de apoio vai na segunda linha da célula (`cell-subtitle`) antes de
   virar mais uma coluna.
 
@@ -133,8 +136,8 @@ dados na tela, eles ficam e o erro aparece em um `Notice`.
 | --- | ---: | ---: |
 | CSS no código | 510 KB | 150 KB |
 | CSS entregue (minificado) | 403 KB | 125 KB |
-| Regras | 3.576 | 1.115 |
-| Declarações | 11.207 | 3.459 |
+| Regras | 3.576 | 1.116 |
+| Declarações | 11.207 | 3.460 |
 | Tamanhos de fonte | 44 | 18 |
 | Pesos de fonte | 7 | 3 |
 | Sombras | 119 | 11 |
@@ -147,6 +150,6 @@ dados na tela, eles ficam e o erro aparece em um `Notice`.
 
 - `npx tsc -b` e `npm run build`.
 - Os scripts `scripts/verify-*.mjs` e `scripts/test-reconciliation-guidance.mjs`.
-- Olhar a tela em 1366, 1920, 2560 e 3440 px de largura, e nos estados carregando,
-  vazio, erro e somente leitura.
+- Olhar a tela em 1000, 1280, 1920, 2560 e 3440 px de largura, e nos estados
+  carregando, vazio, erro e somente leitura.
 - Percorrer com Tab: todo controle tem foco visível e nome.
