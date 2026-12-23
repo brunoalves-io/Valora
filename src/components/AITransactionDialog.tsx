@@ -466,7 +466,7 @@ export function AITransactionDialog({
             </label>
 
             <label className="col-4">
-              Status
+              Situação
               <select
                 value={draft.status}
                 onChange={(event) =>

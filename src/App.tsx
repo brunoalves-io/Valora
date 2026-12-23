@@ -1,6 +1,5 @@
 
 import { useCallback, useEffect, useState } from "react";
-import valoraLogo from "./assets/valora-logo.svg";
 import { AppUpdateGate } from "./components/AppUpdateGate";
 import { AccountsPage } from "./components/AccountsPage";
 import { BankConnectionsPage } from "./components/BankConnectionsPage";
@@ -27,6 +26,7 @@ import { CompanySettingsPage } from "./components/CompanySettingsPage";
 import { CommandPalette } from "./components/CommandPalette";
 import { HelpDrawer } from "./components/HelpDrawer";
 import { Sidebar, useSidebarCollapsed, type NavSection } from "./components/Sidebar";
+import { EntryHeading, EntryLayout } from "./components/EntryLayout";
 import { SplashScreen } from "./components/SplashScreen";
 import { Notice } from "./components/ui";
 import { TransactionsPage } from "./components/TransactionsPage";
@@ -115,27 +115,23 @@ const adminNavSection: NavSection<Page> = {
 
 function MissingConfiguration() {
   return (
-    <div className="config-page">
-      <div className="config-card">
-        <div className="brand">
-          <div className="brand-mark">
-            <img src={valoraLogo} alt="" aria-hidden="true" />
-          </div>
-          <div>
-            <strong>Valora</strong>
-            <span>Configuração inicial</span>
-          </div>
-        </div>
-        <p className="eyebrow">Supabase</p>
-        <h1>Falta conectar o banco de dados</h1>
-        <p>
-          Crie o arquivo <code>.env.local</code> com as variáveis abaixo e aplique as
-          migrations disponíveis na pasta <code>supabase/migrations</code>.
-        </p>
+    <EntryLayout
+      headline="Falta pouco para abrir o Valora."
+      description="Esta instalação ainda não sabe em qual banco de dados guardar as informações."
+      points={[
+        { icon: "lock", text: "As chaves ficam somente neste computador" },
+        { icon: "document", text: "O passo a passo completo está no README do projeto" },
+      ]}
+    >
+      <div className="entry-form">
+        <EntryHeading title="Falta conectar o banco de dados">
+          Crie o arquivo <code>.env.local</code> com as variáveis abaixo e aplique as migrations
+          da pasta <code>supabase/migrations</code>.
+        </EntryHeading>
         <pre>{`VITE_SUPABASE_URL=...
 VITE_SUPABASE_PUBLISHABLE_KEY=...`}</pre>
       </div>
-    </div>
+    </EntryLayout>
   );
 }
 

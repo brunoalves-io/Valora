@@ -1,7 +1,6 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";
-import "./styles/legacy.css";
 import "./styles.css";
 import "./styles/design-system.css";
 import "./styles/navigation.css";
