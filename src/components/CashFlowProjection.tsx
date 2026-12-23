@@ -1,7 +1,21 @@
-import { StatusIcon } from "./StatusIcon";
 import { useEffect, useMemo, useState } from "react";
 import { useCompany } from "../contexts/CompanyContext";
 import { supabase } from "../lib/supabase";
+import { InterfaceIcon } from "./InterfaceIcon";
+import {
+  Badge,
+  EmptyState,
+  Flow,
+  LoadErrorState,
+  LoadingState,
+  Metric,
+  MetricStrip,
+  PanelHeader,
+  Segmented,
+  StatusBanner,
+  TimeChart,
+  plural,
+} from "./ui";
 
 type Horizon = 7 | 30 | 60 | 90;
 type TransactionType = "income" | "expense";
@@ -267,67 +281,35 @@ export function CashFlowProjection() {
     };
   }, [accounts, transactions, horizon, accountId]);
 
-  const chart = useMemo(() => {
-    const width = 760;
-    const height = 270;
-    const left = 46;
-    const right = 18;
-    const lineTop = 24;
-    const lineBottom = 168;
-    const barTop = 186;
-    const barBottom = 242;
-    const plotWidth = width - left - right;
-    const bucketWidth = plotWidth / Math.max(1, projection.buckets.length);
-    const maxFlow = Math.max(
-      1,
-      ...projection.buckets.flatMap((item) => [item.income, item.expense]),
-    );
-    const balances = [
-      projection.currentBalance,
-      ...projection.buckets.map((item) => item.balance),
-    ];
-    const rawMin = Math.min(...balances);
-    const rawMax = Math.max(...balances);
-    const pad = Math.max(1, Math.abs(rawMax - rawMin) * 0.12);
-    const balanceMin = rawMin - pad;
-    const balanceMax = rawMax + pad;
-    const balanceRange = Math.max(1, balanceMax - balanceMin);
-
-    const yForBalance = (value: number) =>
-      lineBottom -
-      ((value - balanceMin) / balanceRange) * (lineBottom - lineTop);
-
-    const zeroY =
-      balanceMin <= 0 && balanceMax >= 0 ? yForBalance(0) : null;
-
-    const linePoints = projection.buckets
-      .map((item, index) => {
-        const x = left + bucketWidth * index + bucketWidth / 2;
-        return `${x.toFixed(1)},${yForBalance(item.balance).toFixed(1)}`;
-      })
-      .join(" ");
-
-    return {
-      width,
-      height,
-      left,
-      plotWidth,
-      bucketWidth,
-      linePoints,
-      barTop,
-      barBottom,
-      maxFlow,
-      zeroY,
-      yForBalance,
-    };
-  }, [projection]);
-
   if (loading) {
-    return <section className="panel empty-state">Calculando projeção de caixa...</section>;
+    return (
+      <section className="panel">
+        <LoadingState label="Calculando a projeção de caixa" shape="page" rows={6} />
+      </section>
+    );
   }
 
   if (error) {
-    return <div className="form-alert error page-alert">{error}</div>;
+    return (
+      <section className="panel">
+        <LoadErrorState
+          title="Não foi possível montar a projeção"
+          message={error}
+          onRetry={() => void load()}
+        />
+      </section>
+    );
+  }
+
+  if (accounts.length === 0 && projection.pending.length === 0) {
+    return (
+      <section className="panel">
+        <EmptyState icon="chart" title="Ainda não há o que projetar">
+          A projeção parte do saldo das contas e soma o que está previsto para entrar e sair.
+          Cadastre uma conta em Contas e caixas e registre os próximos lançamentos.
+        </EmptyState>
+      </section>
+    );
   }
 
   const riskLevel = projection.firstNegative
@@ -342,21 +324,29 @@ export function CashFlowProjection() {
     ? accounts.find((account) => account.id === accountId)?.name ?? "Conta"
     : "Todas as contas";
 
-  return (
-    <div className="cash-projection">
-      <section className="panel projection-toolbar">
-        <div>
-          <span className="projection-kicker">Projeção de caixa</span>
-          <h2>Próximos {horizon} dias</h2>
-          <p>
-            Saldo registrado + contas a pagar/receber e recorrências já previstas no Valora.
-          </p>
-        </div>
+  const withoutAccount = projection.unassignedPending + projection.unassignedPaid;
+  const negativeIndex = projection.firstNegative
+    ? projection.buckets.findIndex(
+        (item) => item.start <= projection.firstNegative! && item.end >= projection.firstNegative!,
+      )
+    : -1;
 
-        <div className="projection-controls">
-          <label>
-            Conta
-            <select value={accountId} onChange={(event) => setAccountId(event.target.value)}>
+  return (
+    <>
+      <section className="panel filter-panel" aria-label="Opções da projeção">
+        <div className="toolbar">
+          <div className="toolbar-group">
+            <Segmented
+              label="Horizonte da projeção"
+              value={String(horizon)}
+              onChange={(days) => setHorizon(Number(days) as Horizon)}
+              options={[7, 30, 60, 90].map((days) => ({ value: String(days), label: `${days} dias` }))}
+            />
+            <select
+              aria-label="Conta"
+              value={accountId}
+              onChange={(event) => setAccountId(event.target.value)}
+            >
               <option value="">Todas as contas</option>
               {accounts.map((account) => (
                 <option value={account.id} key={account.id}>
@@ -364,312 +354,185 @@ export function CashFlowProjection() {
                 </option>
               ))}
             </select>
-          </label>
-
-          <div className="projection-horizons" aria-label="Horizonte da projeção">
-            {([7, 30, 60, 90] as Horizon[]).map((days) => (
-              <button
-                type="button"
-                key={days}
-                className={horizon === days ? "active" : ""}
-                onClick={() => setHorizon(days)}
-              >
-                {days}d
-              </button>
-            ))}
           </div>
-
-          <button className="ghost projection-refresh" type="button" onClick={() => void load()}>
-            Atualizar
+          <button className="ghost" type="button" onClick={() => void load()}>
+            <InterfaceIcon name="sync" /> Atualizar
           </button>
         </div>
       </section>
 
-      <section className="metrics report-metrics projection-metrics">
-        <article className="metric-card">
-          <span>Saldo atual</span>
-          <strong className={projection.currentBalance < 0 ? "negative-value" : ""}>
-            {money.format(projection.currentBalance)}
-          </strong>
-          <small>{selectedAccountName}</small>
-        </article>
-        <article className="metric-card">
-          <span>Entradas previstas</span>
-          <strong className="positive-value">{money.format(projection.income)}</strong>
-          <small>Até {formatDate(projection.endDate)}</small>
-        </article>
-        <article className="metric-card">
-          <span>Saídas previstas</span>
-          <strong className="negative-value">{money.format(projection.expense)}</strong>
-          <small>Até {formatDate(projection.endDate)}</small>
-        </article>
-        <article className="metric-card">
-          <span>Saldo projetado</span>
-          <strong className={projection.projectedBalance < 0 ? "negative-value" : "positive-value"}>
-            {money.format(projection.projectedBalance)}
-          </strong>
-          <small>Variação de {money.format(projection.projectedBalance - projection.currentBalance)}</small>
-        </article>
-      </section>
+      <StatusBanner
+        tone={riskLevel === "danger" ? "critical" : riskLevel}
+        title={
+          projection.firstNegative
+            ? `Risco de caixa negativo em ${formatDate(projection.firstNegative)}`
+            : riskLevel === "warning"
+              ? "Reserva de caixa ficará apertada neste horizonte"
+              : "Nenhum saldo negativo projetado neste horizonte"
+        }
+      >
+        Menor saldo previsto: {money.format(projection.minimum.balance)}
+        {projection.minimum.date !== projection.today
+          ? ` em ${formatDate(projection.minimum.date)}`
+          : ", no saldo atual"}.
+      </StatusBanner>
 
-      <section className={`projection-risk ${riskLevel}`}>
-        <div className="projection-risk-icon" aria-hidden="true">
-          <StatusIcon kind={riskLevel === "danger" ? "exclaim" : riskLevel === "warning" ? "trend-down" : "tick"} className="status-glyph" />
-        </div>
-        <div>
-          <strong>
-            {projection.firstNegative
-              ? `Risco de caixa negativo em ${formatDate(projection.firstNegative)}`
-              : riskLevel === "warning"
-                ? "Reserva de caixa ficará apertada neste horizonte"
-                : "Nenhum saldo negativo projetado neste horizonte"}
-          </strong>
-          <span>
-            Menor saldo previsto: {money.format(projection.minimum.balance)}
-            {projection.minimum.date !== projection.today
-              ? ` em ${formatDate(projection.minimum.date)}`
-              : " no saldo atual"}.
-          </span>
-        </div>
-        <div className="projection-risk-meta">
-          {projection.overdueExpense > 0 && (
-            <span>Vencido a pagar: {money.format(projection.overdueExpense)}</span>
-          )}
-          {projection.overdueIncome > 0 && (
-            <span>Vencido a receber: {money.format(projection.overdueIncome)}</span>
-          )}
-        </div>
-      </section>
+      <MetricStrip label="Resumo da projeção">
+        <Metric
+          lead
+          label="Saldo projetado"
+          value={money.format(projection.projectedBalance)}
+          note={`Em ${formatDate(projection.endDate)}, ${money.format(projection.projectedBalance - projection.currentBalance)} de variação`}
+          tone={projection.projectedBalance < 0 ? "negative" : "neutral"}
+        />
+        <Metric
+          label="Saldo atual"
+          value={money.format(projection.currentBalance)}
+          note={selectedAccountName}
+          tone={projection.currentBalance < 0 ? "negative" : "neutral"}
+        />
+        <Metric
+          label="Entradas previstas"
+          value={money.format(projection.income)}
+          note={`Até ${formatDate(projection.endDate)}`}
+        />
+        <Metric
+          label="Saídas previstas"
+          value={money.format(projection.expense)}
+          note={`Até ${formatDate(projection.endDate)}`}
+        />
+      </MetricStrip>
 
-      <section className="report-grid projection-grid">
-        <article className="panel projection-chart-panel">
-          <div className="panel-title projection-title">
-            <div>
-              <h2>Entradas, saídas e saldo acumulado</h2>
-              <p>
-                Lançamentos vencidos entram no primeiro dia para mostrar a pressão real de caixa.
-              </p>
-            </div>
-            <div className="projection-legend">
-              <span><i className="income" /> Entradas</span>
-              <span><i className="expense" /> Saídas</span>
-              <span><i className="balance" /> Saldo</span>
-            </div>
-          </div>
+      <div className="main-aside">
+        <section className="panel">
+          <PanelHeader
+            title={`Próximos ${horizon} dias`}
+            description="Os vencidos entram no primeiro dia, para mostrar a pressão real sobre o caixa."
+          />
+          <TimeChart
+            label="Saldo, entradas e saídas projetadas"
+            points={projection.buckets.map((item) => ({
+              key: item.start,
+              label: compactDate(item.end),
+              title:
+                item.start === item.end
+                  ? formatDate(item.start)
+                  : `${compactDate(item.start)} a ${formatDate(item.end)}`,
+            }))}
+            panes={[
+              {
+                key: "balance",
+                title: "Saldo no fim do período",
+                series: [
+                  { key: "balance", label: "Saldo", tone: "balance", kind: "line", values: projection.buckets.map((item) => item.balance) },
+                ],
+              },
+              {
+                key: "flow",
+                title: "Entradas e saídas",
+                size: "sm",
+                series: [
+                  { key: "income", label: "Entradas", tone: "income", kind: "bar", values: projection.buckets.map((item) => item.income) },
+                  { key: "expense", label: "Saídas", tone: "expense", kind: "bar", values: projection.buckets.map((item) => item.expense) },
+                ],
+              },
+            ]}
+            danger={
+              negativeIndex >= 0 && projection.buckets[negativeIndex].balance < 0
+                ? { series: "balance", index: negativeIndex, label: `Negativo em ${compactDate(projection.firstNegative!)}` }
+                : null
+            }
+          />
+        </section>
 
-          {projection.buckets.length === 0 ? (
-            <div className="empty-inline">Sem movimentações previstas neste horizonte.</div>
-          ) : (
-            <div className="projection-chart-scroll">
-              <svg
-                className="projection-chart"
-                viewBox={`0 0 ${chart.width} ${chart.height}`}
-                role="img"
-                aria-label="Gráfico de fluxo de caixa projetado"
-              >
-                <line
-                  x1={chart.left}
-                  y1={chart.barBottom}
-                  x2={chart.left + chart.plotWidth}
-                  y2={chart.barBottom}
-                  className="projection-axis"
-                />
-
-                {chart.zeroY !== null && (
-                  <line
-                    x1={chart.left}
-                    y1={chart.zeroY}
-                    x2={chart.left + chart.plotWidth}
-                    y2={chart.zeroY}
-                    className="projection-zero-line"
-                  />
-                )}
-
-                {projection.buckets.map((item, index) => {
-                  const x = chart.left + chart.bucketWidth * index;
-                  const usableWidth = Math.max(8, chart.bucketWidth - 8);
-                  const barWidth = Math.max(3, Math.min(10, usableWidth / 2 - 2));
-                  const incomeHeight =
-                    (item.income / chart.maxFlow) * (chart.barBottom - chart.barTop);
-                  const expenseHeight =
-                    (item.expense / chart.maxFlow) * (chart.barBottom - chart.barTop);
-                  const center = x + chart.bucketWidth / 2;
-
-                  return (
-                    <g key={item.start}>
-                      <rect
-                        x={center - barWidth - 1}
-                        y={chart.barBottom - incomeHeight}
-                        width={barWidth}
-                        height={incomeHeight}
-                        rx="2"
-                        className="projection-bar-income"
-                      />
-                      <rect
-                        x={center + 1}
-                        y={chart.barBottom - expenseHeight}
-                        width={barWidth}
-                        height={expenseHeight}
-                        rx="2"
-                        className="projection-bar-expense"
-                      />
-                      {(index === 0 ||
-                        index === projection.buckets.length - 1 ||
-                        index % Math.max(1, Math.floor(projection.buckets.length / 5)) === 0) && (
-                        <text
-                          x={center}
-                          y="260"
-                          textAnchor="middle"
-                          className="projection-chart-label"
-                        >
-                          {compactDate(item.end)}
-                        </text>
-                      )}
-                    </g>
-                  );
-                })}
-
-                <polyline
-                  points={chart.linePoints}
-                  fill="none"
-                  className="projection-balance-line"
-                />
-
-                {projection.buckets.map((item, index) => {
-                  const x = chart.left + chart.bucketWidth * index + chart.bucketWidth / 2;
-                  const y = chart.yForBalance(item.balance);
-                  return (
-                    <circle
-                      key={`point-${item.start}`}
-                      cx={x}
-                      cy={y}
-                      r={projection.buckets.length > 18 ? 2.2 : 3.4}
-                      className={item.balance < 0 ? "projection-point negative" : "projection-point"}
-                    />
-                  );
-                })}
-              </svg>
-            </div>
-          )}
-        </article>
-
-        <article className="panel projection-insights-panel">
-          <div className="panel-title">
-            <div>
-              <h2>Leitura de liquidez</h2>
-              <p>Pontos que merecem atenção antes que virem surpresa.</p>
-            </div>
-          </div>
-
-          <div className="projection-insight-list">
-            <div>
-              <span>Menor saldo</span>
-              <strong className={projection.minimum.balance < 0 ? "negative-value" : ""}>
+        <section className="panel">
+          <PanelHeader title="Leitura de liquidez" description="O que pode apertar o caixa neste horizonte." />
+          <ul className="fact-rows">
+            <li>
+              <div><strong>Menor saldo</strong><small>Em {formatDate(projection.minimum.date)}</small></div>
+              <b className={projection.minimum.balance < 0 ? "is-negative" : undefined}>
                 {money.format(projection.minimum.balance)}
-              </strong>
-              <small>{formatDate(projection.minimum.date)}</small>
-            </div>
-            <div>
-              <span>Resultado previsto</span>
-              <strong
-                className={
-                  projection.income - projection.expense < 0
-                    ? "negative-value"
-                    : "positive-value"
-                }
-              >
+              </b>
+            </li>
+            <li>
+              <div><strong>Resultado previsto</strong><small>Entradas menos saídas</small></div>
+              <b className={projection.income - projection.expense < 0 ? "is-negative" : undefined}>
                 {money.format(projection.income - projection.expense)}
-              </strong>
-              <small>Entradas menos saídas</small>
-            </div>
-            <div>
-              <span>Contas vencidas</span>
-              <strong>
-                {money.format(projection.overdueExpense)} / {money.format(projection.overdueIncome)}
-              </strong>
-              <small>A pagar / a receber</small>
-            </div>
-            <div>
-              <span>Qualidade da projeção</span>
-              <strong>
-                {projection.unassignedPending === 0 && projection.unassignedPaid === 0
-                  ? "Completa"
-                  : "Revisar"}
-              </strong>
-              <small>
-                {projection.unassignedPending + projection.unassignedPaid === 0
-                  ? "Todos os lançamentos relevantes possuem conta"
-                  : `${projection.unassignedPending} pendente(s) e ${projection.unassignedPaid} realizado(s) sem conta`}
-              </small>
-            </div>
-          </div>
-        </article>
-      </section>
+              </b>
+            </li>
+            <li>
+              <div><strong>Vencido a pagar</strong><small>Já deveria ter saído</small></div>
+              <b>{money.format(projection.overdueExpense)}</b>
+            </li>
+            <li>
+              <div><strong>Vencido a receber</strong><small>Já deveria ter entrado</small></div>
+              <b>{money.format(projection.overdueIncome)}</b>
+            </li>
+            <li>
+              <div>
+                <strong>Qualidade da projeção</strong>
+                <small>
+                  {withoutAccount === 0
+                    ? "Todos os lançamentos têm conta definida"
+                    : `Sem conta: ${plural(projection.unassignedPending, "pendente", "pendentes")} e ${plural(projection.unassignedPaid, "realizado", "realizados")}`}
+                </small>
+              </div>
+              <Badge tone={withoutAccount === 0 ? "success" : "warning"}>
+                {withoutAccount === 0 ? "Completa" : "Revisar"}
+              </Badge>
+            </li>
+          </ul>
+        </section>
+      </div>
 
-      <section className="panel table-panel projection-upcoming">
-        <div className="panel-title report-panel-title">
-          <div>
-            <h2>Próximos impactos no caixa</h2>
-            <p>
-              Primeiro os vencidos, depois os próximos compromissos e recebimentos.
-            </p>
-          </div>
-          <span className="report-count">{projection.pending.length} lançamento(s)</span>
-        </div>
-
-        <div className="table-scroll">
-          <table>
-            <thead>
-              <tr>
-                <th>Vencimento</th>
-                <th>Descrição</th>
-                <th>Conta</th>
-                <th>Tipo</th>
-                <th className="right">Impacto</th>
-              </tr>
-            </thead>
-            <tbody>
-              {projection.pending.slice(0, 14).map((item) => (
-                <tr key={item.id}>
-                  <td>
-                    <strong>{formatDate(item.due_date)}</strong>
-                    {item.due_date < projection.today && (
-                      <small className="cell-subtitle projection-overdue">Vencido</small>
-                    )}
-                  </td>
-                  <td>{item.description}</td>
-                  <td>
-                    {item.account_id
-                      ? accounts.find((account) => account.id === item.account_id)?.name ?? "Conta removida"
-                      : "Sem conta"}
-                  </td>
-                  <td>
-                    <span className={"pill " + item.type}>
-                      {item.type === "income" ? "Entrada" : "Saída"}
-                    </span>
-                  </td>
-                  <td className={"right amount " + item.type}>
-                    {item.type === "income" ? "+" : "−"} {money.format(Number(item.amount))}
-                  </td>
-                </tr>
-              ))}
-              {projection.pending.length === 0 && (
+      <section className="panel table-panel">
+        <PanelHeader
+          title="Próximos impactos no caixa"
+          description="Primeiro os vencidos, depois os próximos compromissos e recebimentos."
+          aside={
+            projection.pending.length > 14
+              ? `14 primeiros de ${projection.pending.length}`
+              : projection.pending.length > 0 && plural(projection.pending.length, "lançamento", "lançamentos")
+          }
+        />
+        {projection.pending.length === 0 ? (
+          <p className="empty-inline">Nenhuma conta pendente dentro deste horizonte.</p>
+        ) : (
+          <div className="table-scroll">
+            <table>
+              <thead>
                 <tr>
-                  <td colSpan={5} className="report-empty-cell">
-                    Nenhuma conta pendente dentro deste horizonte.
-                  </td>
+                  <th>Vencimento</th>
+                  <th>Descrição</th>
+                  <th>Tipo</th>
+                  <th>Conta</th>
+                  <th className="num">Impacto</th>
                 </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-
-        {projection.pending.length > 14 && (
-          <div className="projection-table-foot">
-            Mostrando os 14 primeiros impactos de {projection.pending.length}.
+              </thead>
+              <tbody>
+                {projection.pending.slice(0, 14).map((item) => (
+                  <tr key={item.id}>
+                    <td className="num-date">
+                      {formatDate(item.due_date)}
+                      {item.due_date < projection.today && <> <Badge tone="danger">Vencido</Badge></>}
+                    </td>
+                    <td><strong>{item.description}</strong></td>
+                    <td><Flow type={item.type}>{item.type === "income" ? "Entrada" : "Saída"}</Flow></td>
+                    <td className={item.account_id ? undefined : "cell-muted"}>
+                      {item.account_id
+                        ? accounts.find((account) => account.id === item.account_id)?.name ?? "Conta removida"
+                        : "Sem conta"}
+                    </td>
+                    <td className={`amount ${item.type}`}>
+                      {item.type === "income" ? "+" : "−"} {money.format(Number(item.amount))}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
         )}
       </section>
-    </div>
+    </>
   );
 }

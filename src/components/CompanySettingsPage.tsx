@@ -1,13 +1,10 @@
-import {
-  useEffect,
-  useMemo,
-  useState,
-  type CSSProperties,
-  type FormEvent,
-} from "react";
-import { ConfirmDialog } from "./ConfirmDialog";
+// TSX · CompanySettingsPage.tsx · company record, contact, address and logo · React
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useCompany } from "../contexts/CompanyContext";
 import { supabase } from "../lib/supabase";
+import { ConfirmDialog } from "./ConfirmDialog";
+import { InterfaceIcon } from "./InterfaceIcon";
+import { Badge, LoadErrorState, LoadingState, Meter, Notice, PageHeader } from "./ui";
 
 type CompanySettings = {
   name: string;
@@ -111,6 +108,10 @@ export function CompanySettingsPage() {
   const [logoRemovalOpen, setLogoRemovalOpen] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  // The form only appears with the saved data in it: saving a blank one would erase the record.
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const logoInputRef = useRef<HTMLInputElement>(null);
 
   const canEdit = activeRole === "owner" || activeRole === "admin";
 
@@ -122,6 +123,7 @@ export function CompanySettingsPage() {
 
     async function load() {
       setLoading(true);
+      setLoadFailed(false);
       setError("");
       setMessage("");
 
@@ -135,6 +137,7 @@ export function CompanySettingsPage() {
 
       if (queryError || !data) {
         setError(queryError?.message || "Não foi possível carregar os dados da empresa.");
+        setLoadFailed(true);
         setLoading(false);
         return;
       }
@@ -169,7 +172,7 @@ export function CompanySettingsPage() {
     }
 
     void load();
-  }, [activeCompany?.id]);
+  }, [activeCompany?.id, attempt]);
 
   const completeness = useMemo(() => {
     const fields = [
@@ -350,54 +353,65 @@ export function CompanySettingsPage() {
     setSaving(false);
   }
 
+  const header = (
+    <PageHeader
+      title="Configurações da empresa"
+      description="Dados cadastrais e identidade usados em todo o Valora."
+      actions={!loading && !loadFailed && (
+        completeness === 100 ? (
+          <Badge tone="success">Cadastro completo</Badge>
+        ) : (
+          <div className="completeness">
+            <span>Cadastro {completeness}% preenchido</span>
+            <Meter label="Cadastro preenchido" value={completeness} />
+          </div>
+        )
+      )}
+    />
+  );
+
   if (loading) {
-    return <section className="panel empty-state">Carregando configurações...</section>;
+    return (
+      <>
+        {header}
+        <section className="panel table-panel"><LoadingState label="Carregando configurações" rows={8} /></section>
+      </>
+    );
+  }
+
+  if (loadFailed) {
+    return (
+      <>
+        {header}
+        <section className="panel table-panel">
+          <LoadErrorState
+            title="Não foi possível carregar os dados da empresa"
+            message={error}
+            onRetry={() => setAttempt((value) => value + 1)}
+          />
+        </section>
+      </>
+    );
   }
 
   return (
     <>
-      <header className="page-header split settings-page-header">
-        <div>
-          <p className="eyebrow">Administração</p>
-          <h1>Configurações da empresa</h1>
-          <p>Centralize os dados cadastrais e a identidade da empresa no Valora.</p>
-        </div>
-
-        <div className="company-completeness">
-          <div className="company-completeness-ring" style={{ "--progress": completeness } as CSSProperties}>
-            <strong>{completeness}%</strong>
-          </div>
-          <div>
-            <strong>Cadastro da empresa</strong>
-            <span>
-              {completeness === 100
-                ? "Tudo preenchido"
-                : "Complete os dados para deixar o Valora pronto para documentos e relatórios."}
-            </span>
-          </div>
-        </div>
-      </header>
+      {header}
 
       {!canEdit && (
-        <div className="viewer-banner settings-readonly">
-          Você pode consultar estas configurações. Apenas Líder e Administrador podem alterá-las.
-        </div>
+        <Notice title="Somente consulta">
+          Apenas Líder e Administrador podem alterar estas configurações.
+        </Notice>
       )}
 
-      {error && <div className="form-alert error page-alert">{error}</div>}
-      {message && <div className="form-alert success page-alert">{message}</div>}
-
-      <form className="company-settings-form" onSubmit={save}>
-        <section className="panel settings-section">
-          <div className="settings-section-heading">
-            <div className="settings-section-heading-copy">
-              <h2>Empresa</h2>
-              <p>Dados principais usados para identificar sua operação.</p>
-            </div>
+      <form className="panel form-panel" onSubmit={save}>
+        <section className="form-section">
+          <div className="form-section-heading">
+            <h2>Empresa</h2>
+            <p>Dados principais usados para identificar sua operação.</p>
           </div>
-
-          <div className="settings-grid">
-            <label className="wide">
+          <div className="form-grid">
+            <label className="col-6">
               Nome no Valora
               <input
                 value={form.name}
@@ -406,11 +420,10 @@ export function CompanySettingsPage() {
                 maxLength={120}
                 required
               />
-              <small>É o nome exibido no menu, Dashboard e demais módulos.</small>
+              <small>É o nome exibido no menu, no Início e nos demais módulos.</small>
             </label>
-
-            <label className="wide">
-              Razão social / nome completo
+            <label className="col-6">
+              Razão social ou nome completo
               <input
                 value={form.legal_name}
                 onChange={(event) => update("legal_name", event.target.value)}
@@ -419,8 +432,7 @@ export function CompanySettingsPage() {
                 placeholder="Nome empresarial registrado"
               />
             </label>
-
-            <label>
+            <label className="col-6">
               CPF / CNPJ
               <input
                 value={form.tax_id}
@@ -430,30 +442,7 @@ export function CompanySettingsPage() {
                 placeholder="00.000.000/0000-00"
               />
             </label>
-
-            <label>
-              Inscrição estadual
-              <input
-                value={form.state_registration}
-                onChange={(event) => update("state_registration", event.target.value)}
-                disabled={!canEdit}
-                maxLength={40}
-                placeholder="Opcional"
-              />
-            </label>
-
-            <label>
-              Inscrição municipal
-              <input
-                value={form.municipal_registration}
-                onChange={(event) => update("municipal_registration", event.target.value)}
-                disabled={!canEdit}
-                maxLength={40}
-                placeholder="Opcional"
-              />
-            </label>
-
-            <label>
+            <label className="col-6">
               País
               <select
                 value={form.country_code}
@@ -463,19 +452,34 @@ export function CompanySettingsPage() {
                 <option value="BR">Brasil</option>
               </select>
             </label>
+            <label className="col-6">
+              Inscrição estadual (opcional)
+              <input
+                value={form.state_registration}
+                onChange={(event) => update("state_registration", event.target.value)}
+                disabled={!canEdit}
+                maxLength={40}
+              />
+            </label>
+            <label className="col-6">
+              Inscrição municipal (opcional)
+              <input
+                value={form.municipal_registration}
+                onChange={(event) => update("municipal_registration", event.target.value)}
+                disabled={!canEdit}
+                maxLength={40}
+              />
+            </label>
           </div>
         </section>
 
-        <section className="panel settings-section">
-          <div className="settings-section-heading">
-            <div className="settings-section-heading-copy">
-              <h2>Contato</h2>
-              <p>Informações que poderão ser reutilizadas em propostas e documentos.</p>
-            </div>
+        <section className="form-section">
+          <div className="form-section-heading">
+            <h2>Contato</h2>
+            <p>Informações que poderão ser reutilizadas em propostas e documentos.</p>
           </div>
-
-          <div className="settings-grid contact-settings-grid">
-            <label className="contact-email-field">
+          <div className="form-grid">
+            <label className="col-6">
               E-mail
               <input
                 type="email"
@@ -486,30 +490,7 @@ export function CompanySettingsPage() {
                 placeholder="financeiro@empresa.com.br"
               />
             </label>
-
-            <label className="contact-phone-field">
-              Telefone
-              <input
-                value={form.phone}
-                onChange={(event) => update("phone", formatPhone(event.target.value))}
-                disabled={!canEdit}
-                inputMode="tel"
-                placeholder="(00) 00000-0000"
-              />
-            </label>
-
-            <label className="contact-whatsapp-field">
-              WhatsApp Business
-              <input
-                value={form.whatsapp}
-                onChange={(event) => update("whatsapp", formatPhone(event.target.value))}
-                disabled={!canEdit}
-                inputMode="tel"
-                placeholder="(00) 00000-0000"
-              />
-            </label>
-
-            <label className="contact-site-field">
+            <label className="col-6">
               Site
               <input
                 value={form.website}
@@ -519,40 +500,36 @@ export function CompanySettingsPage() {
                 placeholder="https://suaempresa.com.br"
               />
             </label>
+            <label className="col-6">
+              Telefone
+              <input
+                value={form.phone}
+                onChange={(event) => update("phone", formatPhone(event.target.value))}
+                disabled={!canEdit}
+                inputMode="tel"
+                placeholder="(00) 00000-0000"
+              />
+            </label>
+            <label className="col-6">
+              WhatsApp Business
+              <input
+                value={form.whatsapp}
+                onChange={(event) => update("whatsapp", formatPhone(event.target.value))}
+                disabled={!canEdit}
+                inputMode="tel"
+                placeholder="(00) 00000-0000"
+              />
+            </label>
           </div>
         </section>
 
-        <section className="panel settings-section">
-          <div className="settings-section-heading">
-            <div className="settings-section-heading-copy">
-              <h2>Endereço</h2>
-              <p>Endereço comercial ou fiscal da empresa.</p>
-            </div>
+        <section className="form-section">
+          <div className="form-section-heading">
+            <h2>Endereço</h2>
+            <p>Endereço comercial ou fiscal da empresa.</p>
           </div>
-
-          <div className="settings-grid address-settings-grid">
-            <label className="street-field">
-              Logradouro
-              <input
-                value={form.address_street}
-                onChange={(event) => update("address_street", event.target.value)}
-                disabled={!canEdit}
-                maxLength={180}
-                placeholder="Rua, avenida..."
-              />
-            </label>
-
-            <label className="number-field">
-              Número
-              <input
-                value={form.address_number}
-                onChange={(event) => update("address_number", event.target.value)}
-                disabled={!canEdit}
-                maxLength={30}
-              />
-            </label>
-
-            <label className="postal-code-field">
+          <div className="form-grid">
+            <label className="col-3">
               CEP
               <input
                 value={form.postal_code}
@@ -564,8 +541,26 @@ export function CompanySettingsPage() {
                 placeholder="00000-000"
               />
             </label>
-
-            <label className="complement-field">
+            <label className="col-6">
+              Logradouro
+              <input
+                value={form.address_street}
+                onChange={(event) => update("address_street", event.target.value)}
+                disabled={!canEdit}
+                maxLength={180}
+                placeholder="Rua, avenida..."
+              />
+            </label>
+            <label className="col-3">
+              Número
+              <input
+                value={form.address_number}
+                onChange={(event) => update("address_number", event.target.value)}
+                disabled={!canEdit}
+                maxLength={30}
+              />
+            </label>
+            <label className="col-3">
               Complemento
               <input
                 value={form.address_complement}
@@ -575,8 +570,7 @@ export function CompanySettingsPage() {
                 placeholder="Sala, bloco..."
               />
             </label>
-
-            <label className="district-field">
+            <label className="col-3">
               Bairro
               <input
                 value={form.address_district}
@@ -585,8 +579,7 @@ export function CompanySettingsPage() {
                 maxLength={100}
               />
             </label>
-
-            <label className="city-field">
+            <label className="col-3">
               Cidade
               <input
                 value={form.address_city}
@@ -595,8 +588,7 @@ export function CompanySettingsPage() {
                 maxLength={100}
               />
             </label>
-
-            <label className="state-field">
+            <label className="col-3">
               UF
               <input
                 value={form.address_state}
@@ -609,152 +601,113 @@ export function CompanySettingsPage() {
                 autoCapitalize="characters"
               />
             </label>
-
           </div>
         </section>
 
-        <section className="panel settings-section settings-brand-section">
-          <div className="settings-section-heading">
-            <div className="settings-section-heading-copy">
-              <h2>Identidade</h2>
-              <p>Prepare a marca para futuras propostas e documentos gerados pelo Valora.</p>
-            </div>
+        <section className="form-section">
+          <div className="form-section-heading">
+            <h2>Identidade</h2>
+            <p>A logo aparece no seletor de empresas e fica disponível para propostas e documentos.</p>
           </div>
-
-          <div className="company-brand-settings">
-            <div className="company-logo-preview-wrap">
-              <div className="company-logo-preview">
-                {form.logo_url ? (
-                  <img
-                    key={form.logo_url}
-                    src={form.logo_url}
-                    alt="Logo da empresa"
-                    onLoad={(event) => {
-                      event.currentTarget.style.display = "block";
-                    }}
-                    onError={(event) => {
-                      event.currentTarget.style.display = "none";
-                    }}
-                  />
-                ) : (
-                  <span>{form.name.trim().slice(0, 1).toUpperCase() || "V"}</span>
-                )}
-              </div>
-              <span
-                className={
-                  form.logo_url
-                    ? "company-logo-status active"
-                    : "company-logo-status"
-                }
-              >
-                {form.logo_url ? "Logo ativa" : "Sem logo"}
-              </span>
+          <div className="logo-field">
+            <span className="logo-preview">
+              {form.logo_url ? (
+                <img
+                  key={form.logo_url}
+                  src={form.logo_url}
+                  alt="Logo da empresa"
+                  onLoad={(event) => {
+                    event.currentTarget.style.display = "block";
+                  }}
+                  onError={(event) => {
+                    event.currentTarget.style.display = "none";
+                  }}
+                />
+              ) : (
+                <span aria-hidden="true">{form.name.trim().slice(0, 1).toUpperCase() || "V"}</span>
+              )}
+            </span>
+            <div className="logo-field-copy">
+              <strong>{form.logo_url ? "Logo ativa" : "Sem logo"}</strong>
+              <small>PNG, JPG ou WebP, até 5 MB.</small>
             </div>
-
-            <div className="company-logo-controls">
-              <div className="company-logo-primary-row">
-                <div className="company-logo-copy">
-                  <strong>Logo da empresa</strong>
-                  <span>PNG, JPG ou WebP, até 5 MB.</span>
-                </div>
-
-                <div className="company-logo-actions">
-                  <label
-                    className={
-                      canEdit && !logoBusy
-                        ? "company-logo-upload"
-                        : "company-logo-upload disabled"
-                    }
+            <input
+              ref={logoInputRef}
+              type="file"
+              accept="image/png,image/jpeg,image/webp"
+              hidden
+              disabled={!canEdit || logoBusy}
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                event.currentTarget.value = "";
+                if (file) void uploadLogo(file);
+              }}
+            />
+            {canEdit && (
+              <div className="logo-field-actions">
+                {form.logo_url && (
+                  <button
+                    type="button"
+                    className="table-action danger"
+                    onClick={() => setLogoRemovalOpen(true)}
+                    disabled={logoBusy}
                   >
-                    <input
-                      type="file"
-                      accept="image/png,image/jpeg,image/webp"
-                      disabled={!canEdit || logoBusy}
-                      onChange={(event) => {
-                        const file = event.target.files?.[0];
-                        event.currentTarget.value = "";
-                        if (file) void uploadLogo(file);
-                      }}
-                    />
-                    {logoBusy ? "Enviando..." : form.logo_url ? "Trocar logo" : "Enviar logo"}
-                  </label>
-
-                  {form.logo_url && canEdit && (
-                    <button
-                      type="button"
-                      className="table-action danger company-logo-remove"
-                      onClick={() => setLogoRemovalOpen(true)}
-                      disabled={logoBusy}
-                    >
-                      Remover logo
-                    </button>
-                  )}
-                </div>
+                    Remover logo
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="ghost"
+                  onClick={() => logoInputRef.current?.click()}
+                  disabled={logoBusy}
+                  aria-busy={logoBusy || undefined}
+                >
+                  {!logoBusy && <InterfaceIcon name="upload" />}
+                  {logoBusy ? "Enviando..." : form.logo_url ? "Trocar logo" : "Enviar logo"}
+                </button>
               </div>
-
-              <small className="company-logo-helper">
-                Ela aparece no seletor da empresa e fica disponível para propostas e documentos.
-              </small>
-
-              <details className="company-logo-url-disclosure">
-                <summary>
-                  <span className="company-logo-url-summary-copy">
-                    <strong>Usar URL pública</strong>
-                    <small>Alternativa ao envio de arquivo</small>
-                  </span>
-                </summary>
-
-                <label className="company-logo-url">
-                  URL pública da logo
-                  <input
-                    type="url"
-                    value={form.logo_url}
-                    onChange={(event) => update("logo_url", event.target.value)}
-                    disabled={!canEdit || logoBusy}
-                    placeholder="https://..."
-                  />
-                  <small>
-                    Cole um endereço HTTPS da imagem e depois salve as configurações.
-                  </small>
-                </label>
-              </details>
-            </div>
+            )}
+            <details className="disclosure">
+              <summary>Usar uma imagem que já está na internet</summary>
+              <label>
+                Endereço público da logo
+                <input
+                  type="url"
+                  value={form.logo_url}
+                  onChange={(event) => update("logo_url", event.target.value)}
+                  disabled={!canEdit || logoBusy}
+                  placeholder="https://..."
+                />
+                <small>Cole um endereço HTTPS da imagem e depois salve as configurações.</small>
+              </label>
+            </details>
           </div>
         </section>
 
-        <section className="panel settings-section settings-preferences">
-          <div className="settings-section-heading">
-            <div className="settings-section-heading-copy">
-              <h2>Preferências</h2>
-              <p>Base regional usada internamente pelo Valora.</p>
-            </div>
+        <section className="form-section">
+          <div className="form-section-heading">
+            <h2>Preferências</h2>
+            <p>Base regional usada pelo Valora. Não pode ser alterada.</p>
           </div>
-
-          <div className="settings-preference-list">
-            <div>
-              <span>Moeda</span>
-              <strong>Real brasileiro (BRL)</strong>
-            </div>
-            <div>
-              <span>Idioma</span>
-              <strong>Português do Brasil</strong>
-            </div>
-            <div>
-              <span>Fuso horário</span>
-              <strong>America/Sao_Paulo</strong>
-            </div>
-          </div>
+          <dl className="fact-list">
+            <div><dt>Moeda</dt><dd>Real brasileiro (BRL)</dd></div>
+            <div><dt>Idioma</dt><dd>Português do Brasil</dd></div>
+            <div><dt>Fuso horário</dt><dd>America/Sao_Paulo</dd></div>
+          </dl>
         </section>
 
-        {canEdit && (
-          <div className="settings-save-bar">
-            <div>
-              <strong>Alterações auditadas</strong>
-              <span>Toda atualização fica registrada no histórico administrativo.</span>
-            </div>
-            <button className="primary settings-save-button" disabled={saving}>
-              {saving ? "Salvando..." : "Salvar configurações"}
-            </button>
+        {(canEdit || error || message) && (
+          <div className="save-bar">
+            {error && <Notice tone="error">{error}</Notice>}
+            {message && <Notice tone="success">{message}</Notice>}
+            {canEdit && (
+              <div className="form-actions">
+                <span className="form-note">Toda alteração fica registrada na Auditoria.</span>
+                <button className="primary" disabled={saving} aria-busy={saving || undefined}>
+                  {saving ? "Salvando..." : "Salvar configurações"}
+                </button>
+              </div>
+            )}
           </div>
         )}
       </form>

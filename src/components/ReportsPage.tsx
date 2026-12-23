@@ -5,9 +5,28 @@ import { supabase } from "../lib/supabase";
 import { CashFlowProjection } from "./CashFlowProjection";
 import { FinancialScenarios } from "./FinancialScenarios";
 import { DateInput } from "./DateInput";
+import { InterfaceIcon } from "./InterfaceIcon";
+import {
+  EmptyState,
+  Flow,
+  LoadErrorState,
+  LoadingState,
+  Metric,
+  MetricStrip,
+  Notice,
+  PageHeader,
+  PageNote,
+  PanelHeader,
+  RankList,
+  Segmented,
+  Statement,
+  TimeChart,
+  plural,
+} from "./ui";
 
 type ReportBasis = "realized" | "scheduled";
 type ReportView = "cashflow" | "projection" | "scenarios" | "dre";
+type PeriodPreset = "month" | "90days" | "year";
 type TransactionType = "income" | "expense";
 type DreGroup =
   | "revenue"
@@ -92,9 +111,15 @@ function monthKey(date: string) {
 
 function monthLabel(key: string) {
   const [year, month] = key.split("-").map(Number);
+  const name = new Date(year, month - 1, 1).toLocaleDateString("pt-BR", { month: "short" }).replace(".", "");
+  return `${name}/${String(year).slice(-2)}`;
+}
+
+function monthTitle(key: string) {
+  const [year, month] = key.split("-").map(Number);
   return new Date(year, month - 1, 1)
-    .toLocaleDateString("pt-BR", { month: "short", year: "2-digit" })
-    .replace(".", "");
+    .toLocaleDateString("pt-BR", { month: "long", year: "numeric" })
+    .replace(/^./, (letter) => letter.toUpperCase());
 }
 
 function formatDate(value: string) {
@@ -410,11 +435,6 @@ export function ReportsPage() {
       }));
   }, [filteredTransactions, basis]);
 
-  const maxMonthlyValue = Math.max(
-    1,
-    ...monthlyFlow.flatMap((item) => [item.income, item.expense]),
-  );
-
   const categoryBreakdown = useMemo(() => {
     const map = new Map<string, { income: number; expense: number }>();
 
@@ -487,28 +507,6 @@ export function ReportsPage() {
     [dre, previousDre],
   );
 
-  const topExpense = useMemo(() => {
-    const map = new Map<string, number>();
-
-    for (const item of dreTransactions) {
-      if (item.type !== "expense") continue;
-      const key = item.category_id ?? "__uncategorized__";
-      map.set(key, (map.get(key) ?? 0) + Number(item.amount));
-    }
-
-    const sorted = Array.from(map.entries()).sort((a, b) => b[1] - a[1]);
-    if (!sorted.length) return null;
-
-    const [id, amount] = sorted[0];
-    return {
-      name:
-        id === "__uncategorized__"
-          ? "Sem categoria"
-          : categoryNames.get(id) ?? "Categoria removida",
-      amount,
-    };
-  }, [dreTransactions, categoryNames]);
-
   const monthlyDre = useMemo(() => {
     const map = new Map<string, Transaction[]>();
 
@@ -530,7 +528,7 @@ export function ReportsPage() {
       }));
   }, [dreTransactions, basis, categoryMap]);
 
-  function applyPreset(preset: "month" | "90days" | "year") {
+  function applyPreset(preset: PeriodPreset) {
     const now = new Date();
 
     if (preset === "month") {
@@ -550,6 +548,15 @@ export function ReportsPage() {
     setStartDate(localIso(start));
     setEndDate(todayIso());
   }
+
+  const activePreset = useMemo(() => {
+    if (endDate !== todayIso()) return "";
+    if (startDate === firstDayOfCurrentMonth()) return "month";
+    if (startDate === startOfYear()) return "year";
+    const start = new Date();
+    start.setDate(start.getDate() - 89);
+    return startDate === localIso(start) ? "90days" : "";
+  }, [startDate, endDate]);
 
   function exportCsv() {
     if (view === "dre") {
@@ -619,16 +626,22 @@ export function ReportsPage() {
     URL.revokeObjectURL(url);
   }
 
+  const filtered = view === "cashflow" || view === "dre";
+  const loadFailed = Boolean(error) && !loading;
+  const topExpenses = categoryBreakdown
+    .filter((item) => item.expense > 0)
+    .sort((a, b) => b.expense - a.expense)
+    .slice(0, 6);
+  const paid = basis === "realized";
+
   return (
     <>
-      <header className="page-header split">
-        <div>
-          <p className="eyebrow">Análise</p>
-          <h1>Relatórios</h1>
-          <p>Fluxo de caixa, projeções, cenários e DRE gerencial em uma visão integrada.</p>
-        </div>
-        {view !== "projection" && view !== "scenarios" && (
+      <PageHeader
+        title="Relatórios"
+        description="Fluxo de caixa, projeção, cenários e DRE gerencial em uma visão integrada."
+        actions={filtered && (
           <button
+            type="button"
             className="ghost"
             onClick={exportCsv}
             disabled={
@@ -637,365 +650,296 @@ export function ReportsPage() {
                 : filteredTransactions.length === 0
             }
           >
-            Exportar CSV
+            <InterfaceIcon name="download" /> Exportar CSV
           </button>
         )}
-      </header>
+      />
 
-      <div className="report-mode-tabs" role="tablist" aria-label="Tipo de relatório">
-        <button
-          type="button"
-          className={view === "cashflow" ? "active" : ""}
-          onClick={() => setView("cashflow")}
-        >
-          Fluxo de caixa
-        </button>
-        <button
-          type="button"
-          className={view === "projection" ? "active" : ""}
-          onClick={() => {
-            setView("projection");
-            setTypeFilter("all");
-          }}
-        >
-          Projeção
-        </button>
-        <button
-          type="button"
-          className={view === "scenarios" ? "active" : ""}
-          onClick={() => {
-            setView("scenarios");
-            setTypeFilter("all");
-          }}
-        >
-          Cenários
-        </button>
-        <button
-          type="button"
-          className={view === "dre" ? "active" : ""}
-          onClick={() => {
-            setView("dre");
-            setTypeFilter("all");
-          }}
-        >
-          DRE
-        </button>
-      </div>
+      <Segmented
+        className="view-tabs"
+        label="Tipo de relatório"
+        value={view}
+        onChange={(next) => {
+          setView(next);
+          if (next !== "cashflow") setTypeFilter("all");
+        }}
+        options={[
+          { value: "cashflow", label: "Fluxo de caixa" },
+          { value: "projection", label: "Projeção" },
+          { value: "scenarios", label: "Cenários" },
+          { value: "dre", label: "DRE" },
+        ]}
+      />
 
-      {view !== "projection" && view !== "scenarios" && (
-      <section className="panel report-filters">
-        <div className="report-basis">
-          <span>Visão</span>
-          <div className="type-toggle">
-            <button
-              type="button"
-              className={basis === "realized" ? "selected income" : ""}
-              onClick={() => setBasis("realized")}
-            >
-              Realizado
-            </button>
-            <button
-              type="button"
-              className={basis === "scheduled" ? "selected income" : ""}
-              onClick={() => setBasis("scheduled")}
-            >
-              Previsto
-            </button>
+      {filtered && (
+        <section className="panel filter-panel" aria-label="Filtros do relatório">
+          <div className="toolbar">
+            <div className="toolbar-group">
+              <Segmented
+                label="Visão"
+                value={basis}
+                onChange={setBasis}
+                options={[
+                  { value: "realized", label: "Realizado" },
+                  { value: "scheduled", label: "Previsto" },
+                ]}
+              />
+              <Segmented
+                label="Período"
+                value={activePreset}
+                onChange={(preset) => { if (preset) applyPreset(preset); }}
+                options={[
+                  { value: "month", label: "Este mês" },
+                  { value: "90days", label: "90 dias" },
+                  { value: "year", label: "Este ano" },
+                ]}
+              />
+              <label>
+                De
+                <DateInput value={startDate} onChange={(event) => setStartDate(event.target.value)} />
+              </label>
+              <label>
+                Até
+                <DateInput value={endDate} min={startDate} onChange={(event) => setEndDate(event.target.value)} />
+              </label>
+            </div>
+
+            <div className="toolbar-group">
+              {view === "cashflow" && (
+                <select
+                  aria-label="Tipo"
+                  value={typeFilter}
+                  onChange={(event) =>
+                    setTypeFilter(event.target.value as "all" | TransactionType)
+                  }
+                >
+                  <option value="all">Receitas e despesas</option>
+                  <option value="income">Somente receitas</option>
+                  <option value="expense">Somente despesas</option>
+                </select>
+              )}
+              <select
+                aria-label="Categoria"
+                value={categoryFilter}
+                onChange={(event) => setCategoryFilter(event.target.value)}
+              >
+                <option value="">Todas as categorias</option>
+                {categories.map((item) => (
+                  <option key={item.id} value={item.id}>{item.name}</option>
+                ))}
+              </select>
+              <select
+                aria-label="Centro de custo"
+                value={costCenterFilter}
+                onChange={(event) => setCostCenterFilter(event.target.value)}
+              >
+                <option value="">Todos os centros</option>
+                {costCenters.map((item) => (
+                  <option key={item.id} value={item.id}>{item.name}</option>
+                ))}
+              </select>
+              <select
+                aria-label="Conta"
+                value={accountFilter}
+                onChange={(event) => setAccountFilter(event.target.value)}
+              >
+                <option value="">Todas as contas</option>
+                {accounts.map((item) => (
+                  <option key={item.id} value={item.id}>{item.name}</option>
+                ))}
+              </select>
+            </div>
           </div>
-        </div>
-
-        <label>
-          De
-          <DateInput
-            value={startDate}
-            onChange={(event) => setStartDate(event.target.value)}
-          />
-        </label>
-
-        <label>
-          Até
-          <DateInput
-            value={endDate}
-            min={startDate}
-            onChange={(event) => setEndDate(event.target.value)}
-          />
-        </label>
-
-        {view === "cashflow" && (
-          <label>
-            Tipo
-            <select
-              value={typeFilter}
-              onChange={(event) =>
-                setTypeFilter(event.target.value as "all" | TransactionType)
-              }
-            >
-              <option value="all">Receitas e despesas</option>
-              <option value="income">Somente receitas</option>
-              <option value="expense">Somente despesas</option>
-            </select>
-          </label>
-        )}
-
-        <label>
-          Categoria
-          <select
-            value={categoryFilter}
-            onChange={(event) => setCategoryFilter(event.target.value)}
-          >
-            <option value="">Todas</option>
-            {categories.map((item) => (
-              <option key={item.id} value={item.id}>{item.name}</option>
-            ))}
-          </select>
-        </label>
-
-        <label>
-          Centro de custo
-          <select
-            value={costCenterFilter}
-            onChange={(event) => setCostCenterFilter(event.target.value)}
-          >
-            <option value="">Todos</option>
-            {costCenters.map((item) => (
-              <option key={item.id} value={item.id}>{item.name}</option>
-            ))}
-          </select>
-        </label>
-
-        <label>
-          Conta
-          <select
-            value={accountFilter}
-            onChange={(event) => setAccountFilter(event.target.value)}
-          >
-            <option value="">Todas</option>
-            {accounts.map((item) => (
-              <option key={item.id} value={item.id}>{item.name}</option>
-            ))}
-          </select>
-        </label>
-
-        <div className="report-presets">
-          <button className="filter-tab" type="button" onClick={() => applyPreset("month")}>
-            Este mês
-          </button>
-          <button className="filter-tab" type="button" onClick={() => applyPreset("90days")}>
-            90 dias
-          </button>
-          <button className="filter-tab" type="button" onClick={() => applyPreset("year")}>
-            Este ano
-          </button>
-        </div>
-      </section>
+        </section>
       )}
 
-      {error && <div className="form-alert error page-alert">{error}</div>}
-
-      {loading ? (
-        <section className="panel empty-state">Montando relatórios...</section>
-      ) : view === "projection" ? (
+      {view === "projection" ? (
         <CashFlowProjection />
       ) : view === "scenarios" ? (
         <FinancialScenarios />
+      ) : loading ? (
+        <section className="panel"><LoadingState label="Montando o relatório" shape="page" rows={6} /></section>
+      ) : loadFailed ? (
+        <section className="panel">
+          <LoadErrorState
+            title="Não foi possível montar o relatório"
+            message={error}
+            onRetry={() => void load()}
+          />
+        </section>
       ) : view === "cashflow" ? (
-        <>
-          <section className="metrics report-metrics">
-            <article className="metric-card">
-              <span>Receitas</span>
-              <strong>{money.format(summary.income)}</strong>
-              <small>{basis === "realized" ? "Recebidas no período" : "Previstas no período"}</small>
-            </article>
-            <article className="metric-card">
-              <span>Despesas</span>
-              <strong>{money.format(summary.expense)}</strong>
-              <small>{basis === "realized" ? "Pagas no período" : "Previstas no período"}</small>
-            </article>
-            <article className="metric-card">
-              <span>Resultado</span>
-              <strong className={summary.result < 0 ? "negative-value" : "positive-value"}>
-                {money.format(summary.result)}
-              </strong>
-              <small>{summary.count} lançamento(s)</small>
-            </article>
-            <article className="metric-card">
-              <span>Margem gerencial</span>
-              <strong className={summary.margin < 0 ? "negative-value" : "positive-value"}>
-                {summary.income > 0 ? percent.format(summary.margin) : "—"}
-              </strong>
-              <small>Resultado ÷ receitas</small>
-            </article>
+        filteredTransactions.length === 0 ? (
+          <section className="panel">
+            <EmptyState icon="chart" title="Nenhuma movimentação com estes filtros">
+              {paid
+                ? "O fluxo realizado usa lançamentos já pagos ou recebidos no período. Amplie as datas ou veja o previsto."
+                : "O fluxo previsto usa a data de vencimento dos lançamentos. Amplie as datas ou limpe os filtros."}
+            </EmptyState>
           </section>
+        ) : (
+        <>
+          <MetricStrip label="Resumo do fluxo de caixa">
+            <Metric
+              lead
+              label="Resultado"
+              value={money.format(summary.result)}
+              note={plural(summary.count, "lançamento no período", "lançamentos no período")}
+              tone={summary.result < 0 ? "negative" : "neutral"}
+            />
+            <Metric
+              label="Receitas"
+              value={money.format(summary.income)}
+              note={paid ? "Recebidas no período" : "Previstas no período"}
+            />
+            <Metric
+              label="Despesas"
+              value={money.format(summary.expense)}
+              note={paid ? "Pagas no período" : "Previstas no período"}
+            />
+            <Metric
+              label="Margem gerencial"
+              value={summary.income > 0 ? percent.format(summary.margin) : "—"}
+              note="Resultado sobre as receitas"
+              tone={summary.margin < 0 ? "negative" : "neutral"}
+            />
+          </MetricStrip>
 
-          <section className="report-grid">
-            <article className="panel report-flow-panel">
-              <div className="panel-title">
-                <div>
-                  <h2>Fluxo mensal</h2>
+          <div className="main-aside">
+            <section className="panel">
+              <PanelHeader
+                title="Fluxo mensal"
+                description={paid ? "Movimentações pela data da baixa." : "Movimentações pela data de vencimento."}
+              />
+              {monthlyFlow.length === 1 ? (
+                <div className="single-period">
+                  <RankList
+                    label={`Receitas e despesas em ${monthTitle(monthlyFlow[0].key).toLowerCase()}`}
+                    tone="income"
+                    items={[
+                      { key: "income", label: "Receitas", value: monthlyFlow[0].income, tone: "income" },
+                      { key: "expense", label: "Despesas", value: monthlyFlow[0].expense, tone: "expense" },
+                    ]}
+                  />
                   <p>
-                    {basis === "realized"
-                      ? "Movimentações pela data da baixa"
-                      : "Movimentações pela data de vencimento"}
+                    O período tem só {monthTitle(monthlyFlow[0].key).toLowerCase()}.
+                    {activePreset !== "90days" && (
+                      <button type="button" className="text-button" onClick={() => applyPreset("90days")}>
+                        Comparar os últimos 90 dias
+                      </button>
+                    )}
                   </p>
                 </div>
-              </div>
-
-              {monthlyFlow.length === 0 ? (
-                <div className="empty-inline">Nenhuma movimentação no período.</div>
               ) : (
-                <div className="report-months">
-                  {monthlyFlow.map((month) => (
-                    <div className="report-month" key={month.key}>
-                      <div className="report-month-label">
-                        <strong>{month.label}</strong>
-                        <span className={month.result < 0 ? "negative-value" : "positive-value"}>
-                          {money.format(month.result)}
-                        </span>
-                      </div>
-                      <div className="report-bars">
-                        <div
-                          className="report-bar income"
-                          style={{ width: `${Math.max(2, (month.income / maxMonthlyValue) * 100)}%` }}
-                          title={`Receitas: ${money.format(month.income)}`}
-                        />
-                        <div
-                          className="report-bar expense"
-                          style={{ width: `${Math.max(2, (month.expense / maxMonthlyValue) * 100)}%` }}
-                          title={`Despesas: ${money.format(month.expense)}`}
-                        />
-                      </div>
-                      <div className="report-month-values">
-                        <span>Receitas {money.format(month.income)}</span>
-                        <span>Despesas {money.format(month.expense)}</span>
-                      </div>
-                    </div>
-                  ))}
-                </div>
+                <TimeChart
+                  label="Receitas e despesas por mês"
+                  points={monthlyFlow.map((item) => ({
+                    key: item.key,
+                    label: item.label,
+                    title: monthTitle(item.key),
+                  }))}
+                  panes={[
+                    {
+                      key: "flow",
+                      series: [
+                        { key: "income", label: "Receitas", tone: "income", kind: "bar", values: monthlyFlow.map((item) => item.income) },
+                        { key: "expense", label: "Despesas", tone: "expense", kind: "bar", values: monthlyFlow.map((item) => item.expense) },
+                      ],
+                    },
+                  ]}
+                  footer={[{ label: "Resultado", values: monthlyFlow.map((item) => item.result) }]}
+                />
               )}
-            </article>
+            </section>
 
-            <article className="panel report-spend-panel">
-              <div className="panel-title">
-                <div>
-                  <h2>Maiores despesas</h2>
-                  <p>Categorias que mais consumiram caixa no período</p>
-                </div>
-              </div>
-              <div className="report-ranking">
-                {categoryBreakdown
-                  .filter((item) => item.expense > 0)
-                  .sort((a, b) => b.expense - a.expense)
-                  .slice(0, 6)
-                  .map((item, index) => (
-                    <div className="report-ranking-row" key={item.id}>
-                      <span>{index + 1}</span>
-                      <strong>{item.name}</strong>
-                      <b>{money.format(item.expense)}</b>
-                    </div>
-                  ))}
-                {categoryBreakdown.every((item) => item.expense <= 0) && (
-                  <div className="empty-inline">Nenhuma despesa no período.</div>
-                )}
-              </div>
-            </article>
-          </section>
+            <section className="panel">
+              <PanelHeader title="Maiores despesas" description="Categorias que mais consumiram caixa no período." />
+              {topExpenses.length === 0 ? (
+                <p className="empty-inline">Nenhuma despesa no período.</p>
+              ) : (
+                <RankList
+                  label="Maiores despesas do período"
+                  tone="expense"
+                  items={topExpenses.map((item) => ({ key: item.id, label: item.name, value: item.expense }))}
+                />
+              )}
+            </section>
+          </div>
 
-          <section className="report-grid secondary">
-            <article className="panel table-panel report-table-panel">
-              <div className="panel-title report-panel-title">
-                <div>
-                  <h2>Por categoria</h2>
-                  <p>Composição de receitas e despesas</p>
-                </div>
-              </div>
+          <div className="split-grid">
+            <section className="panel table-panel">
+              <PanelHeader title="Por categoria" description="Composição de receitas e despesas." />
               <div className="table-scroll">
                 <table>
                   <thead>
                     <tr>
                       <th>Categoria</th>
-                      <th className="right">Receitas</th>
-                      <th className="right">Despesas</th>
-                      <th className="right">Total</th>
+                      <th className="num">Receitas</th>
+                      <th className="num">Despesas</th>
+                      <th className="num">Movimentado</th>
                     </tr>
                   </thead>
                   <tbody>
                     {categoryBreakdown.map((item) => (
                       <tr key={item.id}>
                         <td><strong>{item.name}</strong></td>
-                        <td className="right amount income">{money.format(item.income)}</td>
-                        <td className="right amount expense">{money.format(item.expense)}</td>
-                        <td className="right">{money.format(item.total)}</td>
+                        <td className={item.income ? "num" : "num cell-muted"}>{money.format(item.income)}</td>
+                        <td className={item.expense ? "num" : "num cell-muted"}>{money.format(item.expense)}</td>
+                        <td className="num"><strong>{money.format(item.total)}</strong></td>
                       </tr>
                     ))}
-                    {categoryBreakdown.length === 0 && (
-                      <tr>
-                        <td colSpan={4} className="report-empty-cell">Sem dados no período.</td>
-                      </tr>
-                    )}
                   </tbody>
                 </table>
               </div>
-            </article>
+            </section>
 
-            <article className="panel table-panel report-table-panel">
-              <div className="panel-title report-panel-title">
-                <div>
-                  <h2>Por centro de custo</h2>
-                  <p>Resultado por área, obra ou projeto</p>
-                </div>
-              </div>
+            <section className="panel table-panel">
+              <PanelHeader title="Por centro de custo" description="Resultado por área, obra ou projeto." />
               <div className="table-scroll">
                 <table>
                   <thead>
                     <tr>
                       <th>Centro de custo</th>
-                      <th className="right">Receitas</th>
-                      <th className="right">Despesas</th>
-                      <th className="right">Resultado</th>
+                      <th className="num">Receitas</th>
+                      <th className="num">Despesas</th>
+                      <th className="num">Resultado</th>
                     </tr>
                   </thead>
                   <tbody>
                     {costCenterBreakdown.map((item) => (
                       <tr key={item.id}>
                         <td><strong>{item.name}</strong></td>
-                        <td className="right amount income">{money.format(item.income)}</td>
-                        <td className="right amount expense">{money.format(item.expense)}</td>
-                        <td className={"right " + (item.result < 0 ? "negative-value" : "positive-value")}>
-                          {money.format(item.result)}
+                        <td className={item.income ? "num" : "num cell-muted"}>{money.format(item.income)}</td>
+                        <td className={item.expense ? "num" : "num cell-muted"}>{money.format(item.expense)}</td>
+                        <td className="num">
+                          <strong className={item.result < 0 ? "is-negative" : undefined}>
+                            {money.format(item.result)}
+                          </strong>
                         </td>
                       </tr>
                     ))}
-                    {costCenterBreakdown.length === 0 && (
-                      <tr>
-                        <td colSpan={4} className="report-empty-cell">Sem dados no período.</td>
-                      </tr>
-                    )}
                   </tbody>
                 </table>
               </div>
-            </article>
-          </section>
+            </section>
+          </div>
 
-          <section className="panel table-panel report-detail">
-            <div className="panel-title report-panel-title">
-              <div>
-                <h2>Detalhamento</h2>
-                <p>Lançamentos que compõem o fluxo de caixa atual</p>
-              </div>
-              <span className="report-count">{filteredTransactions.length} registro(s)</span>
-            </div>
-
-            <div className="table-scroll">
-              <table className="report-detail-table">
+          <section className="panel table-panel">
+            <PanelHeader
+              title="Lançamentos do período"
+              description="Tudo o que compõe os números acima."
+              aside={plural(filteredTransactions.length, "registro", "registros")}
+            />
+            <div className="table-scroll table-scroll--sticky">
+              <table>
                 <thead>
                   <tr>
-                    <th>Data</th>
+                    <th>{paid ? "Baixa" : "Vencimento"}</th>
                     <th>Descrição</th>
                     <th>Tipo</th>
                     <th>Categoria</th>
                     <th>Centro de custo</th>
                     <th>Conta</th>
-                    <th className="right">Valor</th>
+                    <th className="num">Valor</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -1003,211 +947,169 @@ export function ReportsPage() {
                     const referenceDate = dateForTransaction(item, basis);
                     return (
                       <tr key={item.id}>
-                        <td>{referenceDate ? formatDate(referenceDate) : "—"}</td>
+                        <td className="num-date">{referenceDate ? formatDate(referenceDate) : "—"}</td>
                         <td>
                           <strong>{item.description}</strong>
                           {item.partner_id && (
                             <small className="cell-subtitle">
-                              {partnerNames.get(item.partner_id) ?? "Parceiro removido"}
+                              {partnerNames.get(item.partner_id) ?? "Cadastro removido"}
                             </small>
                           )}
                         </td>
-                        <td>
-                          <span className={"pill " + item.type}>
-                            {item.type === "income" ? "Receita" : "Despesa"}
-                          </span>
-                        </td>
+                        <td><Flow type={item.type} /></td>
                         <td>{item.category_id ? categoryNames.get(item.category_id) ?? "—" : "—"}</td>
                         <td>{item.cost_center_id ? costCenterNames.get(item.cost_center_id) ?? "—" : "—"}</td>
                         <td>{item.account_id ? accountNames.get(item.account_id) ?? "—" : "—"}</td>
-                        <td className={"right amount " + item.type}>
-                          {money.format(Number(item.amount))}
+                        <td className={`amount ${item.type}`}>
+                          {item.type === "income" ? "+" : "−"} {money.format(Number(item.amount))}
                         </td>
                       </tr>
                     );
                   })}
-                  {filteredTransactions.length === 0 && (
-                    <tr>
-                      <td colSpan={7} className="report-empty-cell">Nenhum lançamento corresponde aos filtros.</td>
-                    </tr>
-                  )}
                 </tbody>
               </table>
             </div>
           </section>
         </>
+        )
       ) : (
         <>
           {!dreSchemaReady && (
-            <div className="reconciliation-schema-warning">
-              <strong>Ativação da DRE profissional pendente</strong>
-              <span>
+            <Notice tone="warning" title="Classificação da DRE ainda não ativada">
+              Enquanto isso, o Valora classifica cada lançamento só pelo tipo: receita ou despesa.
+              <details className="disclosure">
+                <summary>Detalhe técnico</summary>
                 Aplique a migration <code>20261029_014_professional_dre.sql</code> no Supabase.
-                Enquanto isso, o Valora usa uma classificação padrão por tipo de lançamento.
-              </span>
-            </div>
+              </details>
+            </Notice>
           )}
 
-          <div className="dre-period-note">
-            <strong>Comparação automática</strong>
-            <span>
-              Atual: {formatDate(startDate)} a {formatDate(endDate)} · anterior: {formatDate(period.start)} a {formatDate(period.end)}
-            </span>
+          <MetricStrip label="Resumo da DRE">
+            <Metric
+              lead
+              label="Resultado líquido"
+              value={money.format(dre.netResult)}
+              note={`Margem líquida ${dre.revenue > 0 ? percent.format(dre.netMargin) : "—"}`}
+              tone={dre.netResult < 0 ? "negative" : "neutral"}
+            />
+            <Metric
+              label="Receita líquida"
+              value={money.format(dre.netRevenue)}
+              note={
+                variation(dre.netRevenue, previousDre.netRevenue) === null
+                  ? "Sem período anterior para comparar"
+                  : `${variationText(dre.netRevenue, previousDre.netRevenue)} ante o período anterior`
+              }
+              tone={dre.netRevenue < 0 ? "negative" : "neutral"}
+            />
+            <Metric
+              label="Lucro bruto"
+              value={money.format(dre.grossProfit)}
+              note={`Margem bruta ${dre.netRevenue > 0 ? percent.format(dre.grossMargin) : "—"}`}
+              tone={dre.grossProfit < 0 ? "negative" : "neutral"}
+            />
+            <Metric
+              label="Resultado operacional"
+              value={money.format(dre.operatingResult)}
+              note={`Margem operacional ${dre.netRevenue > 0 ? percent.format(dre.operatingMargin) : "—"}`}
+              tone={dre.operatingResult < 0 ? "negative" : "neutral"}
+            />
+          </MetricStrip>
+
+          <div className="main-aside">
+            <section className="panel panel--flush">
+              <PanelHeader
+                title="DRE gerencial"
+                description={
+                  paid
+                    ? "Regime de caixa, com lançamentos já pagos ou recebidos."
+                    : "Visão prevista, pela data de vencimento."
+                }
+                aside={
+                  <span className="period-pair">
+                    <span>Atual: {formatDate(startDate)} a {formatDate(endDate)}</span>
+                    <span>Anterior: {formatDate(period.start)} a {formatDate(period.end)}</span>
+                  </span>
+                }
+              />
+              <Statement
+                label="Demonstração do resultado do período"
+                columns={["Atual", "Anterior", "Variação"]}
+                rows={dreRows.map((row) => ({
+                  key: row.key,
+                  label: row.label,
+                  kind: row.kind as "line" | "subtotal" | "total",
+                  value: row.current,
+                  previous: row.previous,
+                }))}
+              />
+            </section>
+
+            <section className="panel">
+              <PanelHeader title="Maiores gastos" description="O que mais pesou no resultado do período." />
+              {topExpenses.length === 0 ? (
+                <p className="empty-inline">Nenhuma despesa no período.</p>
+              ) : (
+                <RankList
+                  label="Maiores gastos do período"
+                  tone="expense"
+                  items={topExpenses.map((item) => ({ key: item.id, label: item.name, value: item.expense }))}
+                />
+              )}
+            </section>
           </div>
 
-          <section className="metrics report-metrics dre-metrics">
-            <article className="metric-card">
-              <span>Receita líquida</span>
-              <strong>{money.format(dre.netRevenue)}</strong>
-              <small>{variationText(dre.netRevenue, previousDre.netRevenue)} vs. período anterior</small>
-            </article>
-            <article className="metric-card">
-              <span>Lucro bruto</span>
-              <strong className={dre.grossProfit < 0 ? "negative-value" : "positive-value"}>
-                {money.format(dre.grossProfit)}
-              </strong>
-              <small>Margem bruta {dre.netRevenue > 0 ? percent.format(dre.grossMargin) : "—"}</small>
-            </article>
-            <article className="metric-card">
-              <span>Resultado operacional</span>
-              <strong className={dre.operatingResult < 0 ? "negative-value" : "positive-value"}>
-                {money.format(dre.operatingResult)}
-              </strong>
-              <small>Margem operacional {dre.netRevenue > 0 ? percent.format(dre.operatingMargin) : "—"}</small>
-            </article>
-            <article className="metric-card">
-              <span>Resultado líquido</span>
-              <strong className={dre.netResult < 0 ? "negative-value" : "positive-value"}>
-                {money.format(dre.netResult)}
-              </strong>
-              <small>Margem líquida {dre.revenue > 0 ? percent.format(dre.netMargin) : "—"}</small>
-            </article>
-          </section>
-
-          <section className="report-grid dre-professional-grid">
-            <article className="panel dre-professional-panel">
-              <div className="panel-title">
-                <div>
-                  <h2>DRE gerencial</h2>
-                  <p>
-                    {basis === "realized"
-                      ? "Regime gerencial por caixa, usando lançamentos baixados"
-                      : "Visão prevista, usando datas de vencimento"}
-                  </p>
-                </div>
-              </div>
-
-              <div className="dre-professional-table">
-                <div className="dre-professional-head">
-                  <span>Linha</span>
-                  <span>Atual</span>
-                  <span>Anterior</span>
-                  <span>Variação</span>
-                </div>
-                {dreRows.map((row) => (
-                  <div className={"dre-professional-row " + row.kind} key={row.key}>
-                    <span>{row.label}</span>
-                    <strong className={row.current < 0 ? "negative-value" : ""}>
-                      {money.format(row.current)}
-                    </strong>
-                    <span>{money.format(row.previous)}</span>
-                    <span className={
-                      variation(row.current, row.previous) !== null &&
-                      (variation(row.current, row.previous) ?? 0) < 0
-                        ? "negative-value"
-                        : "positive-value"
-                    }>
-                      {variationText(row.current, row.previous)}
-                    </span>
-                  </div>
-                ))}
-              </div>
-
-              <p className="report-note">
-                A DRE usa o campo <strong>Grupo na DRE</strong> de cada categoria. Ajuste a classificação em Categorias quando necessário.
-              </p>
-            </article>
-
-            <article className="panel dre-insights-panel">
-              <div className="panel-title">
-                <div>
-                  <h2>Leitura do período</h2>
-                  <p>Indicadores para encontrar rapidamente onde o resultado está sendo formado</p>
-                </div>
-              </div>
-
-              <div className="dre-insight-list">
-                <div>
-                  <span>Margem bruta</span>
-                  <strong>{dre.netRevenue > 0 ? percent.format(dre.grossMargin) : "—"}</strong>
-                  <small>Lucro bruto ÷ receita líquida</small>
-                </div>
-                <div>
-                  <span>Margem operacional</span>
-                  <strong>{dre.netRevenue > 0 ? percent.format(dre.operatingMargin) : "—"}</strong>
-                  <small>Resultado operacional ÷ receita líquida</small>
-                </div>
-                <div>
-                  <span>Margem líquida</span>
-                  <strong>{dre.revenue > 0 ? percent.format(dre.netMargin) : "—"}</strong>
-                  <small>Resultado líquido ÷ receita bruta</small>
-                </div>
-                <div>
-                  <span>Maior gasto</span>
-                  <strong>{topExpense ? topExpense.name : "—"}</strong>
-                  <small>{topExpense ? money.format(topExpense.amount) : "Nenhuma despesa no período"}</small>
-                </div>
-              </div>
-            </article>
-          </section>
-
-          <section className="panel table-panel dre-monthly-panel">
-            <div className="panel-title report-panel-title">
-              <div>
-                <h2>Evolução mensal da DRE</h2>
-                <p>Receita líquida, lucro bruto e resultado líquido mês a mês</p>
-              </div>
-            </div>
-            <div className="table-scroll">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Mês</th>
-                    <th className="right">Receita líquida</th>
-                    <th className="right">Lucro bruto</th>
-                    <th className="right">Resultado operacional</th>
-                    <th className="right">Resultado líquido</th>
-                    <th className="right">Margem líquida</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {monthlyDre.map((month) => (
-                    <tr key={month.key}>
-                      <td><strong>{month.label}</strong></td>
-                      <td className="right">{money.format(month.netRevenue)}</td>
-                      <td className={"right " + (month.grossProfit < 0 ? "negative-value" : "positive-value")}>
-                        {money.format(month.grossProfit)}
-                      </td>
-                      <td className={"right " + (month.operatingResult < 0 ? "negative-value" : "positive-value")}>
-                        {money.format(month.operatingResult)}
-                      </td>
-                      <td className={"right " + (month.netResult < 0 ? "negative-value" : "positive-value")}>
-                        {money.format(month.netResult)}
-                      </td>
-                      <td className="right">
-                        {month.revenue > 0 ? percent.format(month.netMargin) : "—"}
-                      </td>
-                    </tr>
-                  ))}
-                  {monthlyDre.length === 0 && (
+          <section className="panel table-panel">
+            <PanelHeader
+              title="Evolução mensal"
+              description="Receita líquida, lucro bruto e resultado, mês a mês."
+            />
+            {monthlyDre.length === 0 ? (
+              <p className="empty-inline">Nenhum lançamento no período escolhido.</p>
+            ) : (
+              <div className="table-scroll">
+                <table>
+                  <thead>
                     <tr>
-                      <td colSpan={6} className="report-empty-cell">Sem dados no período.</td>
+                      <th>Mês</th>
+                      <th className="num">Receita líquida</th>
+                      <th className="num">Lucro bruto</th>
+                      <th className="num">Resultado operacional</th>
+                      <th className="num">Resultado líquido</th>
+                      <th className="num">Margem líquida</th>
                     </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody>
+                    {monthlyDre.map((month) => (
+                      <tr key={month.key}>
+                        <td><strong>{monthTitle(month.key)}</strong></td>
+                        <td className="num">{money.format(month.netRevenue)}</td>
+                        <td className={month.grossProfit < 0 ? "num is-negative" : "num"}>
+                          {money.format(month.grossProfit)}
+                        </td>
+                        <td className={month.operatingResult < 0 ? "num is-negative" : "num"}>
+                          {money.format(month.operatingResult)}
+                        </td>
+                        <td className="num">
+                          <strong className={month.netResult < 0 ? "is-negative" : undefined}>
+                            {money.format(month.netResult)}
+                          </strong>
+                        </td>
+                        <td className="num">
+                          {month.revenue > 0 ? percent.format(month.netMargin) : "—"}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </section>
+
+          <PageNote>
+            As margens bruta e operacional são calculadas sobre a receita líquida; a margem líquida, sobre a receita bruta.
+            Cada lançamento entra na linha definida em “Grupo na DRE”, na tela Categorias.
+          </PageNote>
         </>
       )}
     </>

@@ -3,6 +3,21 @@ import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { useCompany } from "../contexts/CompanyContext";
 import { supabase } from "../lib/supabase";
+import {
+  Badge,
+  EmptyState,
+  LoadErrorState,
+  LoadingState,
+  Meter,
+  MeterKey,
+  Metric,
+  MetricStrip,
+  Notice,
+  PageHeader,
+  PageNote,
+  PanelHeader,
+  plural,
+} from "./ui";
 
 type BudgetScope = "category" | "cost_center";
 type GoalKind = "revenue" | "expense" | "cash";
@@ -74,7 +89,7 @@ const percent = new Intl.NumberFormat("pt-BR", {
 const goalLabels: Record<GoalKind, string> = {
   revenue: "Meta de receita",
   expense: "Limite de despesas",
-  cash: "Meta mínima de saldo",
+  cash: "Saldo mínimo",
 };
 
 function currentMonthValue() {
@@ -102,6 +117,10 @@ function monthLabel(month: string) {
   return new Date(year, monthNumber - 1, 1, 12)
     .toLocaleDateString("pt-BR", { month: "long", year: "numeric" })
     .replace(/^./, (value) => value.toUpperCase());
+}
+
+function moneyInput(value: number | string) {
+  return Number(value).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
 function parseMoney(value: string) {
@@ -140,6 +159,10 @@ export function PlanningPage() {
     kind: "revenue" as GoalKind,
     amount: "",
   });
+
+  const [openForm, setOpenForm] = useState<"budget" | "goal" | null>(null);
+  const [editingLabel, setEditingLabel] = useState("");
+  const [saved, setSaved] = useState("");
 
   const canConfigure = activeRole !== "viewer";
 
@@ -259,6 +282,9 @@ export function PlanningPage() {
       alertPercent: 80,
     });
     setGoalForm({ kind: "revenue", amount: "" });
+    setOpenForm(null);
+    setEditingLabel("");
+    setSaved("");
     void load();
   }, [activeCompany?.id, month]);
 
@@ -400,6 +426,46 @@ export function PlanningPage() {
     };
   }, [budgetRows]);
 
+  function budgetLabel(scope: BudgetScope, targetId: string) {
+    return (scope === "category" ? categoryMap : costCenterMap).get(targetId) ?? "destino selecionado";
+  }
+
+  function closeForm() {
+    setOpenForm(null);
+    setEditingLabel("");
+    setError("");
+    setSaved("");
+    setBudgetForm({ scope: "category", targetId: "", amount: "", alertPercent: 80 });
+    setGoalForm({ kind: "revenue", amount: "" });
+  }
+
+  function openNew(form: "budget" | "goal") {
+    closeForm();
+    setOpenForm(form);
+  }
+
+  // Saving a budget or a goal that already exists updates it: editing only fills the same form.
+  function editBudget(item: Budget, label: string) {
+    closeForm();
+    setBudgetForm({
+      scope: item.scope,
+      targetId: (item.scope === "category" ? item.category_id : item.cost_center_id) ?? "",
+      amount: moneyInput(item.amount),
+      alertPercent: item.alert_percent,
+    });
+    setEditingLabel(label);
+    setOpenForm("budget");
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  function editGoal(goal: Goal) {
+    closeForm();
+    setGoalForm({ kind: goal.kind, amount: moneyInput(goal.amount) });
+    setEditingLabel(goalLabels[goal.kind]);
+    setOpenForm("goal");
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
   async function saveBudget(event: FormEvent) {
     event.preventDefault();
     if (!supabase || !activeCompany || !canConfigure) return;
@@ -412,6 +478,7 @@ export function PlanningPage() {
 
     setSavingBudget(true);
     setError("");
+    setSaved("");
 
     const existing = budgets.find((item) =>
       budgetForm.scope === "category"
@@ -448,6 +515,9 @@ export function PlanningPage() {
         amount: "",
         alertPercent: 80,
       });
+      setSaved(`Orçamento de ${budgetLabel(budgetForm.scope, budgetForm.targetId)} salvo em ${money.format(amount)}.`);
+      if (editingLabel) setOpenForm(null);
+      setEditingLabel("");
       await refreshPlanningAlerts();
       await load();
     }
@@ -467,6 +537,7 @@ export function PlanningPage() {
 
     setSavingGoal(true);
     setError("");
+    setSaved("");
 
     const existing = goals.find((item) => item.kind === goalForm.kind);
     const payload = {
@@ -490,6 +561,9 @@ export function PlanningPage() {
       setError(result.error.message);
     } else {
       setGoalForm({ kind: goalForm.kind, amount: "" });
+      setSaved(`${goalLabels[goalForm.kind]} salva em ${money.format(amount)}.`);
+      if (editingLabel) setOpenForm(null);
+      setEditingLabel("");
       await refreshPlanningAlerts();
       await load();
     }
@@ -527,334 +601,430 @@ export function PlanningPage() {
       ? categories.filter((item) => item.type === "expense" || item.type === "both")
       : costCenters;
 
+  const nothingLoaded = categories.length + costCenters.length + budgets.length + goals.length === 0;
+  const loadFailed = Boolean(error) && !loading && !openForm && nothingLoaded;
+  const period = monthLabel(month).toLowerCase();
+  const budgetsAtRisk = summary.warning + summary.exceeded;
+  const newBudgetButton = canConfigure && (
+    <button type="button" className="primary" onClick={() => openNew("budget")}>
+      <span className="button-plus">+</span> Novo orçamento
+    </button>
+  );
+
   return (
     <>
-      <header className="page-header split planning-header">
-        <div>
-          <p className="eyebrow">Planejamento</p>
-          <h1>Orçamentos e metas</h1>
-          <p>Defina limites mensais, acompanhe o comprometimento e antecipe desvios.</p>
-        </div>
-        <MonthPicker
-          className="planning-month-picker"
-          label="Período"
-          value={month}
-          onChange={(value) => setMonth(value)}
-        />
-      </header>
+      <PageHeader
+        title="Planejamento"
+        description="Defina limites mensais, acompanhe o comprometimento e antecipe desvios."
+        actions={
+          <>
+            <MonthPicker label="Período" value={month} onChange={(value) => setMonth(value)} />
+            {canConfigure && (openForm ? (
+              <button type="button" className="ghost" onClick={closeForm}>Fechar</button>
+            ) : (
+              <>
+                <button type="button" className="ghost" onClick={() => openNew("goal")}>
+                  <span className="button-plus">+</span> Nova meta
+                </button>
+                {newBudgetButton}
+              </>
+            ))}
+          </>
+        }
+      />
 
-      {error && <div className="form-alert error page-alert">{error}</div>}
+      {!openForm && !loadFailed && error && <Notice tone="error">{error}</Notice>}
+      {!openForm && saved && <Notice tone="success">{saved}</Notice>}
+
+      {canConfigure && openForm === "budget" && (
+        <form className="panel form-panel" onSubmit={saveBudget}>
+          <div className="form-section">
+            <div className="form-section-heading">
+              <h2>{editingLabel ? "Editar orçamento" : "Novo orçamento"}</h2>
+              <p>
+                {editingLabel
+                  ? `${editingLabel}, ${period}.`
+                  : `Limite de despesas em ${period}. Se o destino já tiver orçamento, o valor é atualizado.`}
+              </p>
+            </div>
+            <div className="form-grid">
+              <label className="col-6">
+                Controlar por
+                <select
+                  value={budgetForm.scope}
+                  disabled={Boolean(editingLabel)}
+                  onChange={(event) =>
+                    setBudgetForm({
+                      ...budgetForm,
+                      scope: event.target.value as BudgetScope,
+                      targetId: "",
+                    })
+                  }
+                >
+                  <option value="category">Categoria</option>
+                  <option value="cost_center">Centro de custo</option>
+                </select>
+              </label>
+              <label className="col-6">
+                {budgetForm.scope === "category" ? "Categoria" : "Centro de custo"}
+                <select
+                  value={budgetForm.targetId}
+                  disabled={Boolean(editingLabel)}
+                  onChange={(event) =>
+                    setBudgetForm({ ...budgetForm, targetId: event.target.value })
+                  }
+                  required
+                >
+                  <option value="">Selecione</option>
+                  {targetOptions.map((item) => (
+                    <option value={item.id} key={item.id}>{item.name}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="col-6">
+                Limite do mês
+                <span className="input-group">
+                  <span aria-hidden="true">R$</span>
+                  <input
+                    value={budgetForm.amount}
+                    onChange={(event) =>
+                      setBudgetForm({ ...budgetForm, amount: event.target.value })
+                    }
+                    inputMode="decimal"
+                    placeholder="0,00"
+                    required
+                  />
+                </span>
+              </label>
+              <label className="col-6">
+                Avisar quando chegar a
+                <span className="input-group">
+                  <input
+                    type="number"
+                    min="1"
+                    max="100"
+                    value={budgetForm.alertPercent}
+                    onChange={(event) =>
+                      setBudgetForm({
+                        ...budgetForm,
+                        alertPercent: Number(event.target.value),
+                      })
+                    }
+                  />
+                  <span aria-hidden="true">%</span>
+                </span>
+                <small>Percentual do limite já pago ou comprometido.</small>
+              </label>
+            </div>
+          </div>
+          {error && <Notice tone="error">{error}</Notice>}
+          {saved && <Notice tone="success">{saved}</Notice>}
+          <div className="form-actions">
+            <button type="button" className="ghost" onClick={closeForm}>Cancelar</button>
+            <button className="primary" disabled={savingBudget} aria-busy={savingBudget || undefined}>
+              {savingBudget ? "Salvando" : editingLabel ? "Salvar alterações" : "Salvar orçamento"}
+            </button>
+          </div>
+        </form>
+      )}
+
+      {canConfigure && openForm === "goal" && (
+        <form className="panel form-panel" onSubmit={saveGoal}>
+          <div className="form-section">
+            <div className="form-section-heading">
+              <h2>{editingLabel ? "Editar meta" : "Nova meta"}</h2>
+              <p>
+                {editingLabel
+                  ? `${editingLabel}, ${period}.`
+                  : `Objetivo da empresa em ${period}. Se a meta já existir, o valor é atualizado.`}
+              </p>
+            </div>
+            <div className="form-grid">
+              <label className="col-6">
+                Meta
+                <select
+                  value={goalForm.kind}
+                  disabled={Boolean(editingLabel)}
+                  onChange={(event) =>
+                    setGoalForm({ ...goalForm, kind: event.target.value as GoalKind })
+                  }
+                >
+                  <option value="revenue">Receita do mês</option>
+                  <option value="expense">Limite de despesas</option>
+                  <option value="cash">Saldo mínimo</option>
+                </select>
+              </label>
+              <label className="col-6">
+                Valor
+                <span className="input-group">
+                  <span aria-hidden="true">R$</span>
+                  <input
+                    value={goalForm.amount}
+                    onChange={(event) => setGoalForm({ ...goalForm, amount: event.target.value })}
+                    inputMode="decimal"
+                    placeholder="0,00"
+                    required
+                  />
+                </span>
+              </label>
+            </div>
+          </div>
+          {error && <Notice tone="error">{error}</Notice>}
+          {saved && <Notice tone="success">{saved}</Notice>}
+          <div className="form-actions">
+            <button type="button" className="ghost" onClick={closeForm}>Cancelar</button>
+            <button className="primary" disabled={savingGoal} aria-busy={savingGoal || undefined}>
+              {savingGoal ? "Salvando" : editingLabel ? "Salvar alterações" : "Salvar meta"}
+            </button>
+          </div>
+        </form>
+      )}
 
       {loading ? (
-        <section className="panel empty-state">Montando o planejamento financeiro...</section>
+        <section className="panel"><LoadingState label="Montando o planejamento" shape="page" rows={5} /></section>
+      ) : loadFailed ? (
+        <section className="panel">
+          <LoadErrorState
+            title="Não foi possível carregar o planejamento"
+            message={error}
+            onRetry={() => void load()}
+          />
+        </section>
       ) : (
         <>
-          <section className="metrics planning-metrics">
-            <article className="metric-card">
-              <span>Limites cadastrados</span>
-              <strong>{money.format(summary.totalBudget)}</strong>
-              <small>{summary.budgets} orçamento(s) em {monthLabel(month)}</small>
-            </article>
-            <article className="metric-card">
-              <span>Receita realizada</span>
-              <strong className="positive-value">{money.format(financials.revenueRealized)}</strong>
-              <small>Prevista: {money.format(financials.revenueRealized + financials.revenuePending)}</small>
-            </article>
-            <article className="metric-card">
-              <span>Despesa realizada</span>
-              <strong className="negative-value">{money.format(financials.expenseRealized)}</strong>
-              <small>Comprometida: {money.format(financials.expenseRealized + financials.expensePending)}</small>
-            </article>
-            <article className="metric-card">
-              <span>Orçamentos em risco</span>
-              <strong className={summary.exceeded ? "negative-value" : ""}>
-                {summary.warning + summary.exceeded}
-              </strong>
-              <small>{summary.exceeded} excedido(s) · {summary.warning} em atenção</small>
-            </article>
-          </section>
+          <MetricStrip label={`Resumo do planejamento em ${period}`}>
+            <Metric
+              label="Limites cadastrados"
+              value={money.format(summary.totalBudget)}
+              note={`${plural(summary.budgets, "orçamento", "orçamentos")} no mês`}
+            />
+            <Metric
+              label="Receita realizada"
+              value={money.format(financials.revenueRealized)}
+              note={`Prevista: ${money.format(financials.revenueRealized + financials.revenuePending)}`}
+            />
+            <Metric
+              label="Despesa realizada"
+              value={money.format(financials.expenseRealized)}
+              note={`Comprometida: ${money.format(financials.expenseRealized + financials.expensePending)}`}
+            />
+            <Metric
+              label="Orçamentos em risco"
+              value={budgetsAtRisk}
+              note={
+                budgetsAtRisk === 0
+                  ? "Nenhum limite perto de estourar"
+                  : [
+                      summary.exceeded > 0 && plural(summary.exceeded, "estourado", "estourados"),
+                      summary.warning > 0 && `${summary.warning} em atenção`,
+                    ].filter(Boolean).join(" e ")
+              }
+              tone={summary.exceeded > 0 ? "negative" : summary.warning > 0 ? "warning" : "neutral"}
+            />
+          </MetricStrip>
 
-          {canConfigure && (
-            <section className="planning-forms-grid">
-              <form className="panel planning-form-card" onSubmit={saveBudget}>
-                <div className="panel-title">
-                  <div>
-                    <h2>Novo orçamento mensal</h2>
-                    <p>Controle despesas por categoria ou centro de custo.</p>
-                  </div>
-                </div>
-                <div className="planning-form-grid">
-                  <label>
-                    Escopo
-                    <select
-                      value={budgetForm.scope}
-                      onChange={(event) =>
-                        setBudgetForm({
-                          ...budgetForm,
-                          scope: event.target.value as BudgetScope,
-                          targetId: "",
-                        })
-                      }
-                    >
-                      <option value="category">Categoria</option>
-                      <option value="cost_center">Centro de custo</option>
-                    </select>
-                  </label>
-                  <label>
-                    {budgetForm.scope === "category" ? "Categoria" : "Centro de custo"}
-                    <select
-                      value={budgetForm.targetId}
-                      onChange={(event) =>
-                        setBudgetForm({ ...budgetForm, targetId: event.target.value })
-                      }
-                      required
-                    >
-                      <option value="">Selecione</option>
-                      {targetOptions.map((item) => (
-                        <option value={item.id} key={item.id}>{item.name}</option>
-                      ))}
-                    </select>
-                  </label>
-                  <label>
-                    Limite mensal
-                    <input
-                      value={budgetForm.amount}
-                      onChange={(event) =>
-                        setBudgetForm({ ...budgetForm, amount: event.target.value })
-                      }
-                      inputMode="decimal"
-                      placeholder="Ex.: 3.500,00"
-                      required
-                    />
-                  </label>
-                  <label>
-                    Alertar em
-                    <div className="planning-percent-input">
-                      <input
-                        type="number"
-                        min="1"
-                        max="100"
-                        value={budgetForm.alertPercent}
-                        onChange={(event) =>
-                          setBudgetForm({
-                            ...budgetForm,
-                            alertPercent: Number(event.target.value),
-                          })
-                        }
-                      />
-                      <span>%</span>
-                    </div>
-                  </label>
-                </div>
-                <div className="form-actions">
-                  <button className="primary" disabled={savingBudget}>
-                    {savingBudget ? "Salvando..." : "Salvar orçamento"}
-                  </button>
-                </div>
-              </form>
-
-              <form className="panel planning-form-card" onSubmit={saveGoal}>
-                <div className="panel-title">
-                  <div>
-                    <h2>Meta mensal</h2>
-                    <p>Acompanhe receita, despesa máxima ou saldo mínimo.</p>
-                  </div>
-                </div>
-                <div className="planning-form-grid goal">
-                  <label>
-                    Meta
-                    <select
-                      value={goalForm.kind}
-                      onChange={(event) =>
-                        setGoalForm({ ...goalForm, kind: event.target.value as GoalKind })
-                      }
-                    >
-                      <option value="revenue">Receita</option>
-                      <option value="expense">Limite de despesas</option>
-                      <option value="cash">Saldo mínimo</option>
-                    </select>
-                  </label>
-                  <label>
-                    Valor
-                    <input
-                      value={goalForm.amount}
-                      onChange={(event) => setGoalForm({ ...goalForm, amount: event.target.value })}
-                      inputMode="decimal"
-                      placeholder="Ex.: 25.000,00"
-                      required
-                    />
-                  </label>
-                </div>
-                <div className="form-actions">
-                  <button className="primary" disabled={savingGoal}>
-                    {savingGoal ? "Salvando..." : "Salvar meta"}
-                  </button>
-                </div>
-              </form>
-            </section>
-          )}
-
-          <section className="panel planning-budget-panel">
-            <div className="panel-title report-panel-title">
-              <div>
-                <h2>Orçado × Realizado × Previsto</h2>
-                <p>O comprometido soma despesas já pagas e contas pendentes no mês.</p>
-              </div>
-              <span className="report-count">{budgetRows.length} orçamento(s)</span>
-            </div>
+          <section className="panel table-panel">
+            <PanelHeader
+              title="Orçamentos"
+              description="O comprometido soma o que já foi pago e o que ainda vence no mês."
+              aside={budgetRows.length > 0 && <MeterKey items={["Realizado", "Previsto", "Limite de alerta"]} />}
+            />
 
             {budgetRows.length === 0 ? (
-              <div className="empty-inline">
-                Nenhum orçamento definido para {monthLabel(month)}.
-              </div>
+              <EmptyState
+                icon="target"
+                title={`Nenhum orçamento em ${period}`}
+                action={!openForm && newBudgetButton}
+              >
+                Defina quanto a empresa pode gastar por categoria ou centro de custo. O Valora avisa quando o limite se aproxima.
+              </EmptyState>
             ) : (
-              <div className="planning-budget-list">
-                {budgetRows.map((item) => (
-                  <article className={"planning-budget-row " + item.status} key={item.id}>
-                    <div className="planning-budget-info">
-                      <div>
-                        <span className="planning-scope-label">
-                          {item.scope === "category" ? "Categoria" : "Centro de custo"}
-                        </span>
-                        <strong>{item.name}</strong>
-                      </div>
-                      <div className="planning-budget-status">
-                        <strong>
-                          {item.status === "exceeded"
-                            ? "Excedido"
-                            : item.status === "warning"
-                              ? "Atenção"
-                              : "Dentro do plano"}
-                        </strong>
-                        <span>Alerta em {item.alert_percent}%</span>
-                      </div>
-                    </div>
-
-                    <div className="planning-progress-track">
-                      <i style={{ width: `${Math.min(100, item.ratio * 100)}%` }} />
-                      <b
-                        className="planning-realized-marker"
-                        style={{
-                          left: `${Math.min(
-                            100,
-                            (Number(item.amount) > 0
-                              ? item.realized / Number(item.amount)
-                              : 0) * 100,
-                          )}%`,
-                        }}
-                      />
-                    </div>
-
-                    <div className="planning-budget-values">
-                      <div><span>Orçado</span><strong>{money.format(Number(item.amount))}</strong></div>
-                      <div><span>Realizado</span><strong>{money.format(item.realized)}</strong></div>
-                      <div><span>Previsto</span><strong>{money.format(item.pending)}</strong></div>
-                      <div>
-                        <span>Comprometido</span>
-                        <strong className={item.status === "exceeded" ? "negative-value" : ""}>
-                          {money.format(item.committed)} · {percent.format(item.ratio)}
-                        </strong>
-                      </div>
-                      <div>
-                        <span>Disponível</span>
-                        <strong className={item.remaining < 0 ? "negative-value" : "positive-value"}>
-                          {money.format(item.remaining)}
-                        </strong>
-                      </div>
-                      {canConfigure && (
-                        <button
-                          className="table-action danger"
-                          type="button"
-                          onClick={() =>
-                            setDeleteTarget({ kind: "budget", id: item.id, label: item.name })
-                          }
-                        >
-                          Excluir
-                        </button>
-                      )}
-                    </div>
-                  </article>
-                ))}
+              <div className="table-scroll">
+                <table className="planning-table">
+                  <thead>
+                    <tr>
+                      <th>Orçamento</th>
+                      <th>Uso do limite</th>
+                      <th className="num">Orçado</th>
+                      <th className="num">Realizado</th>
+                      <th className="num">Previsto</th>
+                      <th className="num">Comprometido</th>
+                      <th className="num">Disponível</th>
+                      {canConfigure && <th className="right"><span className="visually-hidden">Ações</span></th>}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {budgetRows.map((item) => {
+                      const amount = Number(item.amount);
+                      return (
+                        <tr key={item.id}>
+                          <td>
+                            <strong>{item.name}</strong>
+                            <span className="cell-subtitle">
+                              {item.scope === "category" ? "Categoria" : "Centro de custo"}
+                            </span>
+                          </td>
+                          <td className="cell-meter">
+                            <div>
+                              <Badge
+                                tone={
+                                  item.status === "exceeded" ? "danger"
+                                  : item.status === "warning" ? "warning"
+                                  : "success"
+                                }
+                              >
+                                {item.status === "exceeded" ? "Estourado"
+                                  : item.status === "warning" ? "Atenção"
+                                  : "No plano"}
+                              </Badge>
+                              <strong>{percent.format(item.ratio)}</strong>
+                            </div>
+                            <Meter
+                              label={`${item.name}: ${percent.format(item.ratio)} do limite comprometido, alerta em ${item.alert_percent}%`}
+                              value={amount > 0 ? (item.realized / amount) * 100 : 0}
+                              projected={item.ratio * 100}
+                              mark={item.alert_percent}
+                              tone={
+                                item.status === "exceeded" ? "danger"
+                                : item.status === "warning" ? "warning"
+                                : "success"
+                              }
+                            />
+                          </td>
+                          <td className="num"><strong>{money.format(amount)}</strong></td>
+                          <td className="num">{money.format(item.realized)}</td>
+                          <td className="num">{money.format(item.pending)}</td>
+                          <td className="num">{money.format(item.committed)}</td>
+                          <td className="num">
+                            <strong className={item.remaining < 0 ? "is-negative" : undefined}>
+                              {money.format(item.remaining)}
+                            </strong>
+                          </td>
+                          {canConfigure && (
+                            <td>
+                              <div className="record-actions">
+                                <button
+                                  className="table-action"
+                                  type="button"
+                                  onClick={() => editBudget(item, item.name)}
+                                >
+                                  Editar
+                                </button>
+                                <button
+                                  className="table-action danger"
+                                  type="button"
+                                  onClick={() =>
+                                    setDeleteTarget({ kind: "budget", id: item.id, label: item.name })
+                                  }
+                                >
+                                  Excluir
+                                </button>
+                              </div>
+                            </td>
+                          )}
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
               </div>
             )}
           </section>
 
-          <section className="panel planning-goals-panel">
-            <div className="panel-title report-panel-title">
-              <div>
-                <h2>Metas do mês</h2>
-                <p>Compare resultado atual e projeção com o objetivo definido.</p>
-              </div>
-              <span className="report-count">{goalRows.length} meta(s)</span>
-            </div>
+          <section className="panel table-panel">
+            <PanelHeader
+              title="Metas do mês"
+              description="O que já aconteceu e a projeção até o fim do mês, comparados com o objetivo."
+            />
 
             {goalRows.length === 0 ? (
-              <div className="empty-inline">Nenhuma meta definida para {monthLabel(month)}.</div>
+              <EmptyState
+                icon="target"
+                title={`Nenhuma meta em ${period}`}
+                action={!openForm && canConfigure && (
+                  <button type="button" className="ghost" onClick={() => openNew("goal")}>
+                    <span className="button-plus">+</span> Nova meta
+                  </button>
+                )}
+              >
+                Acompanhe a receita do mês, um limite de despesas ou o saldo mínimo em caixa.
+              </EmptyState>
             ) : (
-              <div className="planning-goal-grid">
-                {goalRows.map((goal) => (
-                  <article className={goal.healthy ? "planning-goal-card healthy" : "planning-goal-card warning"} key={goal.id}>
-                    <div className="planning-goal-head">
-                      <div>
-                        <span>{goalLabels[goal.kind]}</span>
-                        <strong>{money.format(goal.target)}</strong>
-                      </div>
-                      <b>{goal.healthy ? "No plano" : "Atenção"}</b>
-                    </div>
-
-                    <div className="planning-goal-progress">
-                      <i
-                        style={{
-                          width: `${Math.min(
-                            100,
-                            Math.max(0, goal.projectedRatio * 100),
-                          )}%`,
-                        }}
-                      />
-                    </div>
-
-                    <div className="planning-goal-values">
-                      <div>
-                        <span>Realizado agora</span>
-                        <strong>{money.format(goal.realized)}</strong>
-                      </div>
-                      <div>
-                        <span>{goal.kind === "cash" ? "Saldo atual" : "Projeção do mês"}</span>
-                        <strong className={goal.healthy ? "positive-value" : "negative-value"}>
-                          {money.format(goal.projected)}
-                        </strong>
-                      </div>
-                    </div>
-
-                    {canConfigure && (
-                      <button
-                        className="table-action danger"
-                        type="button"
-                        onClick={() =>
-                          setDeleteTarget({
-                            kind: "goal",
-                            id: goal.id,
-                            label: goalLabels[goal.kind],
-                          })
-                        }
-                      >
-                        Excluir meta
-                      </button>
-                    )}
-                  </article>
-                ))}
+              <div className="table-scroll">
+                <table className="planning-table">
+                  <thead>
+                    <tr>
+                      <th>Meta</th>
+                      <th>Progresso previsto</th>
+                      <th className="num">Objetivo</th>
+                      <th className="num">Realizado agora</th>
+                      <th className="num">Projeção do mês</th>
+                      {canConfigure && <th className="right"><span className="visually-hidden">Ações</span></th>}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {goalRows.map((goal) => (
+                      <tr key={goal.id}>
+                        <td>
+                          <strong>{goalLabels[goal.kind]}</strong>
+                          <span className="cell-subtitle">
+                            {goal.direction === "maximum" ? "Não passar do objetivo" : "Chegar ao objetivo"}
+                          </span>
+                        </td>
+                        <td className="cell-meter">
+                          <div>
+                            <Badge tone={goal.healthy ? "success" : "warning"}>
+                              {goal.healthy ? "No plano" : "Atenção"}
+                            </Badge>
+                            <strong>{percent.format(goal.projectedRatio)}</strong>
+                          </div>
+                          <Meter
+                            label={`${goalLabels[goal.kind]}: projeção de ${percent.format(goal.projectedRatio)} do objetivo`}
+                            value={goal.ratio * 100}
+                            projected={goal.projectedRatio * 100}
+                            tone={goal.healthy ? "success" : "warning"}
+                          />
+                        </td>
+                        <td className="num"><strong>{money.format(goal.target)}</strong></td>
+                        <td className="num">{money.format(goal.realized)}</td>
+                        <td className="num">
+                          <strong>{money.format(goal.projected)}</strong>
+                          {goal.kind === "cash" && <span className="cell-subtitle">Saldo atual</span>}
+                        </td>
+                        {canConfigure && (
+                          <td>
+                            <div className="record-actions">
+                              <button className="table-action" type="button" onClick={() => editGoal(goal)}>
+                                Editar
+                              </button>
+                              <button
+                                className="table-action danger"
+                                type="button"
+                                onClick={() =>
+                                  setDeleteTarget({
+                                    kind: "goal",
+                                    id: goal.id,
+                                    label: goalLabels[goal.kind],
+                                  })
+                                }
+                              >
+                                Excluir
+                              </button>
+                            </div>
+                          </td>
+                        )}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
             )}
           </section>
 
-          <section className="planning-note">
-            <strong>Radar automático</strong>
-            <span>
-              No mês atual, o Valora cria alertas quando um orçamento atinge o percentual
-              configurado, quando um limite é excedido ou quando uma meta financeira entra
-              em risco.
-            </span>
-          </section>
+          <PageNote>
+            No mês atual, o Valora cria alertas quando um orçamento chega ao percentual configurado, quando um
+            limite estoura ou quando uma meta entra em risco.
+          </PageNote>
         </>
       )}
 

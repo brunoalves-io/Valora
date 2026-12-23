@@ -1,5 +1,7 @@
+// TSX · AppUpdateGate.tsx · update notice around the signed-in app · React/Tauri
 import { useEffect, useState, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { Dialog, Notice } from "./ui";
 
 type UpdateCheckResult = {
   enabled: boolean;
@@ -56,51 +58,41 @@ export function AppUpdateGate({ children }: { children: ReactNode }) {
     <>
       {children}
 
-      {update && (
-        <div className="app-update-backdrop" role="presentation">
-          <section
-            className="app-update-dialog"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="app-update-title"
-          >
-            <div className="app-update-copy">
-              <span>Atualização do Valora</span>
-              <h2 id="app-update-title">Nova versão disponível</h2>
-              <p>
-                {update.version
-                  ? `A versão ${update.version} está pronta para instalar.`
-                  : "Uma nova versão do Valora está pronta para instalar."}
-              </p>
-              <small>
-                Versão atual: {update.currentVersion}. A atualização é baixada e
-                verificada antes da instalação.
-              </small>
-            </div>
-
-            {error && <div className="app-update-error">{error}</div>}
-
-            <div className="app-update-actions">
-              <button
-                type="button"
-                className="app-update-later"
-                onClick={() => setUpdate(null)}
-                disabled={installing}
-              >
-                Agora não
-              </button>
-              <button
-                type="button"
-                className="app-update-install"
-                onClick={() => void install()}
-                disabled={installing}
-              >
-                {installing ? "Preparando atualização..." : "Atualizar Valora"}
-              </button>
-            </div>
-          </section>
-        </div>
-      )}
+      <Dialog
+        open={Boolean(update)}
+        size="sm"
+        title="Nova versão disponível"
+        description={
+          update?.version
+            ? `A versão ${update.version} está pronta para instalar.`
+            : "Uma nova versão do Valora está pronta para instalar."
+        }
+        busy={installing}
+        closeOnBackdrop={false}
+        onClose={() => setUpdate(null)}
+        actions={
+          <>
+            <button type="button" className="ghost" onClick={() => setUpdate(null)} disabled={installing}>
+              Agora não
+            </button>
+            <button
+              type="button"
+              className="primary"
+              onClick={() => void install()}
+              disabled={installing}
+              aria-busy={installing || undefined}
+            >
+              {installing ? "Preparando atualização..." : "Atualizar Valora"}
+            </button>
+          </>
+        }
+      >
+        <p className="dialog-text">
+          Você está na versão {update?.currentVersion}. A atualização é baixada e verificada antes da
+          instalação. Seus dados não mudam.
+        </p>
+        {error && <Notice tone="error" title="Não foi possível atualizar">{error}</Notice>}
+      </Dialog>
     </>
   );
 }

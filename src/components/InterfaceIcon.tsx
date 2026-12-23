@@ -1,27 +1,71 @@
-// TSX · InterfaceIcon.tsx · decorative interface vectors · Windows/WebView2 · React
-type InterfaceIconName = "plus" | "bank" | "link" | "upload" | "sync" | "reconcile" | "rules" | "help" | "sparkle" | "close" | "chevron-right" | "chevron-left" | "chevron-down" | "subitem" | "trash" | "calendar";
+// TSX · InterfaceIcon.tsx · the one icon family of the interface · Windows/WebView2 · React
+
+const circle = (x: number, y: number, r: number) =>
+  `M${x - r} ${y}a${r} ${r} 0 1 0 ${r * 2} 0a${r} ${r} 0 1 0 ${-r * 2} 0`;
+
+/** 24px grid, one stroke weight, round ends. Live area 3.5–20.5 so every icon has the same optical size. */
+const icons = {
+  // Modules
+  home: "M3.75 10.75 12 4l8.25 6.75M5.75 9.25V19.5h12.5V9.25M9.75 19.5V14h4.5v5.5",
+  bell: "M6 10a6 6 0 0 1 12 0c0 4.6 1.9 6 1.9 6H4.1S6 14.6 6 10ZM10 19.25a2.2 2.2 0 0 0 4 0",
+  sparkle: "M10.5 4.25 12.3 9.2l4.95 1.8-4.95 1.8-1.8 4.95-1.8-4.95L3.75 11 8.7 9.2ZM18.25 15.5v4M16.25 17.5h4",
+  transactions: "M4 8.25h15.5M16.25 5l3.25 3.25-3.25 3.25M20 15.75H4.5M7.75 12.5 4.5 15.75 7.75 19",
+  payable: `${circle(12, 12, 8.5)}M9.25 14.75l5.5-5.5M10.25 9.25h4.5v4.5`,
+  receivable: `${circle(12, 12, 8.5)}M14.75 9.25l-5.5 5.5M13.75 14.75h-4.5v-4.5`,
+  wallet: "M17 8V6.5A1.5 1.5 0 0 0 15.5 5h-9A2.5 2.5 0 0 0 4 7.5V17a2.5 2.5 0 0 0 2.5 2.5h11A2.5 2.5 0 0 0 20 17v-6.5A2.5 2.5 0 0 0 17.5 8h-11A2.5 2.5 0 0 1 4 7.5M16 13.75h.01",
+  card: "M6 5.5h12A2.5 2.5 0 0 1 20.5 8v8a2.5 2.5 0 0 1-2.5 2.5H6A2.5 2.5 0 0 1 3.5 16V8A2.5 2.5 0 0 1 6 5.5ZM3.5 10h17M7 14.75h3.5",
+  repeat: "M17 3.75 20 6.75l-3 3M4 11.5v-1a3.75 3.75 0 0 1 3.75-3.75H20M7 20.25 4 17.25l3-3M20 12.5v1a3.75 3.75 0 0 1-3.75 3.75H4",
+  bank: "M3.75 9.5 12 4.25l8.25 5.25ZM6.25 12.25v4.5M10 12.25v4.5M14 12.25v4.5M17.75 12.25v4.5M4 19.5h16",
+  reconcile: "M4 6.5h9M4 12h5.5M4 17.5h5M12.75 14.5l2.75 2.75L20.25 11.5",
+  target: `${circle(12, 12, 8.5)}${circle(12, 12, 4.5)}M12 12h.01`,
+  closing: "M6.5 5.5h11A2.5 2.5 0 0 1 20 8v9.5a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 17.5V8a2.5 2.5 0 0 1 2.5-2.5ZM8 3.75v3.5M16 3.75v3.5M4 10h16M9 14.75l2.1 2.1 4-4",
+  chart: "M4.25 4.25V17a2.5 2.5 0 0 0 2.5 2.5h13M9 15.5v-3.75M13 15.5V8M17 15.5v-5.75",
+  document: "M13.5 3.75H8A2.5 2.5 0 0 0 5.5 6.25v11.5a2.5 2.5 0 0 0 2.5 2.5h8a2.5 2.5 0 0 0 2.5-2.5v-9ZM13.5 3.75v5h5M9 13h6M9 16.5h4",
+  tag: "M4 5.75v5a2 2 0 0 0 .6 1.4l6.9 6.9a2 2 0 0 0 2.8 0l4.75-4.75a2 2 0 0 0 0-2.8l-6.9-6.9a2 2 0 0 0-1.4-.6h-5A1.75 1.75 0 0 0 4 5.75ZM8.25 8.25h.01",
+  pie: "M19.75 14A8.25 8.25 0 1 1 10 4.25V14ZM14 3.75A6.75 6.75 0 0 1 20.25 10H14Z",
+  person: `${circle(12, 8.25, 3.75)}M4.75 19.75a7.25 7.25 0 0 1 14.5 0`,
+  truck: "M5.25 16.75H3.75V6.5h10.5v10.25H9M14.25 9.75h3.25l2.75 3.25v3.75h-1.5M15 16.75h-.75M5.25 17a1.9 1.9 0 1 0 3.75 0 1.9 1.9 0 1 0-3.75 0M15 17a1.9 1.9 0 1 0 3.75 0A1.9 1.9 0 1 0 15 17",
+  people: `${circle(9, 8.5, 3.25)}M3.25 19.25a5.75 5.75 0 0 1 11.5 0M15.5 5.55a3.25 3.25 0 0 1 0 5.9M17.5 14.1a5.75 5.75 0 0 1 3.25 5.15`,
+  shield: "M12 3.75 5.25 6.25v5.25c0 4 2.7 7.1 6.75 8.75 4.05-1.65 6.75-4.75 6.75-8.75V6.25ZM9 12l2.2 2.2 3.9-4.2",
+  settings: `${circle(12, 12, 2.6)}${circle(12, 12, 6.4)}M12 3.5v2.1M12 18.4v2.1M3.5 12h2.1M18.4 12h2.1M6 6l1.5 1.5M16.5 16.5 18 18M6 18l1.5-1.5M16.5 7.5 18 6`,
+
+  // Actions
+  plus: "M12 5v14M5 12h14",
+  check: "M5 12.5 9.75 17.25 19 7.5",
+  close: "M6.5 6.5l11 11M17.5 6.5l-11 11",
+  search: `${circle(10.75, 10.75, 6)}M15.25 15.25 19.75 19.75`,
+  sync: "M20 11a8 8 0 0 0-14.3-3.9L4 9M4 4.75V9h4.25M4 13a8 8 0 0 0 14.3 3.9L20 15M20 19.25V15h-4.25",
+  upload: "M12 15.5V4.75M7.75 8.75 12 4.5l4.25 4.25M4.5 15.5v1.75a2.25 2.25 0 0 0 2.25 2.25h10.5a2.25 2.25 0 0 0 2.25-2.25V15.5",
+  download: "M12 4.5v10.75M7.75 11.25 12 15.5l4.25-4.25M4.5 15.5v1.75a2.25 2.25 0 0 0 2.25 2.25h10.5a2.25 2.25 0 0 0 2.25-2.25V15.5",
+  link: "M10.25 13.5a4.25 4.25 0 0 0 6.2.3l2.4-2.4a4.25 4.25 0 0 0-6-6l-1.2 1.15M13.75 10.5a4.25 4.25 0 0 0-6.2-.3l-2.4 2.4a4.25 4.25 0 0 0 6 6l1.2-1.15",
+  attach: "M19.5 11.5 12 19a4.6 4.6 0 0 1-6.5-6.5L13 5a3.1 3.1 0 0 1 4.35 4.35l-7.4 7.4a1.55 1.55 0 0 1-2.2-2.2L14.5 7.8",
+  rules: `M4 7h8M17 7h3M4 17h3M12 17h8${circle(14.5, 7, 2.25)}${circle(9.5, 17, 2.25)}`,
+  trash: "M4.75 7h14.5M9.5 7V4.75h5V7M6.75 7l.8 11a1.6 1.6 0 0 0 1.6 1.5h5.7a1.6 1.6 0 0 0 1.6-1.5l.8-11M10.25 11v4.75M13.75 11v4.75",
+  history: "M4.25 12a7.9 7.9 0 1 0 2.4-5.65L4.25 8.75M4.25 4.5v4.25H8.5M12 8v4.25l3 1.75",
+  send: "M12 19.25V4.75M6 10.75l6-6 6 6",
+  logout: "M13.5 4.5H7A2.5 2.5 0 0 0 4.5 7v10A2.5 2.5 0 0 0 7 19.5h6.5M10 12h10M16.5 8.5 20 12l-3.5 3.5",
+  panel: "M6 4.5h12A2.5 2.5 0 0 1 20.5 7v10a2.5 2.5 0 0 1-2.5 2.5H6A2.5 2.5 0 0 1 3.5 17V7A2.5 2.5 0 0 1 6 4.5ZM9.5 4.5v15",
+
+  // Marks
+  help: `${circle(12, 12, 8.5)}M9.6 9.5a2.45 2.45 0 0 1 4.75.8c0 1.65-2.35 2-2.35 3.45M12 16.75h.01`,
+  calendar: "M6.5 5.5h11A2.5 2.5 0 0 1 20 8v9.5a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 17.5V8a2.5 2.5 0 0 1 2.5-2.5ZM8 3.75v3.5M16 3.75v3.5M4 10h16",
+  inbox: "M4 13.25 6.1 6.6a2.25 2.25 0 0 1 2.15-1.6h7.5a2.25 2.25 0 0 1 2.15 1.6L20 13.25V17a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 17ZM4 13.25h4.4l1.2 2.5h4.8l1.2-2.5H20",
+  lock: "M7 10.75h10a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2ZM8 10.75V8a4 4 0 0 1 8 0v2.75",
+  subitem: "M7 4.5v7.25A3.25 3.25 0 0 0 10.25 15H18M15 12l3 3-3 3",
+  "chevron-right": "m9.5 6 6 6-6 6",
+  "chevron-left": "m14.5 6-6 6 6 6",
+  "chevron-down": "m6 9.5 6 6 6-6",
+  "chevron-up-down": "m8 10 4-4 4 4M8 14l4 4 4-4",
+} as const;
+
+export type InterfaceIconName = keyof typeof icons;
 
 /** These icons accompany visible labels; they never add focus stops or duplicate names. */
 export function InterfaceIcon({ name }: { name: InterfaceIconName }) {
   return (
-    <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor"
-      strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
-      {name === "plus" && <path d="M12 5v14M5 12h14" />}
-      {name === "bank" && <><path d="m12 3-9 5h18ZM5 11v7m5-7v7m4-7v7m5-7v7M3 21h18" /></>}
-      {name === "link" && <><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" /></>}
-      {name === "upload" && <><path d="M6 3h8l4 4v14H6ZM14 3v5h4M12 17v-6m-3 3 3-3 3 3" /></>}
-      {name === "sync" && <><path d="M20 8a8 8 0 0 0-14-2L4 8m0-4v4h4M4 16a8 8 0 0 0 14 2l2-2m0 4v-4h-4" /></>}
-      {name === "reconcile" && <><path d="M4 8h15m-4-4 4 4-4 4M20 16H5m4-4-4 4 4 4" /></>}
-      {name === "rules" && <><path d="M4 6h9m4 0h3M4 12h3m4 0h9M4 18h9m4 0h3" /><circle cx="15" cy="6" r="2" /><circle cx="9" cy="12" r="2" /><circle cx="15" cy="18" r="2" /></>}
-      {name === "sparkle" && <><path d="m12 3 1.2 3.3L16.5 7.5l-3.3 1.2L12 12l-1.2-3.3-3.3-1.2 3.3-1.2L12 3Z" /><path d="m18.5 13 1 2.5L22 16.5l-2.5 1-1 2.5-1-2.5-2.5-1 2.5-1 1-2.5Z" /><path d="m5 14 .7 1.8 1.8.7-1.8.7L5 19l-.7-1.8-1.8-.7 1.8-.7L5 14Z" /></>}
-      {name === "chevron-right" && <path d="m9.5 6 6 6-6 6" />}
-      {name === "chevron-left" && <path d="m14.5 6-6 6 6 6" />}
-      {name === "chevron-down" && <path d="m6 9.5 6 6 6-6" />}
-      {name === "calendar" && <><rect x="3.5" y="5" width="17" height="15.5" rx="3" /><path d="M8 3v4M16 3v4M3.5 10h17M8 14h.01M12 14h.01M16 14h.01M8 17h.01M12 17h.01" /></>}
-      {name === "subitem" && <path d="M7 4v8a3 3 0 0 0 3 3h8m-3-3 3 3-3 3" />}
-      {name === "trash" && <path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l.9 12.5h9.2L17.5 7M10.5 11v5M13.5 11v5" />}
-      {name === "close" && <path d="M6.5 6.5l11 11M17.5 6.5l-11 11" />}
-      {name === "help" && <><circle cx="12" cy="12" r="9" /><path d="M9.5 9a2.5 2.5 0 1 1 4 2c-1 .6-1.5 1-1.5 2M12 16h.01" /></>}
+    <svg className="icon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor"
+      strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+      <path d={icons[name]} />
     </svg>
   );
 }

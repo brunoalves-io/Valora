@@ -1,4 +1,4 @@
-// TSX · DateInput.tsx · native date field with a glass calendar popover · React
+// TSX · DateInput.tsx · native date field with our own calendar · React
 import {
   useEffect,
   useLayoutEffect,
@@ -22,7 +22,7 @@ type Ymd = { year: number; month: number; day: number };
 
 const WEEKDAYS = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
 const SHORT_MONTHS = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"];
-/** Clickable width (px) at the right edge of the field: the restyled calendar icon (glass.css §24). */
+/** Clickable width (px) at the right edge of the field: the restyled calendar icon (system.css §9). */
 const TRIGGER_ZONE = 34;
 const GAP = 8;
 const EDGE = 8;
@@ -94,7 +94,7 @@ function commitNativeValue(input: HTMLInputElement, value: string) {
 }
 
 /**
- * Date field whose calendar opens from its icon (or Alt+↓ / F4) as a glass popover
+ * Date field whose calendar opens from its icon (or Alt+↓ / F4) as a popover
  * in the top layer, so cards and dialogs never clip it.
  * Calendar keys: arrows move by day/week, Home/End go to the week's start/end,
  * PageUp/PageDown change the month (with Shift, the year), Enter selects, Esc closes.

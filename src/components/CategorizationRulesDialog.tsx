@@ -1,6 +1,7 @@
+// TSX · CategorizationRulesDialog.tsx · rules that name the category of bank movements · React
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { ConfirmDialog } from "./ConfirmDialog";
-import { useDialogFocus } from "./useDialogFocus";
+import { Badge, Dialog, Flow, Notice, plural } from "./ui";
 import { useCompany } from "../contexts/CompanyContext";
 import { supabase } from "../lib/supabase";
 import {
@@ -31,11 +32,6 @@ const modeLabels: Record<CategorizationRule["match_mode"], string> = {
   exact: "É exatamente",
 };
 
-const typeLabels = {
-  income: "Receita",
-  expense: "Despesa",
-} as const;
-
 export function CategorizationRulesDialog({
   open,
   categories,
@@ -51,19 +47,6 @@ export function CategorizationRulesDialog({
   const [saving, setSaving] = useState(false);
   const [busyRuleId, setBusyRuleId] = useState("");
   const [error, setError] = useState("");
-  useEffect(() => {
-    if (!open || pendingDelete) return;
-
-    function handleEscape(event: KeyboardEvent) {
-      if (event.key === "Escape" && !saving && !busyRuleId) {
-        event.preventDefault();
-        onClose();
-      }
-    }
-
-    window.addEventListener("keydown", handleEscape);
-    return () => window.removeEventListener("keydown", handleEscape);
-  }, [open, pendingDelete, saving, busyRuleId, onClose]);
 
   const [form, setForm] = useState({
     pattern: "",
@@ -105,9 +88,6 @@ export function CategorizationRulesDialog({
           : compatible[0]?.id ?? "",
     });
   }, [open, initialDraft, categories]);
-
-  const dialogRef = useDialogFocus(open);
-  if (!open) return null;
 
   function resetForm() {
     const firstExpense = categories.find(
@@ -257,258 +237,221 @@ export function CategorizationRulesDialog({
 
   return (
     <>
-      <div className="categorization-rules-backdrop" role="presentation">
-        <section
-          className="categorization-rules-dialog"
-          role="dialog"
-          ref={dialogRef}
-          tabIndex={-1}
-          aria-modal="true"
-          aria-labelledby="categorization-rules-title"
-        >
-          <header className="categorization-rules-header">
+      <Dialog
+        open={open}
+        size="lg"
+        title="Regras de categorização"
+        description="Diga ao Valora qual categoria sugerir quando uma palavra aparecer no extrato."
+        busy={saving || Boolean(busyRuleId)}
+        closeOnBackdrop={!form.pattern.trim() && !editingId}
+        onClose={onClose}
+      >
+        <form className="categorization-rule-form dialog-section" onSubmit={submit}>
+          <div className="dialog-section-heading">
             <div>
-              <span>Organização automática</span>
-              <h2 id="categorization-rules-title">Regras de categorização</h2>
-              <p>
-                Defina padrões para o Valora classificar movimentações bancárias de forma consistente.
-              </p>
+              <h3>{editingId ? "Editar regra" : "Nova regra"}</h3>
+              <p>Regras valem mais que as sugestões aprendidas pelo histórico.</p>
             </div>
-            <button
-              type="button"
-              className="categorization-rules-close"
-              onClick={onClose}
-              aria-label="Fechar"
-              title="Fechar"
-            >
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M6 6 18 18" />
-                <path d="M18 6 6 18" />
-              </svg>
-            </button>
-          </header>
-
-          <div className="categorization-rules-body">
-            <form className="categorization-rule-form" onSubmit={submit}>
-              <div className="categorization-rule-form-heading">
-                <div>
-                  <strong>{editingId ? "Editar regra" : "Nova regra"}</strong>
-                  <span>
-                    Regras têm prioridade sobre sugestões aprendidas pelo histórico.
-                  </span>
-                </div>
-                {editingId && (
-                  <button type="button" className="ghost" onClick={resetForm}>
-                    Nova regra
-                  </button>
-                )}
-              </div>
-
-              <div className="categorization-rule-grid">
-                <label className="categorization-rule-pattern">
-                  Padrão da descrição
-                  <input
-                    value={form.pattern}
-                    onChange={(event) =>
-                      setForm((current) => ({
-                        ...current,
-                        pattern: event.target.value,
-                      }))
-                    }
-                    placeholder="Ex.: enel, uber, claro internet"
-                    maxLength={180}
-                    required
-                    disabled={!canManage || saving}
-                  />
-                  <small>
-                    Prefira o nome do estabelecimento ou uma expressão estável.
-                  </small>
-                </label>
-
-                <label>
-                  Quando a descrição
-                  <select
-                    value={form.match_mode}
-                    onChange={(event) =>
-                      setForm((current) => ({
-                        ...current,
-                        match_mode: event.target
-                          .value as CategorizationRule["match_mode"],
-                      }))
-                    }
-                    disabled={!canManage || saving}
-                  >
-                    <option value="contains">Contém</option>
-                    <option value="starts_with">Começa com</option>
-                    <option value="exact">É exatamente</option>
-                  </select>
-                </label>
-
-                <label>
-                  Tipo
-                  <select
-                    value={form.transaction_type}
-                    onChange={(event) => {
-                      const transactionType = event.target.value as
-                        | "income"
-                        | "expense";
-                      const compatible = categories.filter(
-                        (category) =>
-                          category.active !== false &&
-                          (category.type === transactionType ||
-                            category.type === "both"),
-                      );
-
-                      setForm((current) => ({
-                        ...current,
-                        transaction_type: transactionType,
-                        category_id: compatible.some(
-                          (category) => category.id === current.category_id,
-                        )
-                          ? current.category_id
-                          : compatible[0]?.id ?? "",
-                      }));
-                    }}
-                    disabled={!canManage || saving}
-                  >
-                    <option value="expense">Despesa</option>
-                    <option value="income">Receita</option>
-                  </select>
-                </label>
-
-                <label>
-                  Categoria
-                  <select
-                    value={form.category_id}
-                    onChange={(event) =>
-                      setForm((current) => ({
-                        ...current,
-                        category_id: event.target.value,
-                      }))
-                    }
-                    disabled={!canManage || saving}
-                    required
-                  >
-                    <option value="">Selecione</option>
-                    {availableCategories.map((category) => (
-                      <option key={category.id} value={category.id}>
-                        {category.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              </div>
-
-              {error && <div className="form-alert error">{error}</div>}
-
-              <div className="categorization-rule-form-actions">
-                <span>
-                  {canManage
-                    ? "A regra será aplicada às próximas sugestões desta empresa."
-                    : "Seu perfil pode visualizar, mas não alterar regras."}
-                </span>
-                <button
-                  type="submit"
-                  className="primary"
-                  disabled={!canManage || saving}
-                >
-                  {saving
-                    ? "Salvando..."
-                    : editingId
-                      ? "Salvar alterações"
-                      : "Criar regra"}
-                </button>
-              </div>
-            </form>
-
-            <div className="categorization-rules-list">
-              <div className="categorization-rules-list-heading">
-                <div>
-                  <strong>Regras cadastradas</strong>
-                  <span>
-                    {rules.length} regra{rules.length === 1 ? "" : "s"} nesta empresa
-                  </span>
-                </div>
-              </div>
-
-              {rules.length === 0 ? (
-                <div className="categorization-rules-empty">
-                  <strong>Nenhuma regra criada</strong>
-                  <span>
-                    Você pode criar uma manualmente ou partir de uma sugestão na conciliação.
-                  </span>
-                </div>
-              ) : (
-                <div className="categorization-rules-table-wrap">
-                  <table className="categorization-rules-table">
-                    <thead>
-                      <tr>
-                        <th>Padrão</th>
-                        <th>Condição</th>
-                        <th>Tipo</th>
-                        <th>Categoria</th>
-                        <th>Status</th>
-                        <th />
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {rules.map((rule) => (
-                        <tr key={rule.id}>
-                          <td>
-                            <strong>{rule.pattern}</strong>
-                          </td>
-                          <td>{modeLabels[rule.match_mode]}</td>
-                          <td>{typeLabels[rule.transaction_type]}</td>
-                          <td>{categoryMap.get(rule.category_id) ?? "Categoria removida"}</td>
-                          <td>
-                            <span
-                              className={
-                                rule.active
-                                  ? "categorization-rule-status active"
-                                  : "categorization-rule-status"
-                              }
-                            >
-                              {rule.active ? "Ativa" : "Pausada"}
-                            </span>
-                          </td>
-                          <td className="right">
-                            <div className="record-actions right">
-                              <button
-                                type="button"
-                                className="table-action edit"
-                                onClick={() => editRule(rule)}
-                                disabled={!canManage || Boolean(busyRuleId)}
-                              >
-                                Editar
-                              </button>
-                              <button
-                                type="button"
-                                className="table-action"
-                                onClick={() => void toggleRule(rule)}
-                                disabled={!canManage || Boolean(busyRuleId)}
-                              >
-                                {rule.active ? "Pausar" : "Ativar"}
-                              </button>
-                              <button
-                                type="button"
-                                className="table-action danger"
-                                onClick={() => setPendingDelete(rule)}
-                                disabled={!canManage || Boolean(busyRuleId)}
-                              >
-                                Excluir
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </div>
+            {editingId && (
+              <button type="button" className="text-button" onClick={resetForm}>
+                Cancelar edição
+              </button>
+            )}
           </div>
+
+          <div className="categorization-rule-grid form-grid">
+            <label className="col-3">
+              Quando a descrição
+              <select
+                value={form.match_mode}
+                onChange={(event) =>
+                  setForm((current) => ({
+                    ...current,
+                    match_mode: event.target
+                      .value as CategorizationRule["match_mode"],
+                  }))
+                }
+                disabled={!canManage || saving}
+              >
+                <option value="contains">Contém</option>
+                <option value="starts_with">Começa com</option>
+                <option value="exact">É exatamente</option>
+              </select>
+            </label>
+
+            <label className="col-9">
+              Padrão da descrição
+              <input
+                value={form.pattern}
+                data-autofocus
+                onChange={(event) =>
+                  setForm((current) => ({
+                    ...current,
+                    pattern: event.target.value,
+                  }))
+                }
+                placeholder="Ex.: enel, uber, claro internet"
+                maxLength={180}
+                required
+                disabled={!canManage || saving}
+              />
+              <small>
+                Prefira o nome do estabelecimento ou uma expressão que não muda.
+              </small>
+            </label>
+
+            <label className="col-3">
+              Tipo
+              <select
+                value={form.transaction_type}
+                onChange={(event) => {
+                  const transactionType = event.target.value as
+                    | "income"
+                    | "expense";
+                  const compatible = categories.filter(
+                    (category) =>
+                      category.active !== false &&
+                      (category.type === transactionType ||
+                        category.type === "both"),
+                  );
+
+                  setForm((current) => ({
+                    ...current,
+                    transaction_type: transactionType,
+                    category_id: compatible.some(
+                      (category) => category.id === current.category_id,
+                    )
+                      ? current.category_id
+                      : compatible[0]?.id ?? "",
+                  }));
+                }}
+                disabled={!canManage || saving}
+              >
+                <option value="expense">Despesa</option>
+                <option value="income">Receita</option>
+              </select>
+            </label>
+
+            <label className="col-9">
+              Sugerir a categoria
+              <select
+                value={form.category_id}
+                onChange={(event) =>
+                  setForm((current) => ({
+                    ...current,
+                    category_id: event.target.value,
+                  }))
+                }
+                disabled={!canManage || saving}
+                required
+              >
+                <option value="">Selecione</option>
+                {availableCategories.map((category) => (
+                  <option key={category.id} value={category.id}>
+                    {category.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+
+          {error && <Notice tone="error">{error}</Notice>}
+
+          <div className="categorization-rule-form-actions form-actions">
+            <span className="form-note">
+              {canManage
+                ? "A regra vale para as próximas sugestões desta empresa."
+                : "Seu perfil pode consultar, mas não alterar regras."}
+            </span>
+            <button
+              type="submit"
+              className="primary"
+              disabled={!canManage || saving}
+              aria-busy={saving || undefined}
+            >
+              {saving
+                ? "Salvando..."
+                : editingId
+                  ? "Salvar alterações"
+                  : "Criar regra"}
+            </button>
+          </div>
+        </form>
+
+        <section className="dialog-section" aria-labelledby="categorization-list-title">
+          <div className="dialog-section-heading">
+            <h3 id="categorization-list-title">Regras cadastradas</h3>
+            {rules.length > 0 && <span>{plural(rules.length, "regra", "regras")}</span>}
+          </div>
+
+          {rules.length === 0 ? (
+            <div className="categorization-rules-empty empty-inline">
+              <span>
+                Nenhuma regra ainda. Crie uma acima ou parta de uma sugestão na conciliação.
+              </span>
+            </div>
+          ) : (
+            <div className="table-scroll dialog-table">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Padrão</th>
+                    <th>Tipo</th>
+                    <th>Categoria</th>
+                    <th>Situação</th>
+                    <th><span className="visually-hidden">Ações</span></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rules.map((rule) => (
+                    <tr key={rule.id} className={rule.active ? undefined : "is-muted"}>
+                      <td>
+                        <strong>{rule.pattern}</strong>
+                        <span className="cell-subtitle">{modeLabels[rule.match_mode]}</span>
+                      </td>
+                      <td><Flow type={rule.transaction_type} /></td>
+                      <td>{categoryMap.get(rule.category_id) ?? "Categoria removida"}</td>
+                      <td>
+                        <Badge tone={rule.active ? "success" : "neutral"}>
+                          {rule.active ? "Ativa" : "Pausada"}
+                        </Badge>
+                      </td>
+                      <td>
+                        <div className="record-actions">
+                          <button
+                            type="button"
+                            className="table-action"
+                            onClick={() => editRule(rule)}
+                            disabled={!canManage || Boolean(busyRuleId)}
+                          >
+                            Editar
+                          </button>
+                          <button
+                            type="button"
+                            className="table-action"
+                            onClick={() => void toggleRule(rule)}
+                            disabled={!canManage || Boolean(busyRuleId)}
+                          >
+                            {rule.active ? "Pausar" : "Ativar"}
+                          </button>
+                          <button
+                            type="button"
+                            className="table-action danger"
+                            onClick={() => setPendingDelete(rule)}
+                            disabled={!canManage || Boolean(busyRuleId)}
+                          >
+                            Excluir
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </section>
-      </div>
+      </Dialog>
 
       <ConfirmDialog
         open={Boolean(pendingDelete)}

@@ -1,6 +1,7 @@
-
+// TSX · CostCentersPage.tsx · areas and projects that split the result · React
 import { useEffect, useState, type FormEvent } from "react";
 import { ConfirmDialog } from "./ConfirmDialog";
+import { Badge, EmptyState, LoadErrorState, LoadingState, Notice, PageHeader } from "./ui";
 import { useCompany } from "../contexts/CompanyContext";
 import { supabase } from "../lib/supabase";
 import { getDeleteErrorMessage } from "../lib/deleteErrors";
@@ -156,29 +157,31 @@ export function CostCentersPage() {
     await load();
   }
 
+  const loadFailed = Boolean(error) && !loading && !showForm && items.length === 0;
+
   return (
     <>
-      <header className="page-header split">
-        <div>
-          <p className="eyebrow">Organização</p>
-          <h1>Centros de custo</h1>
-          <p>Separe gastos e resultados por área, obra, empreendimento ou projeto.</p>
-        </div>
-        <button
-          className="primary"
-          onClick={() => {
-            if (showForm) resetForm();
-            else openNewCostCenter();
-          }}
-        >
-          {showForm ? "Fechar" : <><span className="button-plus">+</span> Novo centro</>}
-        </button>
-      </header>
+      <PageHeader
+        title="Centros de custo"
+        description="Separe gastos e resultados por área, obra, empreendimento ou projeto."
+        actions={
+          <button
+            type="button"
+            className={showForm ? "ghost write-action" : "primary"}
+            onClick={() => {
+              if (showForm) resetForm();
+              else openNewCostCenter();
+            }}
+          >
+            {showForm ? "Fechar" : <><span className="button-plus">+</span> Novo centro</>}
+          </button>
+        }
+      />
 
       {showForm && (
-        <form className="panel simple-form" onSubmit={submit}>
-          <div className="form-heading">
-            <div>
+        <form className="panel form-panel" onSubmit={submit}>
+          <div className="form-section">
+            <div className="form-section-heading">
               <h2>{editingId ? "Editar centro de custo" : "Novo centro de custo"}</h2>
               <p>
                 {editingId
@@ -186,59 +189,84 @@ export function CostCentersPage() {
                   : "Ex.: Administrativo, Marketing ou Loteamento A."}
               </p>
             </div>
+            <div className="form-grid">
+              <label className="col-5">
+                Nome
+                <input value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} placeholder="Ex.: Administrativo" required />
+              </label>
+              <label className="col-7">
+                Descrição
+                <input value={form.description} onChange={(event) => setForm({ ...form, description: event.target.value })} placeholder="Opcional" />
+              </label>
+            </div>
           </div>
-          <div className="simple-form-grid cost-center-form-grid">
-            <label>
-              Nome
-              <input value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} placeholder="Ex.: Administrativo" required />
-            </label>
-            <label>
-              Descrição
-              <input value={form.description} onChange={(event) => setForm({ ...form, description: event.target.value })} placeholder="Opcional" />
-            </label>
-          </div>
-          {error && <div className="form-alert error">{error}</div>}
+          {error && <Notice tone="error">{error}</Notice>}
           <div className="form-actions">
             <button type="button" className="ghost" onClick={resetForm}>Cancelar</button>
-            <button className="primary" disabled={saving}>
+            <button className="primary" disabled={saving} aria-busy={saving || undefined}>
               {saving ? "Salvando..." : editingId ? "Salvar alterações" : "Salvar centro"}
             </button>
           </div>
         </form>
       )}
 
-      {!showForm && error && <div className="form-alert error page-alert">{error}</div>}
+      {!showForm && !loadFailed && error && <Notice tone="error">{error}</Notice>}
 
-      <section className="management-grid">
+      <section className="panel table-panel">
         {loading ? (
-          <div className="panel empty-state">Carregando centros de custo...</div>
+          <LoadingState label="Carregando centros de custo" rows={4} />
+        ) : loadFailed ? (
+          <LoadErrorState title="Não foi possível carregar os centros de custo" message={error} onRetry={() => void load()} />
         ) : items.length === 0 ? (
-          <div className="panel empty-state"><strong>Nenhum centro de custo ainda.</strong><span>Crie o primeiro para começar a separar seus resultados.</span></div>
+          <EmptyState
+            icon="pie"
+            title="Nenhum centro de custo ainda"
+            action={!showForm && (
+              <button type="button" className="ghost write-action" onClick={openNewCostCenter}>Criar primeiro centro</button>
+            )}
+          >
+            Centros de custo mostram quanto cada área, obra ou projeto gasta e rende dentro da empresa.
+          </EmptyState>
         ) : (
-          items.map((item) => (
-            <article className={item.active ? "management-card" : "management-card inactive"} key={item.id}>
-              <div>
-                <span className={item.active ? "status-badge active" : "status-badge"}>{item.active ? "Ativo" : "Inativo"}</span>
-                <h2>{item.name}</h2>
-                <p>{item.description || "Sem descrição."}</p>
-              </div>
-              <div className="record-actions">
-                <button className="table-action edit" onClick={() => editCostCenter(item)}>
-                  Editar
-                </button>
-                <button className="table-action" onClick={() => void toggleActive(item)}>
-                  {item.active ? "Desativar" : "Reativar"}
-                </button>
-                <button
-                  className="table-action danger"
-                  onClick={() => requestDeleteCostCenter(item)}
-                  disabled={deletingId === item.id}
-                >
-                  {deletingId === item.id ? "Excluindo..." : "Excluir"}
-                </button>
-              </div>
-            </article>
-          ))
+          <div className="table-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>Centro de custo</th><th>Situação</th>
+                  <th><span className="visually-hidden">Ações</span></th>
+                </tr>
+              </thead>
+              <tbody>
+                {items.map((item) => (
+                  <tr className={item.active ? "management-card" : "management-card is-muted"} key={item.id}>
+                    <td className="cell-wide">
+                      <strong>{item.name}</strong>
+                      <span className="cell-subtitle">{item.description || "Sem descrição"}</span>
+                    </td>
+                    <td><Badge tone={item.active ? "success" : "neutral"}>{item.active ? "Ativo" : "Inativo"}</Badge></td>
+                    <td>
+                      <div className="record-actions">
+                        <button type="button" className="table-action" onClick={() => editCostCenter(item)}>
+                          Editar
+                        </button>
+                        <button type="button" className="table-action" onClick={() => void toggleActive(item)}>
+                          {item.active ? "Desativar" : "Reativar"}
+                        </button>
+                        <button
+                          type="button"
+                          className="table-action danger"
+                          onClick={() => requestDeleteCostCenter(item)}
+                          disabled={deletingId === item.id}
+                        >
+                          {deletingId === item.id ? "Excluindo..." : "Excluir"}
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </section>
       <ConfirmDialog

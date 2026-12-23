@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { InterfaceIcon } from "./InterfaceIcon";
 import { StatusIcon } from "./StatusIcon";
+import { Notice } from "./ui";
 
 export type AITransactionDraft = {
   type: "income" | "expense" | null;
@@ -71,17 +72,11 @@ function formatDate(value: string | null | undefined) {
   return new Date(value + "T12:00:00").toLocaleDateString("pt-BR");
 }
 
-function Field({
-  label,
-  children,
-}: {
-  label: string;
-  children: ReactNode;
-}) {
+function Field({ label, children, empty }: { label: string; children: ReactNode; empty?: boolean }) {
   return (
-    <div className="ai-operation-field">
-      <span>{label}</span>
-      <strong>{children}</strong>
+    <div data-empty={empty || undefined}>
+      <dt>{label}</dt>
+      <dd>{children}</dd>
     </div>
   );
 }
@@ -119,70 +114,54 @@ export function AIOperationCard({
       ? "Nova receita recorrente"
       : "Nova despesa recorrente";
 
-  const statusLabel =
-    status === "confirmed"
-      ? "Confirmada"
-      : status === "cancelled"
-        ? "Cancelada"
-        : status === "failed"
-          ? "Falhou"
-          : "Aguardando confirmação";
+  // The band on top says what this is: an action still waiting, already done, or dropped.
+  const state = {
+    proposed: { icon: "lock" as const, title: "Aguardando sua confirmação", text: "Nada foi registrado ainda." },
+    confirmed: { icon: "check" as const, title: "Confirmada", text: isTransaction ? "O lançamento foi registrado." : "A recorrência foi registrada." },
+    cancelled: { icon: "close" as const, title: "Cancelada", text: "Nada foi registrado." },
+    failed: { icon: "help" as const, title: "Falhou", text: "A ação não foi concluída." },
+  }[status];
 
   const confidenceLabel =
     draft.confidence === "high"
-      ? "Alta confiança"
+      ? "Alta confiança na leitura"
       : draft.confidence === "medium"
-        ? "Confiança média"
-        : "Baixa confiança";
+        ? "Confiança média na leitura"
+        : "Baixa confiança na leitura";
 
   return (
-    <section className={"ai-operation-card " + status}>
-      <header className="ai-operation-card-header">
-        <span className={"ai-operation-icon " + (draft.type ?? "review")} aria-hidden="true">
-          {isTransaction ? (
-            <StatusIcon kind={draft.type === "income" ? "flow-in" : "flow-out"} />
-          ) : (
-            <InterfaceIcon name="sync" />
-          )}
-        </span>
-        <div className="ai-operation-heading">
-          <span className="ai-operation-kicker">
-            {isTransaction ? "Ação financeira" : "Automação financeira"}
-          </span>
+    <section className="ai-operation" data-status={status} aria-label={`${title}: ${state.title}`}>
+      <div className="ai-operation-state">
+        <InterfaceIcon name={state.icon} />
+        <strong>{state.title}</strong>
+        <span>{state.text}</span>
+      </div>
+
+      <header className="ai-operation-header">
+        <div>
           <h3>{title}</h3>
           <p>{draft.summary || "Revise os dados antes de confirmar."}</p>
         </div>
-        <div className="ai-operation-card-badges">
-          <span className={"confidence " + draft.confidence}>
-            {confidenceLabel}
-          </span>
-          <span className={"status " + status}>{statusLabel}</span>
-        </div>
+        <strong className="ai-operation-amount" data-type={draft.type ?? undefined}>
+          {draft.type && <StatusIcon kind={draft.type === "income" ? "flow-in" : "flow-out"} />}
+          {draft.amount ? money.format(draft.amount) : "Valor não informado"}
+        </strong>
       </header>
 
-      <div className="ai-operation-grid">
-        <Field label="Descrição">{draft.description || "Não informada"}</Field>
-        <Field label="Valor">
-          {draft.amount ? money.format(draft.amount) : "Não informado"}
-        </Field>
-        <Field label="Tipo">
-          {draft.type === "income"
-            ? "Receita"
-            : draft.type === "expense"
-              ? "Despesa"
-              : "Revisar"}
-        </Field>
+      <dl className="ai-operation-fields">
+        <Field label="Descrição" empty={!draft.description}>{draft.description || "Não informada"}</Field>
 
         {transactionDraft ? (
           <>
-            <Field label="Data">{formatDate(transactionDraft.due_date)}</Field>
-            <Field label="Status">
-              {transactionDraft.status === "paid" ? "Pago / recebido" : "Pendente"}
+            <Field label="Data" empty={!transactionDraft.due_date}>{formatDate(transactionDraft.due_date)}</Field>
+            <Field label="Situação">
+              {transactionDraft.status === "paid"
+                ? draft.type === "income" ? "Recebido" : "Pago"
+                : "Pendente"}
             </Field>
           </>
         ) : recurrenceDraft ? (
           <>
-            <Field label="Início">{formatDate(recurrenceDraft.start_date)}</Field>
             <Field label="Frequência">
               {recurrenceDraft.frequency === "weekly"
                 ? "Semanal"
@@ -190,10 +169,11 @@ export function AIOperationCard({
                   ? "Mensal"
                   : "Anual"}
               {recurrenceDraft.interval_count > 1
-                ? ` · a cada ${recurrenceDraft.interval_count} ${recurrenceDraft.frequency === "weekly" ? "semanas" : recurrenceDraft.frequency === "monthly" ? "meses" : "anos"}`
+                ? `, a cada ${recurrenceDraft.interval_count} ${recurrenceDraft.frequency === "weekly" ? "semanas" : recurrenceDraft.frequency === "monthly" ? "meses" : "anos"}`
                 : ""}
             </Field>
-            <Field label="Término">
+            <Field label="Início" empty={!recurrenceDraft.start_date}>{formatDate(recurrenceDraft.start_date)}</Field>
+            <Field label="Término" empty={!recurrenceDraft.end_date}>
               {recurrenceDraft.end_date
                 ? formatDate(recurrenceDraft.end_date)
                 : "Sem término"}
@@ -201,20 +181,20 @@ export function AIOperationCard({
           </>
         ) : null}
 
-        <Field label="Conta">
+        <Field label="Conta" empty={!draft.account_id}>
           {nameOrFallback(names.accounts, draft.account_id, "Sem conta definida")}
         </Field>
-        <Field label="Categoria">
+        <Field label="Categoria" empty={!draft.category_id}>
           {nameOrFallback(names.categories, draft.category_id, "Sem categoria")}
         </Field>
-        <Field label="Centro de custo">
+        <Field label="Centro de custo" empty={!draft.cost_center_id}>
           {nameOrFallback(
             names.costCenters,
             draft.cost_center_id,
             "Sem centro de custo",
           )}
         </Field>
-        <Field label={draft.type === "income" ? "Cliente" : "Fornecedor"}>
+        <Field label={draft.type === "income" ? "Cliente" : "Fornecedor"} empty={!draft.partner_id}>
           {nameOrFallback(names.partners, draft.partner_id, "Sem vínculo")}
         </Field>
 
@@ -225,23 +205,29 @@ export function AIOperationCard({
               .join(", ")}
           </Field>
         )}
-      </div>
+      </dl>
 
-      {draft.warnings.length > 0 && (
-        <div className="ai-operation-warnings">
-          {draft.warnings.map((warning) => (
-            <span key={warning}>{warning}</span>
-          ))}
-        </div>
+      {draft.warnings.length > 0 && status === "proposed" && (
+        <Notice tone="warning" title="Confira antes de confirmar">
+          {draft.warnings.length === 1 ? draft.warnings[0] : (
+            <ul>{draft.warnings.map((warning) => <li key={warning}>{warning}</li>)}</ul>
+          )}
+        </Notice>
       )}
 
       {status === "failed" && errorMessage && (
-        <div className="ai-operation-failure">{errorMessage}</div>
+        <Notice tone="error">{errorMessage}</Notice>
       )}
 
-      <footer className="ai-operation-card-footer">
+      {status === "proposed" && !canManage && (
+        <Notice tone="info" title="Seu perfil só permite consultar">
+          Peça a um líder ou administrador para confirmar esta ação.
+        </Notice>
+      )}
+
+      <footer className="ai-operation-footer">
         <small>
-          ID da proposta: {actionId.slice(0, 8)} · Nenhuma alteração acontece sem confirmação.
+          {status === "proposed" && `${confidenceLabel} · `}Proposta {actionId.slice(0, 8)}
         </small>
 
         {status === "proposed" && (
@@ -259,13 +245,9 @@ export function AIOperationCard({
               className="primary"
               onClick={onConfirm}
               disabled={busy || !canManage}
-              title={
-                canManage
-                  ? "Confirmar esta ação"
-                  : "Seu perfil não permite alterações financeiras"
-              }
+              aria-busy={busy || undefined}
             >
-              {busy ? "Processando..." : isTransaction ? "Confirmar lançamento" : "Confirmar recorrência"}
+              {isTransaction ? "Confirmar lançamento" : "Confirmar recorrência"}
             </button>
           </div>
         )}

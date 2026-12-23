@@ -1,4 +1,4 @@
-// TSX · MonthPicker.tsx · glass month selector (replaces the unstylable native month popup) · React
+// TSX · MonthPicker.tsx · month selector (replaces the unstylable native month popup) · React
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { InterfaceIcon } from "./InterfaceIcon";
 
@@ -45,7 +45,7 @@ function displayLabel(value: string) {
 }
 
 /**
- * Month field with a glass popover: a year header and a 4×3 month grid.
+ * Month field with a popover: a year header and a 4×3 month grid.
  * Keyboard: arrows move between months (crossing years), PageUp/PageDown change
  * the year, Home/End jump within the year, Enter/Space select, Escape closes.
  */

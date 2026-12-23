@@ -16,7 +16,9 @@ export function useDialogFocus(open: boolean) {
     };
     const frame = requestAnimationFrame(() => {
       if (!ref.current || !isTopmost() || ref.current.contains(document.activeElement)) return;
-      (visibleControls()[0] ?? ref.current).focus();
+      // The field people came for, when the dialog names one; otherwise the first control.
+      const preferred = ref.current.querySelector<HTMLElement>("[data-autofocus]:not(:disabled)");
+      (preferred ?? visibleControls()[0] ?? ref.current).focus();
     });
     const trap = (event: KeyboardEvent) => {
       if (event.key !== "Tab" || !isTopmost()) return;

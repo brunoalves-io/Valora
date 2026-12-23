@@ -1,7 +1,18 @@
-
+// TSX · AuditPage.tsx · who changed what, and when · React
 import { useEffect, useMemo, useState } from "react";
 import { useCompany } from "../contexts/CompanyContext";
 import { supabase } from "../lib/supabase";
+import { InterfaceIcon } from "./InterfaceIcon";
+import {
+  Badge,
+  EmptyState,
+  LoadErrorState,
+  LoadingState,
+  Notice,
+  PageHeader,
+  plural,
+  type BadgeTone,
+} from "./ui";
 
 type AuditLog = {
   id: string;
@@ -32,6 +43,16 @@ const actionLabels: Record<string, string> = {
   role_changed: "Alterou permissão",
   removed: "Removeu",
   invitation_cancelled: "Cancelou convite",
+};
+
+/** Only what creates or removes something is tinted; ordinary edits stay neutral. */
+const actionTones: Record<string, BadgeTone> = {
+  created: "success",
+  joined: "success",
+  deleted: "danger",
+  removed: "danger",
+  cancelled: "warning",
+  invitation_cancelled: "warning",
 };
 
 const entityLabels: Record<string, string> = {
@@ -174,122 +195,151 @@ export function AuditPage() {
     });
   }, [logs, actionFilter, entityFilter, query, actorNames]);
 
+  const title = "Auditoria";
+  const description = "Veja quem alterou o quê e quando dentro da empresa.";
+
   if (!canViewAudit) {
     return (
-      <section className="panel empty-state">
-        <strong>Área restrita.</strong>
-        <span>Somente Líder e Administrador podem consultar a auditoria.</span>
-      </section>
+      <>
+        <PageHeader title={title} description={description} />
+        <section className="panel table-panel">
+          <EmptyState icon="lock" title="Área restrita">
+            Somente Líder e Administrador podem consultar a auditoria. Peça acesso a quem administra a empresa.
+          </EmptyState>
+        </section>
+      </>
     );
+  }
+
+  const loadFailed = Boolean(error) && !loading && logs.length === 0;
+  const hasFilters = Boolean(query || actionFilter || entityFilter);
+
+  function clearFilters() {
+    setQuery("");
+    setActionFilter("");
+    setEntityFilter("");
   }
 
   return (
     <>
-      <header className="page-header">
-        <div>
-          <p className="eyebrow">Segurança</p>
-          <h1>Auditoria</h1>
-          <p>Veja quem alterou o quê e quando dentro da empresa.</p>
-        </div>
-      </header>
+      <PageHeader
+        title={title}
+        description={description}
+        actions={
+          <button type="button" className="ghost" onClick={() => void load()} disabled={loading}>
+            <InterfaceIcon name="sync" />
+            Atualizar
+          </button>
+        }
+      />
 
-      <section className="panel audit-filters">
-        <input
-          className="table-search"
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          placeholder="Buscar usuário, ação ou registro..."
-        />
-
-        <select
-          value={actionFilter}
-          onChange={(event) => setActionFilter(event.target.value)}
-        >
-          <option value="">Todas as ações</option>
-          {actions.map((action) => (
-            <option key={action} value={action}>
-              {actionLabels[action] ?? action}
-            </option>
-          ))}
-        </select>
-
-        <select
-          value={entityFilter}
-          onChange={(event) => setEntityFilter(event.target.value)}
-        >
-          <option value="">Todos os módulos</option>
-          {entities.map((entity) => (
-            <option key={entity} value={entity}>
-              {entityLabels[entity] ?? entity}
-            </option>
-          ))}
-        </select>
-
-        <button className="ghost" onClick={() => void load()}>
-          Atualizar
-        </button>
-      </section>
-
-      {error && <div className="form-alert error page-alert">{error}</div>}
+      {!loadFailed && error && <Notice tone="error">{error}</Notice>}
 
       <section className="panel table-panel">
-        <div className="panel-title report-panel-title">
-          <div>
-            <h2>Histórico de atividades</h2>
-            <p>Os 300 eventos mais recentes da empresa</p>
+        {!loading && logs.length > 0 && (
+          <div className="toolbar">
+            <div className="toolbar-group">
+              <div className="input-group search-field">
+                <InterfaceIcon name="search" />
+                <input
+                  type="search"
+                  value={query}
+                  onChange={(event) => setQuery(event.target.value)}
+                  placeholder="Buscar pessoa, ação ou registro"
+                  aria-label="Buscar pessoa, ação ou registro"
+                />
+              </div>
+              <select
+                aria-label="Filtrar por ação"
+                value={actionFilter}
+                onChange={(event) => setActionFilter(event.target.value)}
+              >
+                <option value="">Todas as ações</option>
+                {actions.map((action) => (
+                  <option key={action} value={action}>
+                    {actionLabels[action] ?? action}
+                  </option>
+                ))}
+              </select>
+              <select
+                aria-label="Filtrar por módulo"
+                value={entityFilter}
+                onChange={(event) => setEntityFilter(event.target.value)}
+              >
+                <option value="">Todos os módulos</option>
+                {entities.map((entity) => (
+                  <option key={entity} value={entity}>
+                    {entityLabels[entity] ?? entity}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <span className="toolbar-count" role="status" title="A lista guarda os 300 eventos mais recentes">
+              {plural(filteredLogs.length, "evento", "eventos")}
+            </span>
           </div>
-          <span className="report-count">{filteredLogs.length} evento(s)</span>
-        </div>
+        )}
 
         {loading ? (
-          <div className="empty-state">Carregando auditoria...</div>
+          <LoadingState label="Carregando auditoria" rows={9} />
+        ) : loadFailed ? (
+          <LoadErrorState title="Não foi possível carregar a auditoria" message={error} onRetry={() => void load()} />
+        ) : logs.length === 0 ? (
+          <EmptyState icon="shield" title="Nenhum evento registrado">
+            Cada criação, alteração ou exclusão feita na empresa passa a aparecer aqui, com autor e horário.
+          </EmptyState>
         ) : filteredLogs.length === 0 ? (
-          <div className="empty-state">
-            <strong>Nenhum evento encontrado.</strong>
-            <span>Novas ações realizadas após a v0.7.0 aparecerão aqui.</span>
-          </div>
+          <EmptyState
+            icon="search"
+            title="Nada encontrado com estes filtros"
+            action={hasFilters && <button type="button" className="ghost" onClick={clearFilters}>Mostrar tudo</button>}
+          >
+            Mude a busca, a ação ou o módulo para ver outros eventos.
+          </EmptyState>
         ) : (
-          <div className="table-scroll">
-            <table className="audit-table">
+          <div className="table-scroll table-scroll--sticky">
+            <table>
               <thead>
                 <tr>
                   <th>Quando</th>
-                  <th>Usuário</th>
+                  <th>Pessoa</th>
                   <th>Ação</th>
                   <th>Módulo</th>
                   <th>Registro</th>
                 </tr>
               </thead>
               <tbody>
-                {filteredLogs.map((log) => (
-                  <tr key={log.id}>
-                    <td>
-                      <strong>
-                        {new Date(log.created_at).toLocaleDateString("pt-BR")}
-                      </strong>
-                      <small className="cell-subtitle">
-                        {new Date(log.created_at).toLocaleTimeString("pt-BR", {
-                          hour: "2-digit",
-                          minute: "2-digit",
-                        })}
-                      </small>
-                    </td>
-                    <td>
-                      {log.actor_id
-                        ? actorNames.get(log.actor_id) ?? "Usuário removido"
-                        : "Sistema"}
-                    </td>
-                    <td>
-                      <span className={"audit-action " + log.action}>
-                        {actionLabels[log.action] ?? log.action}
-                      </span>
-                    </td>
-                    <td>{entityLabels[log.entity_type] ?? log.entity_type}</td>
-                    <td>
-                      <strong>{describeLog(log)}</strong>
-                    </td>
-                  </tr>
-                ))}
+                {filteredLogs.map((log) => {
+                  const createdAt = new Date(log.created_at);
+
+                  return (
+                    <tr key={log.id}>
+                      <td className="num-date">
+                        {createdAt.toLocaleDateString("pt-BR")}
+                        <small className="cell-subtitle">
+                          {createdAt.toLocaleTimeString("pt-BR", {
+                            hour: "2-digit",
+                            minute: "2-digit",
+                          })}
+                        </small>
+                      </td>
+                      <td>
+                        {log.actor_id
+                          ? actorNames.get(log.actor_id) ?? "Usuário removido"
+                          : "Sistema"}
+                      </td>
+                      <td>
+                        <Badge tone={actionTones[log.action] ?? "neutral"}>
+                          {actionLabels[log.action] ?? log.action}
+                        </Badge>
+                      </td>
+                      <td className="cell-muted">{entityLabels[log.entity_type] ?? log.entity_type}</td>
+                      <td className="cell-wide">
+                        <strong>{describeLog(log)}</strong>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>

@@ -1,7 +1,20 @@
-
+// TSX · RecurrencesPage.tsx · rules that create the next 90 days of entries · React
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { DateInput } from "./DateInput";
+import { InterfaceIcon } from "./InterfaceIcon";
+import {
+  Badge,
+  EmptyState,
+  Flow,
+  LoadErrorState,
+  LoadingState,
+  Metric,
+  MetricStrip,
+  Notice,
+  PageHeader,
+  Segmented,
+} from "./ui";
 import { useCompany } from "../contexts/CompanyContext";
 import { supabase } from "../lib/supabase";
 import { getDeleteErrorMessage } from "../lib/deleteErrors";
@@ -44,6 +57,12 @@ const frequencyLabels: Record<Frequency, string> = {
   weekly: "Semanal",
   monthly: "Mensal",
   yearly: "Anual",
+};
+
+const frequencyUnits: Record<Frequency, [one: string, many: string]> = {
+  weekly: ["semana", "semanas"],
+  monthly: ["mês", "meses"],
+  yearly: ["ano", "anos"],
 };
 
 function parseMoney(value: string) {
@@ -405,52 +424,60 @@ export function RecurrencesPage() {
     await load();
   }
 
+  const loadFailed = Boolean(error) && !loading && !showForm && rules.length === 0;
+
   return (
     <>
-      <header className="page-header split">
-        <div>
-          <p className="eyebrow">Automação financeira</p>
-          <h1>Recorrências</h1>
-          <p>Transforme despesas e receitas repetitivas em previsões automáticas.</p>
-        </div>
-        <div className="header-actions">
-          <button className="ghost" onClick={() => void syncForecast()} disabled={syncing}>
-            {syncing ? "Atualizando..." : "Atualizar 90 dias"}
-          </button>
-          <button
-            className="primary"
-            onClick={() => {
-              if (showForm) resetForm();
-              else openNewRule();
-            }}
-          >
-            {showForm ? "Fechar" : <><span className="button-plus">+</span> Nova recorrência</>}
-          </button>
-        </div>
-      </header>
+      <PageHeader
+        title="Recorrências"
+        description="Transforme despesas e receitas repetitivas em previsões automáticas."
+        actions={
+          <>
+            <button
+              type="button"
+              className="ghost write-action"
+              onClick={() => void syncForecast()}
+              disabled={syncing}
+              aria-busy={syncing || undefined}
+              title="Gera os lançamentos previstos para os próximos 90 dias"
+            >
+              {!syncing && <InterfaceIcon name="sync" />}
+              {syncing ? "Atualizando..." : "Atualizar 90 dias"}
+            </button>
+            <button
+              type="button"
+              className={showForm ? "ghost write-action" : "primary"}
+              onClick={() => {
+                if (showForm) resetForm();
+                else openNewRule();
+              }}
+            >
+              {showForm ? "Fechar" : <><span className="button-plus">+</span> Nova recorrência</>}
+            </button>
+          </>
+        }
+      />
 
-      <section className="compact-metrics">
-        <article className="metric-card">
-          <span>Recorrências ativas</span>
-          <strong>{summary.active}</strong>
-          <small>Regras em execução</small>
-        </article>
-        <article className="metric-card">
-          <span>Receitas mensais fixas</span>
-          <strong>{money.format(summary.monthlyIncome)}</strong>
-          <small>Regras mensais de 1 em 1 mês</small>
-        </article>
-        <article className="metric-card">
-          <span>Despesas mensais fixas</span>
-          <strong>{money.format(summary.monthlyExpense)}</strong>
-          <small>Regras mensais de 1 em 1 mês</small>
-        </article>
-      </section>
+      {!loading && !loadFailed && (
+        <MetricStrip label="Resumo das recorrências">
+          <Metric label="Recorrências ativas" value={summary.active} note="Regras em execução" />
+          <Metric
+            label="Receitas mensais fixas"
+            value={money.format(summary.monthlyIncome)}
+            note="Regras que se repetem todo mês"
+          />
+          <Metric
+            label="Despesas mensais fixas"
+            value={money.format(summary.monthlyExpense)}
+            note="Regras que se repetem todo mês"
+          />
+        </MetricStrip>
+      )}
 
       {showForm && (
-        <form className="panel recurring-form" onSubmit={submit}>
-          <div className="form-heading">
-            <div>
+        <form className="panel form-panel" onSubmit={submit}>
+          <div className="form-section">
+            <div className="form-section-heading">
               <h2>{editingId ? "Editar recorrência" : "Nova recorrência"}</h2>
               <p>
                 {editingId
@@ -458,165 +485,161 @@ export function RecurrencesPage() {
                   : "Os próximos 90 dias serão gerados automaticamente no financeiro."}
               </p>
             </div>
-            <div className="type-toggle">
-              <button
-                type="button"
-                className={form.type === "expense" ? "selected expense" : ""}
-                onClick={() =>
-                  setForm({
-                    ...form,
-                    type: "expense",
-                    category_id: "",
-                    partner_id: "",
-                  })
-                }
-              >
-                Despesa
-              </button>
-              <button
-                type="button"
-                className={form.type === "income" ? "selected income" : ""}
-                onClick={() =>
-                  setForm({
-                    ...form,
-                    type: "income",
-                    category_id: "",
-                    partner_id: "",
-                  })
-                }
-              >
-                Receita
-              </button>
+            <div className="form-grid">
+              <div className="field col-4">
+                <span className="field-label">Tipo</span>
+                <Segmented
+                  label="Tipo"
+                  value={form.type}
+                  options={[
+                    { value: "expense", label: <Flow type="expense" /> },
+                    { value: "income", label: <Flow type="income" /> },
+                  ]}
+                  onChange={(type) => setForm({ ...form, type, category_id: "", partner_id: "" })}
+                />
+              </div>
+              <label className="col-5">
+                Descrição
+                <input
+                  value={form.description}
+                  onChange={(event) => setForm({ ...form, description: event.target.value })}
+                  placeholder={form.type === "expense" ? "Ex.: Aluguel" : "Ex.: Mensalidade do cliente"}
+                  required
+                />
+              </label>
+              <label className="col-3">
+                Valor
+                <span className="input-group">
+                  <span aria-hidden="true">R$</span>
+                  <input
+                    value={form.amount}
+                    onChange={(event) => setForm({ ...form, amount: event.target.value })}
+                    inputMode="decimal"
+                    placeholder="0,00"
+                    required
+                  />
+                </span>
+              </label>
             </div>
           </div>
 
-          <div className="recurring-form-grid">
-            <label className="wide">
-              Descrição
-              <input
-                value={form.description}
-                onChange={(event) => setForm({ ...form, description: event.target.value })}
-                placeholder={form.type === "expense" ? "Ex.: Aluguel" : "Ex.: Mensalidade do cliente"}
-                required
-              />
-            </label>
-            <label>
-              Valor
-              <input
-                value={form.amount}
-                onChange={(event) => setForm({ ...form, amount: event.target.value })}
-                inputMode="decimal"
-                placeholder="0,00"
-                required
-              />
-            </label>
-            <label>
-              Frequência
-              <select
-                value={form.frequency}
-                onChange={(event) =>
-                  setForm({ ...form, frequency: event.target.value as Frequency })
-                }
-              >
-                <option value="weekly">Semanal</option>
-                <option value="monthly">Mensal</option>
-                <option value="yearly">Anual</option>
-              </select>
-            </label>
-            <label>
-              A cada
-              <div className="interval-input">
-                <input
-                  type="number"
-                  min="1"
-                  max="24"
-                  value={form.interval_count}
+          <div className="form-section">
+            <div className="form-section-heading">
+              <h3>Repetição</h3>
+              <p>De quanto em quanto tempo o lançamento nasce. Sem término, a regra continua até ser pausada.</p>
+            </div>
+            <div className="form-grid">
+              <label className="col-3">
+                Frequência
+                <select
+                  value={form.frequency}
                   onChange={(event) =>
-                    setForm({ ...form, interval_count: event.target.value })
+                    setForm({ ...form, frequency: event.target.value as Frequency })
                   }
-                />
-                <span>
-                  {form.frequency === "weekly"
-                    ? "semana(s)"
-                    : form.frequency === "monthly"
-                      ? "mês(es)"
-                      : "ano(s)"}
+                >
+                  <option value="weekly">Semanal</option>
+                  <option value="monthly">Mensal</option>
+                  <option value="yearly">Anual</option>
+                </select>
+              </label>
+              <label className="col-3">
+                A cada
+                <span className="input-group">
+                  <input
+                    type="number"
+                    min="1"
+                    max="24"
+                    value={form.interval_count}
+                    onChange={(event) =>
+                      setForm({ ...form, interval_count: event.target.value })
+                    }
+                  />
+                  <span>{frequencyUnits[form.frequency][Number(form.interval_count) === 1 ? 0 : 1]}</span>
                 </span>
-              </div>
-            </label>
-            <label>
-              Início
-              <DateInput
-                value={form.start_date}
-                onChange={(event) => setForm({ ...form, start_date: event.target.value })}
-                required
-              />
-            </label>
-            <label>
-              Término
-              <DateInput
-                min={form.start_date}
-                value={form.end_date}
-                onChange={(event) => setForm({ ...form, end_date: event.target.value })}
-              />
-            </label>
-            <label>
-              Conta / caixa
-              <select
-                value={form.account_id}
-                onChange={(event) => setForm({ ...form, account_id: event.target.value })}
-              >
-                <option value="">Definir na baixa</option>
-                {accounts.map((account) => (
-                  <option key={account.id} value={account.id}>{account.name}</option>
-                ))}
-              </select>
-            </label>
-            <label>
-              Categoria
-              <select
-                value={form.category_id}
-                onChange={(event) => setForm({ ...form, category_id: event.target.value })}
-              >
-                <option value="">Sem categoria</option>
-                {visibleCategories.map((category) => (
-                  <option key={category.id} value={category.id}>{category.name}</option>
-                ))}
-              </select>
-            </label>
-            <label>
-              Centro de custo
-              <select
-                value={form.cost_center_id}
-                onChange={(event) => setForm({ ...form, cost_center_id: event.target.value })}
-              >
-                <option value="">Sem centro de custo</option>
-                {costCenters.map((center) => (
-                  <option key={center.id} value={center.id}>{center.name}</option>
-                ))}
-              </select>
-            </label>
-            <label>
-              {form.type === "income" ? "Cliente" : "Fornecedor"}
-              <select
-                value={form.partner_id}
-                onChange={(event) => setForm({ ...form, partner_id: event.target.value })}
-              >
-                <option value="">Sem vínculo</option>
-                {visiblePartners.map((partner) => (
-                  <option key={partner.id} value={partner.id}>{partner.name}</option>
-                ))}
-              </select>
-            </label>
+              </label>
+              <label className="col-3">
+                Início
+                <DateInput
+                  value={form.start_date}
+                  onChange={(event) => setForm({ ...form, start_date: event.target.value })}
+                  required
+                />
+              </label>
+              <label className="col-3">
+                Término (opcional)
+                <DateInput
+                  min={form.start_date}
+                  value={form.end_date}
+                  onChange={(event) => setForm({ ...form, end_date: event.target.value })}
+                />
+              </label>
+            </div>
           </div>
 
-          {error && <div className="form-alert error">{error}</div>}
+          <div className="form-section">
+            <div className="form-section-heading">
+              <h3>Classificação</h3>
+              <p>Opcional. Cada lançamento gerado já nasce com estes dados.</p>
+            </div>
+            <div className="form-grid">
+              <label className="col-6">
+                Conta / caixa
+                <select
+                  value={form.account_id}
+                  onChange={(event) => setForm({ ...form, account_id: event.target.value })}
+                >
+                  <option value="">Definir na baixa</option>
+                  {accounts.map((account) => (
+                    <option key={account.id} value={account.id}>{account.name}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="col-6">
+                Categoria
+                <select
+                  value={form.category_id}
+                  onChange={(event) => setForm({ ...form, category_id: event.target.value })}
+                >
+                  <option value="">Sem categoria</option>
+                  {visibleCategories.map((category) => (
+                    <option key={category.id} value={category.id}>{category.name}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="col-6">
+                Centro de custo
+                <select
+                  value={form.cost_center_id}
+                  onChange={(event) => setForm({ ...form, cost_center_id: event.target.value })}
+                >
+                  <option value="">Sem centro de custo</option>
+                  {costCenters.map((center) => (
+                    <option key={center.id} value={center.id}>{center.name}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="col-6">
+                {form.type === "income" ? "Cliente" : "Fornecedor"}
+                <select
+                  value={form.partner_id}
+                  onChange={(event) => setForm({ ...form, partner_id: event.target.value })}
+                >
+                  <option value="">Sem vínculo</option>
+                  {visiblePartners.map((partner) => (
+                    <option key={partner.id} value={partner.id}>{partner.name}</option>
+                  ))}
+                </select>
+              </label>
+            </div>
+          </div>
+
+          {error && <Notice tone="error">{error}</Notice>}
 
           <div className="form-actions">
             <button type="button" className="ghost" onClick={resetForm}>
               Cancelar
             </button>
-            <button className="primary" disabled={saving}>
+            <button className="primary" disabled={saving} aria-busy={saving || undefined}>
               {saving
                 ? "Salvando..."
                 : editingId
@@ -627,19 +650,28 @@ export function RecurrencesPage() {
         </form>
       )}
 
-      {!showForm && error && <div className="form-alert error page-alert">{error}</div>}
+      {!showForm && !loadFailed && error && <Notice tone="error">{error}</Notice>}
 
       <section className="panel table-panel">
         {loading ? (
-          <div className="empty-state">Carregando recorrências...</div>
+          <LoadingState label="Carregando recorrências" />
+        ) : loadFailed ? (
+          <LoadErrorState title="Não foi possível carregar as recorrências" message={error} onRetry={() => void load()} />
         ) : rules.length === 0 ? (
-          <div className="empty-state">
-            <strong>Nenhuma recorrência cadastrada.</strong>
-            <span>Aluguel, assinaturas e mensalidades podem nascer automaticamente aqui.</span>
-          </div>
+          <EmptyState
+            icon="repeat"
+            title="Nenhuma recorrência ainda"
+            action={!showForm && (
+              <button type="button" className="ghost write-action" onClick={openNewRule}>
+                Cadastrar primeira recorrência
+              </button>
+            )}
+          >
+            Aluguel, assinaturas e mensalidades: cadastre uma vez e o Valora prevê os próximos 90 dias por você.
+          </EmptyState>
         ) : (
-          <div className="table-scroll">
-            <table className="recurring-table">
+          <div className="table-scroll table-scroll--sticky">
+            <table>
               <thead>
                 <tr>
                   <th>Descrição</th>
@@ -647,14 +679,14 @@ export function RecurrencesPage() {
                   <th>Frequência</th>
                   <th>Próximo lançamento</th>
                   <th>Classificação</th>
-                  <th className="right">Valor</th>
-                  <th>Status</th>
-                  <th></th>
+                  <th>Situação</th>
+                  <th className="num">Valor</th>
+                  <th><span className="visually-hidden">Ações</span></th>
                 </tr>
               </thead>
               <tbody>
                 {rules.map((rule) => (
-                  <tr key={rule.id}>
+                  <tr key={rule.id} className={rule.active ? undefined : "is-muted"}>
                     <td>
                       <strong>{rule.description}</strong>
                       {rule.partner_id && (
@@ -663,20 +695,16 @@ export function RecurrencesPage() {
                         </small>
                       )}
                     </td>
-                    <td>
-                      <span className={"pill " + rule.type}>
-                        {rule.type === "income" ? "Receita" : "Despesa"}
-                      </span>
-                    </td>
+                    <td><Flow type={rule.type} /></td>
                     <td>
                       {frequencyLabels[rule.frequency]}
                       {rule.interval_count > 1 && (
                         <small className="cell-subtitle">
-                          a cada {rule.interval_count}
+                          a cada {rule.interval_count} {frequencyUnits[rule.frequency][1]}
                         </small>
                       )}
                     </td>
-                    <td>
+                    <td className="num-date">
                       {new Date(rule.next_due_date + "T12:00:00").toLocaleDateString("pt-BR")}
                       {rule.end_date && (
                         <small className="cell-subtitle">
@@ -684,7 +712,7 @@ export function RecurrencesPage() {
                         </small>
                       )}
                     </td>
-                    <td>
+                    <td className="cell-muted">
                       {rule.category_id ? categoryNames.get(rule.category_id) ?? "—" : "—"}
                       {rule.cost_center_id && (
                         <small className="cell-subtitle">
@@ -692,23 +720,22 @@ export function RecurrencesPage() {
                         </small>
                       )}
                     </td>
-                    <td className={"right amount " + rule.type}>
-                      {money.format(Number(rule.amount))}
+                    <td>
+                      <Badge tone={rule.active ? "success" : "neutral"}>{rule.active ? "Ativa" : "Pausada"}</Badge>
+                    </td>
+                    <td className={"amount " + rule.type}>
+                      {rule.type === "income" ? "+" : "−"} {money.format(Number(rule.amount))}
                     </td>
                     <td>
-                      <span className={rule.active ? "status-badge active" : "status-badge"}>
-                        {rule.active ? "Ativa" : "Pausada"}
-                      </span>
-                    </td>
-                    <td className="right">
-                      <div className="record-actions right">
-                        <button className="table-action edit" onClick={() => editRule(rule)}>
+                      <div className="record-actions">
+                        <button type="button" className="table-action" onClick={() => editRule(rule)}>
                           Editar
                         </button>
-                        <button className="table-action" onClick={() => void toggleRule(rule)}>
+                        <button type="button" className="table-action" onClick={() => void toggleRule(rule)}>
                           {rule.active ? "Pausar" : "Reativar"}
                         </button>
                         <button
+                          type="button"
                           className="table-action danger"
                           onClick={() => requestDeleteRule(rule)}
                           disabled={deletingId === rule.id}
@@ -724,6 +751,7 @@ export function RecurrencesPage() {
           </div>
         )}
       </section>
+
       <ConfirmDialog
         open={Boolean(pendingDelete)}
         title="Excluir recorrência?"

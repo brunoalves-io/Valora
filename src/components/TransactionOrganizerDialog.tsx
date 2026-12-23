@@ -1,3 +1,4 @@
+// TSX · TransactionOrganizerDialog.tsx · tags and attachments of one transaction · React/Tauri
 import {
   useEffect,
   useMemo,
@@ -6,7 +7,9 @@ import {
   type ChangeEvent,
 } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { useDialogFocus } from "./useDialogFocus";
+import { ConfirmDialog } from "./ConfirmDialog";
+import { InterfaceIcon } from "./InterfaceIcon";
+import { Dialog, LoadingState, Notice, plural } from "./ui";
 import { supabase } from "../lib/supabase";
 
 export type OrganizerTransaction = {
@@ -110,37 +113,9 @@ export function TransactionOrganizerDialog({
   const [uploading, setUploading] = useState(false);
   const [downloadingAttachmentId, setDownloadingAttachmentId] = useState<string | null>(null);
   const [removingAttachmentId, setRemovingAttachmentId] = useState<string | null>(null);
+  const [pendingRemoval, setPendingRemoval] = useState<TransactionAttachment | null>(null);
   const [schemaReady, setSchemaReady] = useState<boolean | null>(null);
   const [error, setError] = useState("");
-
-  useEffect(() => {
-    if (!open) return;
-
-    const busy =
-      loading ||
-      savingTag ||
-      uploading ||
-      Boolean(downloadingAttachmentId) ||
-      Boolean(removingAttachmentId);
-
-    function handleEscape(event: KeyboardEvent) {
-      if (event.key === "Escape" && !busy) {
-        event.preventDefault();
-        onClose();
-      }
-    }
-
-    window.addEventListener("keydown", handleEscape);
-    return () => window.removeEventListener("keydown", handleEscape);
-  }, [
-    open,
-    loading,
-    savingTag,
-    uploading,
-    downloadingAttachmentId,
-    removingAttachmentId,
-    onClose,
-  ]);
 
   const selectedTags = useMemo(
     () => tags.filter((tag) => selectedTagIds.has(tag.id)),
@@ -209,6 +184,7 @@ export function TransactionOrganizerDialog({
   useEffect(() => {
     if (!open) return;
     setNewTag("");
+    setPendingRemoval(null);
     void load();
   }, [open, transaction?.id, companyId]);
 
@@ -451,125 +427,113 @@ export function TransactionOrganizerDialog({
     await onChanged();
   }
 
-  const dialogRef = useDialogFocus(open && Boolean(transaction));
-  if (!open || !transaction) return null;
+  const busy =
+    savingTag || uploading || Boolean(downloadingAttachmentId) || Boolean(removingAttachmentId);
 
   return (
-    <div className="transaction-organizer-backdrop" role="presentation">
-      <section
-        className="transaction-organizer-dialog"
-        role="dialog"
-        ref={dialogRef}
-        tabIndex={-1}
-        aria-modal="true"
-        aria-labelledby="transaction-organizer-title"
-      >
-        <header className="transaction-organizer-header">
-          <div>
-            <span>Organização do lançamento</span>
-            <h2 id="transaction-organizer-title">{transaction.description}</h2>
-            <p>Use tags para classificar e anexe comprovantes ou documentos relacionados.</p>
-          </div>
-          <button
-            type="button"
-            className="transaction-organizer-close"
-            onClick={onClose}
-            aria-label="Fechar"
-            title="Fechar"
-          >
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M6 6 18 18" />
-              <path d="M18 6 6 18" />
-            </svg>
+    <>
+      <Dialog
+        open={open && Boolean(transaction)}
+        title="Tags e anexos"
+        description={transaction?.description}
+        busy={busy}
+        closeOnBackdrop={!newTag.trim()}
+        onClose={onClose}
+        note={canManage ? "Cada alteração é salva na hora." : "Seu perfil pode consultar, mas não alterar."}
+        actions={
+          <button type="button" className="primary" onClick={onClose} disabled={busy}>
+            Concluir
           </button>
-        </header>
+        }
+      >
+        {schemaReady === false && (
+          <Notice tone="warning" title="Tags e anexos ainda não foram ativados">
+            Peça ao administrador do sistema para aplicar a atualização{" "}
+            <code>20261029_015</code> do banco de dados.
+          </Notice>
+        )}
 
-        <div className="transaction-organizer-body">
-          {schemaReady === false && (
-            <div className="reconciliation-schema-warning">
-              <strong>Ativação necessária no banco de dados</strong>
-              <span>
-                Aplique a migration <code>20261029_015_transaction_tags_attachments.sql</code> no
-                Supabase.
-              </span>
-            </div>
-          )}
+        {error && <Notice tone="error">{error}</Notice>}
 
-          {error && <div className="form-alert error">{error}</div>}
-
-          {loading ? (
-            <div className="empty-inline">Carregando organização...</div>
-          ) : (
-            <>
-              <section className="transaction-organizer-section">
-                <div className="transaction-organizer-title-row">
-                  <div>
-                    <h3>Tags</h3>
-                    <p>Classificações reutilizáveis para localizar e agrupar lançamentos.</p>
-                  </div>
-                  <span>{selectedTags.length} selecionada(s)</span>
+        {loading ? (
+          <LoadingState label="Carregando tags e anexos" shape="lines" rows={4} />
+        ) : (
+          <>
+            <section className="dialog-section" aria-labelledby="organizer-tags-title">
+              <div className="dialog-section-heading">
+                <div>
+                  <h3 id="organizer-tags-title">Tags</h3>
+                  <p>Classificações reutilizáveis para localizar e agrupar lançamentos.</p>
                 </div>
+                {selectedTags.length > 0 && (
+                  <span>{plural(selectedTags.length, "selecionada", "selecionadas")}</span>
+                )}
+              </div>
 
-                {canManage && schemaReady === true && (
-                  <div className="transaction-tag-create">
-                    <input
-                      value={newTag}
-                      onChange={(event) => setNewTag(event.target.value)}
-                      placeholder="Nova tag"
-                      maxLength={40}
-                      onKeyDown={(event) => {
-                        if (event.key === "Enter") {
-                          event.preventDefault();
-                          void createTag();
-                        }
-                      }}
-                    />
+              {tags.length > 0 ? (
+                <div className="chip-list" role="group" aria-labelledby="organizer-tags-title">
+                  {tags.map((tag) => (
                     <button
                       type="button"
-                      className="ghost"
-                      onClick={() => void createTag()}
-                      disabled={savingTag || !newTag.trim()}
+                      key={tag.id}
+                      className="chip"
+                      aria-pressed={selectedTagIds.has(tag.id)}
+                      onClick={() => void toggleTag(tag.id)}
+                      disabled={!canManage || schemaReady !== true}
                     >
-                      {savingTag ? "Criando..." : "Criar tag"}
+                      {tag.name}
                     </button>
-                  </div>
-                )}
-
-                <div className="transaction-tag-list">
-                  {tags.map((tag) => {
-                    const selected = selectedTagIds.has(tag.id);
-                    return (
-                      <button
-                        type="button"
-                        key={tag.id}
-                        className={selected ? "transaction-tag selected" : "transaction-tag"}
-                        onClick={() => void toggleTag(tag.id)}
-                        disabled={!canManage || schemaReady !== true}
-                      >
-                        {tag.name}
-                      </button>
-                    );
-                  })}
-                  {tags.length === 0 && (
-                    <div className="empty-inline">Nenhuma tag criada para esta empresa.</div>
-                  )}
+                  ))}
                 </div>
-              </section>
+              ) : (
+                <p className="empty-inline">
+                  Nenhuma tag nesta empresa ainda.
+                  {canManage && schemaReady === true && " Crie a primeira abaixo, como “viagem” ou “reembolso”."}
+                </p>
+              )}
 
-              <section className="transaction-organizer-section">
-                <div className="transaction-organizer-title-row">
-                  <div>
-                    <h3>Anexos</h3>
-                    <p>PDF, imagens, Word, Excel, CSV ou TXT. Limite de 10 MB por arquivo.</p>
-                  </div>
-                  <span>{attachments.length} arquivo(s)</span>
+              {canManage && schemaReady === true && (
+                <div className="inline-form">
+                  <input
+                    value={newTag}
+                    onChange={(event) => setNewTag(event.target.value)}
+                    placeholder="Nova tag"
+                    aria-label="Nome da nova tag"
+                    maxLength={40}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter") {
+                        event.preventDefault();
+                        void createTag();
+                      }
+                    }}
+                  />
+                  <button
+                    type="button"
+                    className="ghost"
+                    onClick={() => void createTag()}
+                    disabled={savingTag || !newTag.trim()}
+                    aria-busy={savingTag || undefined}
+                  >
+                    {savingTag ? "Criando..." : "Criar tag"}
+                  </button>
                 </div>
+              )}
+            </section>
 
+            <section className="dialog-section" aria-labelledby="organizer-files-title">
+              <div className="dialog-section-heading">
+                <div>
+                  <h3 id="organizer-files-title">Anexos</h3>
+                  <p>PDF, imagens, Word, Excel, CSV ou TXT, até 10 MB por arquivo. Só a empresa tem acesso.</p>
+                </div>
                 {canManage && schemaReady === true && (
-                  <div className="transaction-attachment-upload">
+                  <>
                     <input
                       ref={fileInputRef}
                       type="file"
+                      className="visually-hidden"
+                      tabIndex={-1}
+                      aria-hidden="true"
                       multiple
                       accept=".pdf,.png,.jpg,.jpeg,.webp,.txt,.csv,.doc,.docx,.xls,.xlsx"
                       onChange={uploadFiles}
@@ -579,29 +543,33 @@ export function TransactionOrganizerDialog({
                       className="ghost"
                       onClick={() => fileInputRef.current?.click()}
                       disabled={uploading}
+                      aria-busy={uploading || undefined}
                     >
-                      {uploading ? "Enviando..." : "Adicionar arquivo"}
+                      {uploading ? "Enviando..." : <><InterfaceIcon name="upload" /> Adicionar arquivo</>}
                     </button>
-                    <small>Os anexos são privados e vinculados à empresa.</small>
-                  </div>
+                  </>
                 )}
+              </div>
 
-                <div className="transaction-attachment-list">
+              {attachments.length > 0 ? (
+                <ul className="file-list">
                   {attachments.map((attachment) => (
-                    <div className="transaction-attachment-row" key={attachment.id}>
+                    <li key={attachment.id}>
+                      <InterfaceIcon name="attach" />
                       <div>
                         <strong>{attachment.file_name}</strong>
-                        <span>
+                        <small>
                           {formatBytes(attachment.file_size)} ·{" "}
                           {new Date(attachment.created_at).toLocaleDateString("pt-BR")}
-                        </span>
+                        </small>
                       </div>
-                      <div>
+                      <div className="record-actions">
                         <button
                           type="button"
                           className="table-action"
                           onClick={() => void downloadAttachment(attachment)}
                           disabled={downloadingAttachmentId === attachment.id}
+                          aria-busy={downloadingAttachmentId === attachment.id || undefined}
                         >
                           {downloadingAttachmentId === attachment.id ? "Salvando..." : "Baixar"}
                         </button>
@@ -609,30 +577,41 @@ export function TransactionOrganizerDialog({
                           <button
                             type="button"
                             className="table-action danger"
-                            onClick={() => void removeAttachment(attachment)}
+                            onClick={() => setPendingRemoval(attachment)}
                             disabled={removingAttachmentId === attachment.id}
                           >
-                            {removingAttachmentId === attachment.id ? "Removendo..." : "Remover"}
+                            Remover
                           </button>
                         )}
                       </div>
-                    </div>
+                    </li>
                   ))}
-                  {attachments.length === 0 && (
-                    <div className="empty-inline">Nenhum arquivo anexado a este lançamento.</div>
-                  )}
-                </div>
-              </section>
-            </>
-          )}
-        </div>
+                </ul>
+              ) : (
+                <p className="empty-inline">Nenhum arquivo anexado a este lançamento.</p>
+              )}
+            </section>
+          </>
+        )}
+      </Dialog>
 
-        <footer className="transaction-organizer-actions">
-          <button type="button" className="primary" onClick={onClose}>
-            Concluir
-          </button>
-        </footer>
-      </section>
-    </div>
+      <ConfirmDialog
+        open={Boolean(pendingRemoval)}
+        title="Remover anexo?"
+        description={pendingRemoval ? `“${pendingRemoval.file_name}” será apagado deste lançamento.` : ""}
+        warning="O arquivo não poderá ser recuperado pelo Valora. O lançamento continua igual."
+        confirmLabel="Remover anexo"
+        busyLabel="Removendo..."
+        busy={Boolean(removingAttachmentId)}
+        onCancel={() => {
+          if (!removingAttachmentId) setPendingRemoval(null);
+        }}
+        onConfirm={async () => {
+          if (!pendingRemoval) return;
+          await removeAttachment(pendingRemoval);
+          setPendingRemoval(null);
+        }}
+      />
+    </>
   );
 }

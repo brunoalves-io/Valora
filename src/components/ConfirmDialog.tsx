@@ -1,6 +1,6 @@
-import { useEffect, useRef } from "react";
-import { useDialogFocus } from "./useDialogFocus";
+// TSX · ConfirmDialog.tsx · short decision before an action that matters · React
 import { StatusIcon } from "./StatusIcon";
+import { useModal } from "./ui/useModal";
 
 type ConfirmDialogProps = {
   open: boolean;
@@ -31,53 +31,20 @@ export function ConfirmDialog({
   onConfirm,
   onCancel,
 }: ConfirmDialogProps) {
-  const cancelRef = useRef<HTMLButtonElement>(null);
-  const dialogRef = useDialogFocus(open);
-  const interaction = useRef({ busy, onCancel });
-  interaction.current = { busy, onCancel };
-
-  useEffect(() => {
-    if (!open) return;
-
-    const previousOverflow = document.body.style.overflow;
-    const previousActive = document.activeElement as HTMLElement | null;
-
-    document.body.style.overflow = "hidden";
-    const focusTimer = window.setTimeout(() => cancelRef.current?.focus(), 0);
-
-    function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape" && !interaction.current.busy) {
-        event.preventDefault();
-        interaction.current.onCancel();
-      }
-    }
-
-    window.addEventListener("keydown", handleKeyDown);
-
-    return () => {
-      document.body.style.overflow = previousOverflow;
-      window.clearTimeout(focusTimer);
-      window.removeEventListener("keydown", handleKeyDown);
-      previousActive?.focus?.();
-    };
-  }, [open]);
+  // Cancel is the first control, so it gets the initial focus: Enter never destroys anything by accident.
+  const { dialogRef, onBackdropMouseDown } = useModal({ open, busy, onClose: onCancel });
 
   if (!open) return null;
 
   return (
-    <div
-      className="confirm-dialog-backdrop"
-      role="presentation"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget && !busy) onCancel();
-      }}
-    >
+    <div className="confirm-dialog-backdrop" role="presentation" onMouseDown={onBackdropMouseDown}>
       <section
         ref={dialogRef}
         tabIndex={-1}
         className={"confirm-dialog confirm-dialog--" + tone}
         role="alertdialog"
         aria-modal="true"
+        aria-busy={busy || undefined}
         aria-labelledby="confirm-dialog-title"
         aria-describedby="confirm-dialog-description"
       >
@@ -86,9 +53,6 @@ export function ConfirmDialog({
             <StatusIcon kind={tone === "danger" ? "attention" : "check"} />
           </div>
           <div className="confirm-dialog-copy">
-            <span className="confirm-dialog-kicker">
-              {tone === "danger" ? "Confirmação necessária" : "Revisar e confirmar"}
-            </span>
             <h2 id="confirm-dialog-title">{title}</h2>
             <p id="confirm-dialog-description">{description}</p>
           </div>
@@ -102,13 +66,7 @@ export function ConfirmDialog({
         )}
 
         <div className="confirm-dialog-actions">
-          <button
-            ref={cancelRef}
-            type="button"
-            className="confirm-dialog-cancel"
-            onClick={onCancel}
-            disabled={busy}
-          >
+          <button type="button" className="confirm-dialog-cancel" onClick={onCancel} disabled={busy}>
             {cancelLabel}
           </button>
           <button
@@ -116,6 +74,7 @@ export function ConfirmDialog({
             className={"confirm-dialog-confirm confirm-dialog-confirm--" + tone}
             onClick={onConfirm}
             disabled={busy}
+            aria-busy={busy || undefined}
           >
             {busy ? busyLabel : confirmLabel}
           </button>

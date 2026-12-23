@@ -1,5 +1,17 @@
-import { StatusIcon } from "./StatusIcon";
 import { DateInput } from "./DateInput";
+import {
+  EmptyState,
+  LoadErrorState,
+  LoadingState,
+  Metric,
+  MetricStrip,
+  PageNote,
+  PanelHeader,
+  Segmented,
+  StatusBanner,
+  TimeChart,
+  plural,
+} from "./ui";
 import { useEffect, useMemo, useState } from "react";
 import { useCompany } from "../contexts/CompanyContext";
 import { supabase } from "../lib/supabase";
@@ -81,6 +93,17 @@ function compactDate(value: string) {
     day: "2-digit",
     month: "2-digit",
   });
+}
+
+const PRESETS = [
+  { key: "revenue-drop", title: "Receitas −10%", detail: "Queda moderada de faturamento", income: -10, expense: 0, delay: 0 },
+  { key: "expense-rise", title: "Despesas +10%", detail: "Pressão de custos", income: 0, expense: 10, delay: 0 },
+  { key: "delay", title: "Recebimentos +15 dias", detail: "Clientes pagando mais tarde", income: 0, expense: 0, delay: 15 },
+  { key: "stress", title: "Cenário de estresse", detail: "Receitas −15%, despesas +15% e atraso", income: -15, expense: 15, delay: 15 },
+] as const;
+
+function signed(value: number) {
+  return `${value > 0 ? "+" : value < 0 ? "−" : ""}${money.format(Math.abs(value))}`;
 }
 
 function parseNumber(value: string) {
@@ -320,60 +343,6 @@ export function FinancialScenarios() {
     oneOffType,
   ]);
 
-  const chart = useMemo(() => {
-    const width = 820;
-    const height = 286;
-    const left = 52;
-    const right = 18;
-    const top = 24;
-    const bottom = 230;
-    const plotWidth = width - left - right;
-    const plotHeight = bottom - top;
-
-    const points = [
-      model.currentBalance,
-      ...model.baseline.daily.map((item) => item.balance),
-      ...model.scenario.daily.map((item) => item.balance),
-    ];
-
-    const rawMin = Math.min(...points);
-    const rawMax = Math.max(...points);
-    const padding = Math.max(100, Math.abs(rawMax - rawMin) * 0.12);
-    const min = rawMin - padding;
-    const max = rawMax + padding;
-    const range = Math.max(1, max - min);
-
-    const xForIndex = (index: number) =>
-      left + (index / Math.max(1, horizon - 1)) * plotWidth;
-
-    const yForValue = (value: number) =>
-      bottom - ((value - min) / range) * plotHeight;
-
-    const baselinePoints = model.baseline.daily
-      .map((item, index) => `${xForIndex(index).toFixed(1)},${yForValue(item.balance).toFixed(1)}`)
-      .join(" ");
-
-    const scenarioPoints = model.scenario.daily
-      .map((item, index) => `${xForIndex(index).toFixed(1)},${yForValue(item.balance).toFixed(1)}`)
-      .join(" ");
-
-    const zeroY = min <= 0 && max >= 0 ? yForValue(0) : null;
-
-    return {
-      width,
-      height,
-      left,
-      top,
-      bottom,
-      plotWidth,
-      baselinePoints,
-      scenarioPoints,
-      zeroY,
-      xForIndex,
-      yForValue,
-    };
-  }, [model, horizon]);
-
   function resetScenario() {
     setIncomeChangePct(0);
     setExpenseChangePct(0);
@@ -385,35 +354,42 @@ export function FinancialScenarios() {
     setOneOffDate(todayIso());
   }
 
-  function applyPreset(preset: "revenue-drop" | "expense-rise" | "delay" | "stress") {
+  function applyPreset(preset: (typeof PRESETS)[number]) {
     resetScenario();
-
-    if (preset === "revenue-drop") {
-      setIncomeChangePct(-10);
-      return;
-    }
-
-    if (preset === "expense-rise") {
-      setExpenseChangePct(10);
-      return;
-    }
-
-    if (preset === "delay") {
-      setIncomeDelayDays(15);
-      return;
-    }
-
-    setIncomeChangePct(-15);
-    setExpenseChangePct(15);
-    setIncomeDelayDays(15);
+    setIncomeChangePct(preset.income);
+    setExpenseChangePct(preset.expense);
+    setIncomeDelayDays(preset.delay);
   }
 
   if (loading) {
-    return <section className="panel empty-state">Preparando simulador de cenários...</section>;
+    return (
+      <section className="panel">
+        <LoadingState label="Preparando o simulador de cenários" shape="page" rows={6} />
+      </section>
+    );
   }
 
   if (error) {
-    return <div className="form-alert error page-alert">{error}</div>;
+    return (
+      <section className="panel">
+        <LoadErrorState
+          title="Não foi possível montar os cenários"
+          message={error}
+          onRetry={() => void load()}
+        />
+      </section>
+    );
+  }
+
+  if (accounts.length === 0 && transactions.length === 0) {
+    return (
+      <section className="panel">
+        <EmptyState icon="chart" title="Ainda não há base para simular">
+          Os cenários partem do saldo das contas e dos lançamentos pendentes. Cadastre uma conta em
+          Contas e caixas e registre os próximos compromissos para comparar hipóteses.
+        </EmptyState>
+      </section>
+    );
   }
 
   const scenarioNegativeDate = model.scenario.firstNegativeDate;
@@ -429,70 +405,68 @@ export function FinancialScenarios() {
     parseNumber(monthlyExpense) === 0 &&
     parseNumber(oneOffAmount) === 0;
 
+  const onlyPercentages = parseNumber(monthlyExpense) === 0 && parseNumber(oneOffAmount) === 0;
+  const activePreset = onlyPercentages
+    ? PRESETS.find((preset) =>
+        preset.income === incomeChangePct &&
+        preset.expense === expenseChangePct &&
+        preset.delay === incomeDelayDays)?.key
+    : undefined;
+
+  const negativeIndex = scenarioNegativeDate
+    ? model.scenario.daily.findIndex((item) => item.date === scenarioNegativeDate)
+    : -1;
+
+  const comparison = [
+    { label: "Entradas previstas", base: model.baseline.income, simulated: model.scenario.income },
+    { label: "Saídas previstas", base: model.baseline.expense, simulated: model.scenario.expense },
+    { label: "Menor saldo", base: model.baseline.minimumBalance, simulated: model.scenario.minimumBalance },
+    { label: "Saldo final", base: model.baseline.projectedBalance, simulated: model.scenario.projectedBalance },
+  ];
+
   return (
-    <div className="scenario-page">
-      <section className="panel scenario-hero">
-        <div>
-          <span className="scenario-kicker">Laboratório financeiro</span>
-          <h2>Simule decisões sem tocar nos dados reais</h2>
-          <p>
-            Compare o caixa atual com hipóteses de receita, despesa, atraso de recebimentos
-            e novos compromissos.
-          </p>
-        </div>
+    <>
+      <div className="scenario-layout">
+        <section className="panel scenario-controls">
+          <PanelHeader
+            title="Premissas"
+            description="Ajuste e veja o efeito na hora. Os dados reais não mudam."
+            aside={!scenarioIsNeutral && (
+              <button className="text-button" type="button" onClick={resetScenario}>Limpar</button>
+            )}
+          />
 
-        <div className="scenario-horizon">
-          <span>Horizonte</span>
-          <div>
-            {([30, 60, 90] as Horizon[]).map((days) => (
-              <button
-                type="button"
-                key={days}
-                className={horizon === days ? "active" : ""}
-                onClick={() => setHorizon(days)}
-              >
-                {days} dias
-              </button>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      <section className="scenario-presets">
-        <button type="button" onClick={() => applyPreset("revenue-drop")}>
-          <strong>Receitas -10%</strong>
-          <span>Queda moderada de faturamento</span>
-        </button>
-        <button type="button" onClick={() => applyPreset("expense-rise")}>
-          <strong>Despesas +10%</strong>
-          <span>Pressão de custos</span>
-        </button>
-        <button type="button" onClick={() => applyPreset("delay")}>
-          <strong>Recebimentos +15 dias</strong>
-          <span>Clientes pagando mais tarde</span>
-        </button>
-        <button type="button" onClick={() => applyPreset("stress")}>
-          <strong>Cenário de estresse</strong>
-          <span>Receitas -15%, despesas +15% e atraso</span>
-        </button>
-      </section>
-
-      <section className="scenario-layout">
-        <article className="panel scenario-controls-panel">
-          <div className="panel-title">
-            <div>
-              <h2>Premissas do cenário</h2>
-              <p>Ajuste as hipóteses e veja o efeito instantaneamente.</p>
+          <div className="field">
+            <span className="field-label" id="scenario-presets">Cenários prontos</span>
+            <div className="scenario-presets" role="group" aria-labelledby="scenario-presets">
+              {PRESETS.map((preset) => (
+                <button
+                  type="button"
+                  key={preset.key}
+                  aria-pressed={activePreset === preset.key}
+                  onClick={() => applyPreset(preset)}
+                >
+                  <strong>{preset.title}</strong>
+                  <span>{preset.detail}</span>
+                </button>
+              ))}
             </div>
-            <button className="ghost scenario-reset" type="button" onClick={resetScenario}>
-              Limpar
-            </button>
           </div>
 
-          <div className="scenario-control-grid">
-            <label>
-              <span>Variação das receitas</span>
-              <div className="scenario-number-input">
+          <div className="field">
+            <span className="field-label">Horizonte</span>
+            <Segmented
+              label="Horizonte da simulação"
+              value={String(horizon)}
+              onChange={(days) => setHorizon(Number(days) as Horizon)}
+              options={[30, 60, 90].map((days) => ({ value: String(days), label: `${days} dias` }))}
+            />
+          </div>
+
+          <div className="form-grid">
+            <label className="col-6">
+              Receitas
+              <span className="input-group">
                 <input
                   type="number"
                   min="-100"
@@ -501,14 +475,14 @@ export function FinancialScenarios() {
                   value={incomeChangePct}
                   onChange={(event) => setIncomeChangePct(Number(event.target.value))}
                 />
-                <b>%</b>
-              </div>
-              <small>Ex.: -10 para queda de 10% ou 20 para crescimento de 20%.</small>
+                <span aria-hidden="true">%</span>
+              </span>
+              <small>Use −10 para uma queda de 10%.</small>
             </label>
 
-            <label>
-              <span>Variação das despesas</span>
-              <div className="scenario-number-input">
+            <label className="col-6">
+              Despesas
+              <span className="input-group">
                 <input
                   type="number"
                   min="-100"
@@ -517,14 +491,14 @@ export function FinancialScenarios() {
                   value={expenseChangePct}
                   onChange={(event) => setExpenseChangePct(Number(event.target.value))}
                 />
-                <b>%</b>
-              </div>
-              <small>Afeta todos os pagamentos pendentes dentro do horizonte.</small>
+                <span aria-hidden="true">%</span>
+              </span>
+              <small>Vale para tudo o que está a pagar.</small>
             </label>
 
-            <label>
-              <span>Atraso dos recebimentos</span>
-              <div className="scenario-number-input">
+            <label className="col-12">
+              Atraso dos recebimentos
+              <span className="input-group">
                 <input
                   type="number"
                   min="0"
@@ -533,15 +507,15 @@ export function FinancialScenarios() {
                   value={incomeDelayDays}
                   onChange={(event) => setIncomeDelayDays(Math.max(0, Number(event.target.value)))}
                 />
-                <b>dias</b>
-              </div>
-              <small>Desloca as contas a receber para frente sem alterar o cadastro.</small>
+                <span aria-hidden="true">dias</span>
+              </span>
+              <small>Empurra as contas a receber para a frente.</small>
             </label>
 
-            <label>
-              <span>Nova despesa mensal</span>
-              <div className="scenario-money-input">
-                <b>R$</b>
+            <label className="col-6">
+              Nova despesa mensal
+              <span className="input-group">
+                <span aria-hidden="true">R$</span>
                 <input
                   type="text"
                   inputMode="decimal"
@@ -549,246 +523,167 @@ export function FinancialScenarios() {
                   value={monthlyExpense}
                   onChange={(event) => setMonthlyExpense(event.target.value)}
                 />
-              </div>
-              <small>Útil para simular contratação, aluguel, software ou financiamento.</small>
+              </span>
+              <small>Contratação, aluguel ou financiamento.</small>
             </label>
 
-            <label>
-              <span>Início da nova despesa</span>
+            <label className="col-6">
+              A partir de
               <DateInput
-                className="scenario-date-input"
                 value={monthlyExpenseStart}
                 onChange={(event) => setMonthlyExpenseStart(event.target.value)}
               />
-              <small>Repete mensalmente até o fim do horizonte simulado.</small>
+              <small>Repete todo mês até o fim do horizonte.</small>
             </label>
 
-            <div className="scenario-one-off">
-              <span>Impacto pontual</span>
-              <div className="scenario-one-off-row">
+            <div className="field col-12">
+              <span className="field-label" id="scenario-one-off">Impacto pontual</span>
+              <div className="scenario-one-off" role="group" aria-labelledby="scenario-one-off">
                 <select
+                  aria-label="Tipo do impacto pontual"
                   value={oneOffType}
                   onChange={(event) => setOneOffType(event.target.value as TransactionType)}
                 >
                   <option value="expense">Saída</option>
                   <option value="income">Entrada</option>
                 </select>
-                <div className="scenario-money-input compact">
-                  <b>R$</b>
+                <span className="input-group">
+                  <span aria-hidden="true">R$</span>
                   <input
                     type="text"
                     inputMode="decimal"
                     placeholder="0,00"
+                    aria-label="Valor do impacto pontual"
                     value={oneOffAmount}
                     onChange={(event) => setOneOffAmount(event.target.value)}
                   />
-                </div>
+                </span>
                 <DateInput
-                  className="scenario-date-input"
+                  aria-label="Data do impacto pontual"
                   value={oneOffDate}
                   onChange={(event) => setOneOffDate(event.target.value)}
                 />
               </div>
-              <small>Simule uma compra, investimento, venda ou aporte extraordinário.</small>
+              <small className="form-hint">Uma compra, um investimento, uma venda ou um aporte.</small>
             </div>
           </div>
-        </article>
+        </section>
 
-        <article className="panel scenario-summary-panel">
-          <div className="panel-title">
-            <div>
-              <h2>Impacto estimado</h2>
-              <p>Comparação com a projeção normal do Valora.</p>
-            </div>
-          </div>
-
-          <div className="scenario-summary-list">
-            <div>
-              <span>Saldo final base</span>
-              <strong>{money.format(model.baseline.projectedBalance)}</strong>
-            </div>
-            <div>
-              <span>Saldo final no cenário</span>
-              <strong className={model.scenario.projectedBalance < 0 ? "negative-value" : "positive-value"}>
-                {money.format(model.scenario.projectedBalance)}
-              </strong>
-            </div>
-            <div className="scenario-impact-row">
-              <span>Impacto líquido</span>
-              <strong className={model.impact < 0 ? "negative-value" : "positive-value"}>
-                {model.impact >= 0 ? "+" : ""}{money.format(model.impact)}
-              </strong>
-            </div>
-            <div>
-              <span>Menor saldo no cenário</span>
-              <strong className={model.scenario.minimumBalance < 0 ? "negative-value" : ""}>
-                {money.format(model.scenario.minimumBalance)}
-              </strong>
-              <small>{formatDate(model.scenario.minimumBalanceDate)}</small>
-            </div>
-          </div>
-        </article>
-      </section>
-
-      <section
-        className={
-          "scenario-risk " +
-          (scenarioNegativeDate
-            ? "danger"
-            : model.scenario.minimumBalance < Math.max(100, model.currentBalance * 0.15)
-              ? "warning"
-              : "healthy")
-        }
-      >
-        <div className="scenario-risk-icon" aria-hidden="true">
-          <StatusIcon kind={scenarioNegativeDate ? "exclaim" : "tick"} className="status-glyph" />
-        </div>
-        <div>
-          <strong>
-            {scenarioNegativeDate
-              ? `O cenário leva o caixa ao negativo em ${formatDate(scenarioNegativeDate)}`
-              : scenarioIsNeutral
-                ? "Cenário igual à projeção atual"
-                : "O caixa permanece positivo neste cenário"}
-          </strong>
-          <span>
+        <div className="scenario-result">
+          <StatusBanner
+            tone={
+              scenarioNegativeDate
+                ? "critical"
+                : model.scenario.minimumBalance < Math.max(100, model.currentBalance * 0.15)
+                  ? "warning"
+                  : scenarioIsNeutral ? "neutral" : "healthy"
+            }
+            title={
+              scenarioNegativeDate
+                ? `O cenário leva o caixa ao negativo em ${formatDate(scenarioNegativeDate)}`
+                : scenarioIsNeutral
+                  ? "Cenário igual à projeção atual"
+                  : "O caixa permanece positivo neste cenário"
+            }
+          >
             {riskWorsened
               ? "A hipótese antecipou ou criou um risco de liquidez que não existia no cenário-base."
               : scenarioNegativeDate
                 ? "Revise as premissas ou planeje reserva de caixa antes desta data."
-                : `Menor saldo estimado: ${money.format(model.scenario.minimumBalance)}.`}
-          </span>
-        </div>
-      </section>
+                : scenarioIsNeutral
+                  ? "Escolha um cenário pronto ou ajuste as premissas para comparar."
+                  : `Menor saldo estimado: ${money.format(model.scenario.minimumBalance)}.`}
+          </StatusBanner>
 
-      <section className="panel scenario-chart-panel">
-        <div className="panel-title scenario-chart-title">
-          <div>
-            <h2>Cenário-base × cenário simulado</h2>
-            <p>
-              Evolução do saldo de hoje até {formatDate(model.endDate)}.
-            </p>
-          </div>
-          <div className="scenario-chart-legend">
-            <span><i className="base" /> Base</span>
-            <span><i className="simulated" /> Simulado</span>
-          </div>
-        </div>
-
-        <div className="scenario-chart-scroll">
-          <svg
-            className="scenario-chart"
-            viewBox={`0 0 ${chart.width} ${chart.height}`}
-            role="img"
-            aria-label="Comparação entre projeção base e cenário financeiro simulado"
-          >
-            {chart.zeroY !== null && (
-              <line
-                x1={chart.left}
-                y1={chart.zeroY}
-                x2={chart.left + chart.plotWidth}
-                y2={chart.zeroY}
-                className="scenario-zero-line"
-              />
-            )}
-
-            {[0, Math.floor(horizon / 4), Math.floor(horizon / 2), Math.floor((horizon * 3) / 4), horizon - 1]
-              .filter((value, index, array) => array.indexOf(value) === index)
-              .map((index) => {
-                const x = chart.xForIndex(index);
-                const date = addDaysIso(model.today, index);
-                return (
-                  <g key={date}>
-                    <line
-                      x1={x}
-                      y1={chart.top}
-                      x2={x}
-                      y2={chart.bottom}
-                      className="scenario-grid-line"
-                    />
-                    <text
-                      x={x}
-                      y="259"
-                      textAnchor="middle"
-                      className="scenario-chart-label"
-                    >
-                      {compactDate(date)}
-                    </text>
-                  </g>
-                );
-              })}
-
-            <polyline
-              points={chart.baselinePoints}
-              fill="none"
-              className="scenario-base-line"
+          <MetricStrip label="Impacto estimado">
+            <Metric
+              lead
+              label="Saldo final no cenário"
+              value={money.format(model.scenario.projectedBalance)}
+              note={`Em ${formatDate(model.endDate)}`}
+              tone={model.scenario.projectedBalance < 0 ? "negative" : "neutral"}
             />
-            <polyline
-              points={chart.scenarioPoints}
-              fill="none"
-              className="scenario-simulated-line"
+            <Metric
+              label="Impacto líquido"
+              value={signed(model.impact)}
+              note={`Sobre ${money.format(model.baseline.projectedBalance)} na base`}
+              tone={model.impact < 0 ? "negative" : model.impact > 0 ? "positive" : "neutral"}
             />
+            <Metric
+              label="Menor saldo no cenário"
+              value={money.format(model.scenario.minimumBalance)}
+              note={`Em ${formatDate(model.scenario.minimumBalanceDate)}`}
+              tone={model.scenario.minimumBalance < 0 ? "negative" : "neutral"}
+            />
+          </MetricStrip>
 
-            {scenarioNegativeDate && (
-              <circle
-                cx={chart.xForIndex(
-                  Math.max(
-                    0,
-                    model.scenario.daily.findIndex(
-                      (item) => item.date === scenarioNegativeDate,
-                    ),
-                  ),
-                )}
-                cy={chart.yForValue(
-                  model.scenario.daily.find(
-                    (item) => item.date === scenarioNegativeDate,
-                  )?.balance ?? 0,
-                )}
-                r="5"
-                className="scenario-danger-point"
-              />
-            )}
-          </svg>
+          <section className="panel">
+            <PanelHeader
+              title="Saldo base e saldo simulado"
+              description={`Evolução de hoje até ${formatDate(model.endDate)}.`}
+            />
+            <TimeChart
+              table={false}
+              label="Saldo base e saldo simulado, dia a dia"
+              points={model.scenario.daily.map((item) => ({
+                key: item.date,
+                label: compactDate(item.date),
+                title: formatDate(item.date),
+              }))}
+              panes={[
+                {
+                  key: "balance",
+                  series: [
+                    { key: "base", label: "Base", tone: "reference", kind: "line", values: model.baseline.daily.map((item) => item.balance) },
+                    { key: "scenario", label: "Simulado", tone: "balance", kind: "line", values: model.scenario.daily.map((item) => item.balance) },
+                  ],
+                },
+              ]}
+              danger={
+                negativeIndex >= 0 && model.scenario.daily[negativeIndex].balance < 0
+                  ? { series: "scenario", index: negativeIndex, label: `Negativo em ${compactDate(scenarioNegativeDate!)}` }
+                  : null
+              }
+            />
+          </section>
+
+          <section className="panel table-panel">
+            <PanelHeader title="Comparação" description={`Totais dos próximos ${horizon} dias.`} />
+            <div className="table-scroll">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Indicador</th>
+                    <th className="num">Base</th>
+                    <th className="num">Simulado</th>
+                    <th className="num">Diferença</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {comparison.map((row) => (
+                    <tr key={row.label}>
+                      <td>{row.label}</td>
+                      <td className="num">{money.format(row.base)}</td>
+                      <td className="num">
+                        <strong className={row.simulated < 0 ? "is-negative" : undefined}>
+                          {money.format(row.simulated)}
+                        </strong>
+                      </td>
+                      <td className="num">{signed(row.simulated - row.base)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
         </div>
-      </section>
+      </div>
 
-      <section className="scenario-comparison-grid">
-        <article className="metric-card">
-          <span>Entradas no cenário-base</span>
-          <strong>{money.format(model.baseline.income)}</strong>
-          <small>Dentro de {horizon} dias</small>
-        </article>
-        <article className="metric-card">
-          <span>Entradas simuladas</span>
-          <strong className={model.scenario.income < model.baseline.income ? "negative-value" : "positive-value"}>
-            {money.format(model.scenario.income)}
-          </strong>
-          <small>{money.format(model.scenario.income - model.baseline.income)} de diferença</small>
-        </article>
-        <article className="metric-card">
-          <span>Saídas no cenário-base</span>
-          <strong>{money.format(model.baseline.expense)}</strong>
-          <small>Dentro de {horizon} dias</small>
-        </article>
-        <article className="metric-card">
-          <span>Saídas simuladas</span>
-          <strong className={model.scenario.expense > model.baseline.expense ? "negative-value" : "positive-value"}>
-            {money.format(model.scenario.expense)}
-          </strong>
-          <small>{money.format(model.scenario.expense - model.baseline.expense)} de diferença</small>
-        </article>
-      </section>
-
-      <section className="scenario-footnote">
-        <strong>Simulação isolada</strong>
-        <span>
-          Nenhuma premissa acima cria, edita ou exclui lançamentos. O cenário usa somente os dados
-          financeiros já registrados para testar hipóteses.
-          {model.unassigned > 0
-            ? ` Existem ${model.unassigned} lançamento(s) pendente(s) sem conta definida, incluídos na visão consolidada.`
-            : ""}
-        </span>
-      </section>
-    </div>
+      <PageNote>
+        Nenhuma premissa cria, edita ou exclui lançamentos.
+        {model.unassigned > 0 &&
+          ` A visão consolidada inclui ${plural(model.unassigned, "lançamento pendente sem conta definida", "lançamentos pendentes sem conta definida")}.`}
+      </PageNote>
+    </>
   );
 }

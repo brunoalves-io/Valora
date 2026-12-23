@@ -1,6 +1,8 @@
-
+// TSX · BusinessPartnersPage.tsx · customers and suppliers share this screen · React
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { ConfirmDialog } from "./ConfirmDialog";
+import { InterfaceIcon } from "./InterfaceIcon";
+import { Badge, EmptyState, LoadErrorState, LoadingState, Metric, MetricStrip, Notice, PageHeader, plural } from "./ui";
 import { useCompany } from "../contexts/CompanyContext";
 import { supabase } from "../lib/supabase";
 import { getDeleteErrorMessage } from "../lib/deleteErrors";
@@ -300,138 +302,137 @@ export function BusinessPartnersPage({ view }: { view: ViewKind }) {
     await load();
   }
 
+  const plainTitle = title.toLocaleLowerCase("pt-BR");
+  const loadFailed = Boolean(error) && !loading && !showForm && partners.length === 0;
+
   return (
     <>
-      <header className="page-header split">
-        <div>
-          <p className="eyebrow">Relacionamentos</p>
-          <h1>{title}</h1>
-          <p>
-            {isCustomer
-              ? "Cadastre clientes e acompanhe valores a receber por relacionamento."
-              : "Cadastre fornecedores e acompanhe compromissos financeiros por relacionamento."}
-          </p>
-        </div>
-        <button
-          className="primary"
-          onClick={() => {
-            if (showForm) resetForm();
-            else openNewPartner();
-          }}
-        >
-          {showForm ? "Fechar" : <><span className="button-plus">+</span> Novo {singular}</>}
-        </button>
-      </header>
+      <PageHeader
+        title={title}
+        description={
+          isCustomer
+            ? "Cadastre clientes e acompanhe quanto cada um tem a pagar."
+            : "Cadastre fornecedores e acompanhe quanto a empresa deve a cada um."
+        }
+        actions={
+          <button
+            type="button"
+            className={showForm ? "ghost write-action" : "primary"}
+            onClick={() => {
+              if (showForm) resetForm();
+              else openNewPartner();
+            }}
+          >
+            {showForm ? "Fechar" : <><span className="button-plus">+</span> Novo {singular}</>}
+          </button>
+        }
+      />
 
-      <section className="compact-metrics partner-metrics">
-        <article className="metric-card">
-          <span>Total cadastrado</span>
-          <strong>{metrics.total}</strong>
-          <small>{metrics.active} ativo(s)</small>
-        </article>
-        <article className="metric-card">
-          <span>{isCustomer ? "A receber" : "A pagar"}</span>
-          <strong>{money.format(metrics.pending)}</strong>
-          <small>Lançamentos pendentes vinculados</small>
-        </article>
-        <article className="metric-card">
-          <span>{isCustomer ? "Recebido" : "Pago"}</span>
-          <strong>{money.format(metrics.realized)}</strong>
-          <small>Histórico realizado</small>
-        </article>
-      </section>
+      {!loading && !loadFailed && (
+        <MetricStrip label={`Resumo de ${plainTitle}`}>
+          <Metric label="Total cadastrado" value={metrics.total} note={plural(metrics.active, "ativo", "ativos")} />
+          <Metric
+            label={isCustomer ? "A receber" : "A pagar"}
+            value={money.format(metrics.pending)}
+            note="Lançamentos pendentes vinculados"
+          />
+          <Metric label={isCustomer ? "Recebido" : "Pago"} value={money.format(metrics.realized)} note="Histórico realizado" />
+        </MetricStrip>
+      )}
 
       {showForm && (
-        <form className="panel partner-form" onSubmit={submit}>
-          <div className="form-heading">
-            <div>
+        <form className="panel form-panel" onSubmit={submit}>
+          <div className="form-section">
+            <div className="form-section-heading">
               <h2>{editingId ? "Editar " + singular : "Novo " + singular}</h2>
               <p>
                 {editingId
                   ? "Atualize os dados deste relacionamento."
-                  : "Cadastre os dados essenciais agora. Detalhes avançados podem vir depois."}
+                  : "Só o nome é obrigatório. O restante pode vir depois."}
               </p>
+            </div>
+            <div className="form-grid">
+              <label className="col-8">
+                Nome / Razão social
+                <input
+                  value={form.name}
+                  onChange={(event) => setForm({ ...form, name: event.target.value })}
+                  placeholder="Ex.: Empresa Exemplo Ltda."
+                  required
+                />
+              </label>
+              <label className="col-4">
+                Relação
+                <select
+                  value={form.kind}
+                  onChange={(event) =>
+                    setForm({ ...form, kind: event.target.value as PartnerKind })
+                  }
+                >
+                  <option value={view}>{isCustomer ? "Cliente" : "Fornecedor"}</option>
+                  <option value="both">Cliente e fornecedor</option>
+                </select>
+              </label>
             </div>
           </div>
 
-          <div className="partner-form-grid">
-            <label className="wide">
-              Nome / Razão social
-              <input
-                value={form.name}
-                onChange={(event) => setForm({ ...form, name: event.target.value })}
-                placeholder="Ex.: Empresa Exemplo Ltda."
-                required
-              />
-            </label>
-
-            <label>
-              Relação
-              <select
-                value={form.kind}
-                onChange={(event) =>
-                  setForm({ ...form, kind: event.target.value as PartnerKind })
-                }
-              >
-                <option value={view}>{isCustomer ? "Cliente" : "Fornecedor"}</option>
-                <option value="both">Cliente e fornecedor</option>
-              </select>
-            </label>
-
-            <label>
-              CPF / CNPJ
-              <input
-                value={form.document}
-                onChange={(event) => setForm({ ...form, document: event.target.value })}
-                placeholder="Opcional"
-              />
-            </label>
-
-            <label>
-              E-mail
-              <input
-                type="email"
-                value={form.email}
-                onChange={(event) => setForm({ ...form, email: event.target.value })}
-                placeholder="contato@empresa.com"
-              />
-            </label>
-
-            <label>
-              Telefone
-              <input
-                value={form.phone}
-                onChange={(event) => setForm({ ...form, phone: event.target.value })}
-                placeholder="(00) 00000-0000"
-              />
-            </label>
-
-            <label>
-              Cidade
-              <input
-                value={form.city}
-                onChange={(event) => setForm({ ...form, city: event.target.value })}
-                placeholder="Opcional"
-              />
-            </label>
-
-            <label className="wide">
-              Observações
-              <input
-                value={form.notes}
-                onChange={(event) => setForm({ ...form, notes: event.target.value })}
-                placeholder="Informações úteis sobre este relacionamento"
-              />
-            </label>
+          <div className="form-section">
+            <div className="form-section-heading">
+              <h3>Contato e documento</h3>
+              <p>Opcional. Ajuda a encontrar o cadastro na busca.</p>
+            </div>
+            <div className="form-grid">
+              <label className="col-6">
+                CPF / CNPJ
+                <input
+                  value={form.document}
+                  onChange={(event) => setForm({ ...form, document: event.target.value })}
+                  placeholder="00.000.000/0000-00"
+                />
+              </label>
+              <label className="col-6">
+                E-mail
+                <input
+                  type="email"
+                  value={form.email}
+                  onChange={(event) => setForm({ ...form, email: event.target.value })}
+                  placeholder="contato@empresa.com"
+                />
+              </label>
+              <label className="col-6">
+                Telefone
+                <input
+                  value={form.phone}
+                  onChange={(event) => setForm({ ...form, phone: event.target.value })}
+                  placeholder="(00) 00000-0000"
+                />
+              </label>
+              <label className="col-6">
+                Cidade
+                <input
+                  value={form.city}
+                  onChange={(event) => setForm({ ...form, city: event.target.value })}
+                  placeholder="Ex.: Campinas"
+                />
+              </label>
+              <label className="col-12">
+                Observações
+                <input
+                  value={form.notes}
+                  onChange={(event) => setForm({ ...form, notes: event.target.value })}
+                  placeholder="Informações úteis sobre este relacionamento"
+                />
+              </label>
+            </div>
           </div>
 
-          {error && <div className="form-alert error">{error}</div>}
+          {error && <Notice tone="error">{error}</Notice>}
 
           <div className="form-actions">
             <button type="button" className="ghost" onClick={resetForm}>
               Cancelar
             </button>
-            <button className="primary" disabled={saving}>
+            <button className="primary" disabled={saving} aria-busy={saving || undefined}>
               {saving
                 ? "Salvando..."
                 : editingId
@@ -442,38 +443,61 @@ export function BusinessPartnersPage({ view }: { view: ViewKind }) {
         </form>
       )}
 
-      {!showForm && error && <div className="form-alert error page-alert">{error}</div>}
+      {!showForm && !loadFailed && error && <Notice tone="error">{error}</Notice>}
 
       <section className="panel table-panel">
-        <div className="table-toolbar partner-toolbar">
-          <input
-            className="table-search"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder={"Buscar " + title.toLocaleLowerCase("pt-BR") + "..."}
-          />
-          <span>{filtered.length} resultado(s)</span>
-        </div>
+        {!loading && !loadFailed && metrics.total > 0 && (
+          <div className="toolbar">
+            <div className="input-group search-field">
+              <InterfaceIcon name="search" />
+              <input
+                type="search"
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder={"Buscar " + plainTitle}
+                aria-label={"Buscar " + plainTitle}
+              />
+            </div>
+            <span className="toolbar-count" role="status">{plural(filtered.length, singular, plainTitle)}</span>
+          </div>
+        )}
 
         {loading ? (
-          <div className="empty-state">Carregando {title.toLocaleLowerCase("pt-BR")}...</div>
+          <LoadingState label={`Carregando ${plainTitle}`} />
+        ) : loadFailed ? (
+          <LoadErrorState title={`Não foi possível carregar os ${plainTitle}`} message={error} onRetry={() => void load()} />
+        ) : metrics.total === 0 ? (
+          <EmptyState
+            icon={isCustomer ? "person" : "truck"}
+            title={`Nenhum ${singular} cadastrado`}
+            action={!showForm && (
+              <button type="button" className="ghost write-action" onClick={openNewPartner}>Cadastrar primeiro {singular}</button>
+            )}
+          >
+            {isCustomer
+              ? "Vincule clientes às receitas para saber quem ainda precisa pagar e quanto cada um já pagou."
+              : "Vincule fornecedores às despesas para saber a quem a empresa deve e quanto já pagou."}
+          </EmptyState>
         ) : filtered.length === 0 ? (
-          <div className="empty-state">
-            <strong>Nenhum {singular} encontrado.</strong>
-            <span>Cadastre o primeiro relacionamento para começar.</span>
-          </div>
+          <EmptyState
+            icon="search"
+            title={`Nenhum resultado para “${query.trim()}”`}
+            action={<button type="button" className="ghost" onClick={() => setQuery("")}>Limpar busca</button>}
+          >
+            Confira a grafia ou busque por parte do nome, documento ou e-mail.
+          </EmptyState>
         ) : (
-          <div className="table-scroll">
-            <table className="partners-table">
+          <div className="table-scroll table-scroll--sticky">
+            <table>
               <thead>
                 <tr>
                   <th>Nome</th>
                   <th>Contato</th>
                   <th>Documento</th>
-                  <th>{isCustomer ? "A receber" : "A pagar"}</th>
-                  <th>{isCustomer ? "Recebido" : "Pago"}</th>
-                  <th>Status</th>
-                  <th></th>
+                  <th>Situação</th>
+                  <th className="num">{isCustomer ? "A receber" : "A pagar"}</th>
+                  <th className="num">{isCustomer ? "Recebido" : "Pago"}</th>
+                  <th><span className="visually-hidden">Ações</span></th>
                 </tr>
               </thead>
               <tbody>
@@ -484,7 +508,7 @@ export function BusinessPartnersPage({ view }: { view: ViewKind }) {
                   };
 
                   return (
-                    <tr key={partner.id}>
+                    <tr key={partner.id} className={partner.active ? undefined : "is-muted"}>
                       <td>
                         <strong>{partner.name}</strong>
                         {partner.city && <small className="cell-subtitle">{partner.city}</small>}
@@ -495,23 +519,24 @@ export function BusinessPartnersPage({ view }: { view: ViewKind }) {
                           <small className="cell-subtitle">{partner.phone}</small>
                         )}
                       </td>
-                      <td className="nowrap">{partner.document || "—"}</td>
-                      <td>{money.format(totals.pending)}</td>
-                      <td>{money.format(totals.realized)}</td>
+                      <td className="num-date cell-muted">{partner.document || "—"}</td>
                       <td>
-                        <span className={partner.active ? "status-badge active" : "status-badge"}>
+                        <Badge tone={partner.active ? "success" : "neutral"}>
                           {partner.active ? "Ativo" : "Inativo"}
-                        </span>
+                        </Badge>
                       </td>
-                      <td className="right">
-                        <div className="record-actions right">
-                          <button className="table-action edit" onClick={() => editPartner(partner)}>
+                      <td className="amount">{money.format(totals.pending)}</td>
+                      <td className="num cell-muted">{money.format(totals.realized)}</td>
+                      <td>
+                        <div className="record-actions">
+                          <button type="button" className="table-action" onClick={() => editPartner(partner)}>
                             Editar
                           </button>
-                          <button className="table-action" onClick={() => void toggleActive(partner)}>
+                          <button type="button" className="table-action" onClick={() => void toggleActive(partner)}>
                             {partner.active ? "Desativar" : "Reativar"}
                           </button>
                           <button
+                            type="button"
                             className="table-action danger"
                             onClick={() => requestDeletePartner(partner)}
                             disabled={deletingId === partner.id}

@@ -1,9 +1,21 @@
-import { InterfaceIcon } from "./InterfaceIcon";
+// TSX · TransactionsPage.tsx · every income and expense in one list · React
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { AITransactionDialog } from "./AITransactionDialog";
 import { ConfirmDialog } from "./ConfirmDialog";
-import { StatementImportDialog } from "./StatementImportDialog";
 import { DateInput } from "./DateInput";
+import { InterfaceIcon } from "./InterfaceIcon";
+import { StatementImportDialog } from "./StatementImportDialog";
+import {
+  Badge,
+  EmptyState,
+  Flow,
+  LoadErrorState,
+  LoadingState,
+  Notice,
+  PageHeader,
+  plural,
+  Segmented,
+} from "./ui";
 import {
   TransactionOrganizerDialog,
   type OrganizerTransaction,
@@ -455,48 +467,52 @@ export function TransactionsPage() {
     await load();
   }
 
+  const loadFailed = Boolean(error) && !loading && !showForm && transactions.length === 0;
+  const installmentCount = Number(form.installments);
+
   return (
     <>
-      <header className="page-header split">
-        <div>
-          <p className="eyebrow">Financeiro</p>
-          <h1>Lançamentos</h1>
-          <p>Receitas e despesas da empresa em um único histórico.</p>
-        </div>
-        <div className="page-header-actions">
-          <button
-            type="button"
-            className="ghost"
-            onClick={() => setShowImport(true)}
-          >
-            Importar extrato
-          </button>
-          {canManage && (
+      <PageHeader
+        title="Lançamentos"
+        description="Receitas e despesas da empresa em um único histórico."
+        actions={
+          <>
             <button
               type="button"
-              className="ghost ai-create-transaction-button"
-              onClick={() => setShowAITransaction(true)}
+              className="ghost write-action"
+              onClick={() => setShowImport(true)}
             >
-              <span className="button-icon" aria-hidden="true"><InterfaceIcon name="sparkle" /></span>
-              Criar com IA
+              <InterfaceIcon name="upload" />
+              Importar extrato
             </button>
-          )}
-          <button
-            className={showForm ? "ghost" : "primary"}
-            onClick={() => {
-              if (showForm) resetForm();
-              else openNewTransaction();
-            }}
-          >
-            {showForm ? "Fechar" : <><span className="button-plus">+</span> Novo lançamento</>}
-          </button>
-        </div>
-      </header>
+            {canManage && (
+              <button
+                type="button"
+                className="ghost"
+                onClick={() => setShowAITransaction(true)}
+              >
+                <InterfaceIcon name="sparkle" />
+                Criar com IA
+              </button>
+            )}
+            <button
+              type="button"
+              className={showForm ? "ghost write-action" : "primary"}
+              onClick={() => {
+                if (showForm) resetForm();
+                else openNewTransaction();
+              }}
+            >
+              {showForm ? "Fechar" : <><span className="button-plus">+</span> Novo lançamento</>}
+            </button>
+          </>
+        }
+      />
 
       {showForm && (
-        <form className="panel transaction-form" onSubmit={submit}>
-          <div className="form-heading">
-            <div>
+        <form className="panel form-panel transaction-form" onSubmit={submit}>
+          <div className="form-section">
+            <div className="form-section-heading">
               <h2>{editingId ? "Editar lançamento" : "Novo lançamento"}</h2>
               <p>
                 {editingId
@@ -504,140 +520,152 @@ export function TransactionsPage() {
                   : "Cadastre uma receita ou despesa, à vista ou parcelada."}
               </p>
             </div>
-            <div className="type-toggle">
-              <button
-                type="button"
-                className={form.type === "expense" ? "selected expense" : ""}
-                onClick={() => setForm({ ...form, type: "expense", category_id: "", partner_id: "" })}
-              >
-                Despesa
-              </button>
-              <button
-                type="button"
-                className={form.type === "income" ? "selected income" : ""}
-                onClick={() => setForm({ ...form, type: "income", category_id: "", partner_id: "" })}
-              >
-                Receita
-              </button>
+            <div className="form-grid">
+              <div className="field col-4">
+                <span className="field-label">Tipo</span>
+                <Segmented
+                  label="Tipo"
+                  value={form.type}
+                  options={[
+                    { value: "expense", label: <Flow type="expense" /> },
+                    { value: "income", label: <Flow type="income" /> },
+                  ]}
+                  onChange={(type) => setForm({ ...form, type, category_id: "", partner_id: "" })}
+                />
+              </div>
+              <label className="col-8">
+                Descrição
+                <input
+                  value={form.description}
+                  onChange={(event) => setForm({ ...form, description: event.target.value })}
+                  placeholder="Ex.: Pagamento fornecedor"
+                  required
+                />
+              </label>
+              <label className="col-3">
+                Valor
+                <span className="input-group">
+                  <span aria-hidden="true">R$</span>
+                  <input
+                    value={form.amount}
+                    onChange={(event) => setForm({ ...form, amount: event.target.value })}
+                    placeholder="0,00"
+                    inputMode="decimal"
+                    required
+                  />
+                </span>
+              </label>
+              <label className="col-3">
+                Vencimento
+                <DateInput
+                  value={form.due_date}
+                  onChange={(event) => setForm({ ...form, due_date: event.target.value })}
+                  required
+                />
+              </label>
+              <label className="col-3">
+                Parcelas
+                <input
+                  type="number"
+                  min="1"
+                  max="120"
+                  value={form.installments}
+                  disabled={Boolean(editingId)}
+                  onChange={(event) => {
+                    const installments = event.target.value;
+                    setForm({
+                      ...form,
+                      installments,
+                      status: Number(installments) > 1 ? "pending" : form.status,
+                    });
+                  }}
+                  required
+                />
+              </label>
+              <label className="col-3">
+                Situação
+                <select
+                  value={form.status}
+                  disabled={installmentCount > 1}
+                  onChange={(event) =>
+                    setForm({ ...form, status: event.target.value as "pending" | "paid" })
+                  }
+                >
+                  <option value="pending">Pendente</option>
+                  <option value="paid">Pago / recebido</option>
+                </select>
+              </label>
+              {installmentCount > 1 && (
+                <p className="form-hint col-12">
+                  O valor total é dividido em {installmentCount} parcelas, todas pendentes até a baixa de cada uma.
+                </p>
+              )}
             </div>
           </div>
 
-          <div className="form-grid">
-            <label className="wide">
-              Descrição
-              <input
-                value={form.description}
-                onChange={(event) => setForm({ ...form, description: event.target.value })}
-                placeholder="Ex.: Pagamento fornecedor"
-                required
-              />
-            </label>
-            <label>
-              Valor
-              <input
-                value={form.amount}
-                onChange={(event) => setForm({ ...form, amount: event.target.value })}
-                placeholder="0,00"
-                inputMode="decimal"
-                required
-              />
-            </label>
-            <label>
-              Vencimento
-              <DateInput
-                value={form.due_date}
-                onChange={(event) => setForm({ ...form, due_date: event.target.value })}
-                required
-              />
-            </label>
-            <label>
-              Parcelas
-              <input
-                type="number"
-                min="1"
-                max="120"
-                value={form.installments}
-                disabled={Boolean(editingId)}
-                onChange={(event) => {
-                  const installments = event.target.value;
-                  setForm({
-                    ...form,
-                    installments,
-                    status: Number(installments) > 1 ? "pending" : form.status,
-                  });
-                }}
-                required
-              />
-            </label>
-            <label>
-              Status
-              <select
-                value={form.status}
-                disabled={Number(form.installments) > 1}
-                onChange={(event) =>
-                  setForm({ ...form, status: event.target.value as "pending" | "paid" })
-                }
-              >
-                <option value="pending">Pendente</option>
-                <option value="paid">Pago / recebido</option>
-              </select>
-            </label>
-            <label>
-              Conta
-              <select
-                value={form.account_id}
-                onChange={(event) => setForm({ ...form, account_id: event.target.value })}
-              >
-                <option value="">Sem conta</option>
-                {accounts.map((account) => (
-                  <option key={account.id} value={account.id}>{account.name}</option>
-                ))}
-              </select>
-            </label>
-            <label>
-              Categoria
-              <select
-                value={form.category_id}
-                onChange={(event) => setForm({ ...form, category_id: event.target.value })}
-              >
-                <option value="">Sem categoria</option>
-                {visibleCategories.map((category) => (
-                  <option key={category.id} value={category.id}>{category.name}</option>
-                ))}
-              </select>
-            </label>
-            <label>
-              Centro de custo
-              <select
-                value={form.cost_center_id}
-                onChange={(event) => setForm({ ...form, cost_center_id: event.target.value })}
-              >
-                <option value="">Sem centro de custo</option>
-                {costCenters.map((center) => (
-                  <option key={center.id} value={center.id}>{center.name}</option>
-                ))}
-              </select>
-            </label>
-            <label>
-              {form.type === "income" ? "Cliente" : "Fornecedor"}
-              <select
-                value={form.partner_id}
-                onChange={(event) => setForm({ ...form, partner_id: event.target.value })}
-              >
-                <option value="">Sem vínculo</option>
-                {visiblePartners.map((partner) => (
-                  <option key={partner.id} value={partner.id}>{partner.name}</option>
-                ))}
-              </select>
-            </label>
+          <div className="form-section">
+            <div className="form-section-heading">
+              <h3>Classificação</h3>
+              <p>Opcional. É o que separa o valor nos relatórios, orçamentos e na DRE.</p>
+            </div>
+            <div className="form-grid">
+              <label className="col-6">
+                Conta
+                <select
+                  value={form.account_id}
+                  onChange={(event) => setForm({ ...form, account_id: event.target.value })}
+                >
+                  <option value="">Sem conta</option>
+                  {accounts.map((account) => (
+                    <option key={account.id} value={account.id}>{account.name}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="col-6">
+                Categoria
+                <select
+                  value={form.category_id}
+                  onChange={(event) => setForm({ ...form, category_id: event.target.value })}
+                >
+                  <option value="">Sem categoria</option>
+                  {visibleCategories.map((category) => (
+                    <option key={category.id} value={category.id}>{category.name}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="col-6">
+                Centro de custo
+                <select
+                  value={form.cost_center_id}
+                  onChange={(event) => setForm({ ...form, cost_center_id: event.target.value })}
+                >
+                  <option value="">Sem centro de custo</option>
+                  {costCenters.map((center) => (
+                    <option key={center.id} value={center.id}>{center.name}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="col-6">
+                {form.type === "income" ? "Cliente" : "Fornecedor"}
+                <select
+                  value={form.partner_id}
+                  onChange={(event) => setForm({ ...form, partner_id: event.target.value })}
+                >
+                  <option value="">Sem vínculo</option>
+                  {visiblePartners.map((partner) => (
+                    <option key={partner.id} value={partner.id}>{partner.name}</option>
+                  ))}
+                </select>
+              </label>
+            </div>
           </div>
 
-          {error && <div className="form-alert error">{error}</div>}
+          {error && <Notice tone="error">{error}</Notice>}
           <div className="form-actions">
             <button type="button" className="ghost" onClick={resetForm}>
               Cancelar
             </button>
-            <button className="primary" disabled={saving}>
+            <button className="primary" disabled={saving} aria-busy={saving || undefined}>
               {saving
                 ? "Salvando..."
                 : editingId
@@ -648,37 +676,56 @@ export function TransactionsPage() {
         </form>
       )}
 
-      {!showForm && error && <div className="form-alert error page-alert">{error}</div>}
-
-      {extrasReady === true && (
-        <section className="panel transaction-list-toolbar">
-          <label>
-            Filtrar por tag
-            <select value={tagFilter} onChange={(event) => setTagFilter(event.target.value)}>
-              <option value="">Todas as tags</option>
-              {transactionTags.map((tag) => (
-                <option key={tag.id} value={tag.id}>{tag.name}</option>
-              ))}
-            </select>
-          </label>
-          <span>
-            {tagFilter
-              ? `${displayedTransactions.length} de ${transactions.length} lançamento(s)`
-              : `${transactions.length} lançamento(s)`}
-          </span>
-        </section>
-      )}
+      {!showForm && !loadFailed && error && <Notice tone="error">{error}</Notice>}
 
       <section className="panel table-panel">
-        {loading ? (
-          <div className="empty-state">Carregando lançamentos...</div>
-        ) : transactions.length === 0 ? (
-          <div className="empty-state">
-            <strong>Nenhum lançamento ainda.</strong>
-            <span>Cadastre a primeira receita ou despesa para alimentar o painel.</span>
+        {!loading && transactions.length > 0 && (
+          <div className="toolbar">
+            {extrasReady === true && (
+              <label>
+                Tag
+                <select value={tagFilter} onChange={(event) => setTagFilter(event.target.value)}>
+                  <option value="">Todas as tags</option>
+                  {transactionTags.map((tag) => (
+                    <option key={tag.id} value={tag.id}>{tag.name}</option>
+                  ))}
+                </select>
+              </label>
+            )}
+            <span className="toolbar-count" role="status">
+              {tagFilter
+                ? `${displayedTransactions.length} de ${plural(transactions.length, "lançamento", "lançamentos")}`
+                : plural(transactions.length, "lançamento", "lançamentos")}
+            </span>
           </div>
+        )}
+
+        {loading ? (
+          <LoadingState label="Carregando lançamentos" rows={9} />
+        ) : loadFailed ? (
+          <LoadErrorState title="Não foi possível carregar os lançamentos" message={error} onRetry={() => void load()} />
+        ) : transactions.length === 0 ? (
+          <EmptyState
+            icon="transactions"
+            title="Nenhum lançamento ainda"
+            action={!showForm && (
+              <button type="button" className="ghost write-action" onClick={openNewTransaction}>
+                Cadastrar primeiro lançamento
+              </button>
+            )}
+          >
+            Lançamentos são as receitas e despesas da empresa. Cadastre um a um ou importe o extrato do banco.
+          </EmptyState>
+        ) : displayedTransactions.length === 0 ? (
+          <EmptyState
+            icon="tag"
+            title="Nenhum lançamento com esta tag"
+            action={<button type="button" className="ghost" onClick={() => setTagFilter("")}>Mostrar todos</button>}
+          >
+            Use “Organizar” em um lançamento para aplicar tags a ele.
+          </EmptyState>
         ) : (
-          <div className="table-scroll">
+          <div className="table-scroll table-scroll--sticky">
             <table>
               <thead>
                 <tr>
@@ -686,88 +733,86 @@ export function TransactionsPage() {
                   <th>Vencimento</th>
                   <th>Tipo</th>
                   <th>Cliente / Fornecedor</th>
-                  <th>Status</th>
-                  <th className="right">Valor</th>
-                  <th className="right">Ações</th>
+                  <th>Situação</th>
+                  <th className="num">Valor</th>
+                  <th><span className="visually-hidden">Ações</span></th>
                 </tr>
               </thead>
               <tbody>
-                {displayedTransactions.map((item) => (
-                  <tr key={item.id}>
-                    <td>
-                      <div className="transaction-description-cell">
+                {displayedTransactions.map((item) => {
+                  const itemTags = tagIdsByTransaction.get(item.id) ?? [];
+                  const attachmentCount = attachmentCountByTransaction.get(item.id) ?? 0;
+
+                  return (
+                    <tr key={item.id}>
+                      <td>
                         <strong>{item.description}</strong>
-                        {extrasReady === true && (
-                          <div className="transaction-row-meta">
-                            {(tagIdsByTransaction.get(item.id) ?? []).slice(0, 3).map((tagId) => (
-                              <span className="transaction-row-tag" key={tagId}>
+                        {extrasReady === true && (itemTags.length > 0 || attachmentCount > 0) && (
+                          <div className="record-meta">
+                            {itemTags.slice(0, 3).map((tagId) => (
+                              <span key={tagId}>
+                                <InterfaceIcon name="tag" />
                                 {tagNames.get(tagId) ?? "Tag"}
                               </span>
                             ))}
-                            {(tagIdsByTransaction.get(item.id) ?? []).length > 3 && (
+                            {itemTags.length > 3 && <span>+{itemTags.length - 3}</span>}
+                            {attachmentCount > 0 && (
                               <span>
-                                +{(tagIdsByTransaction.get(item.id) ?? []).length - 3}
-                              </span>
-                            )}
-                            {(attachmentCountByTransaction.get(item.id) ?? 0) > 0 && (
-                              <span>
-                                {attachmentCountByTransaction.get(item.id)} anexo(s)
+                                <InterfaceIcon name="attach" />
+                                {plural(attachmentCount, "anexo", "anexos")}
                               </span>
                             )}
                           </div>
                         )}
-                      </div>
-                    </td>
-                    <td>{new Date(item.due_date + "T12:00:00").toLocaleDateString("pt-BR")}</td>
-                    <td>
-                      <span className={`pill ${item.type}`}>
-                        {item.type === "income" ? "Receita" : "Despesa"}
-                      </span>
-                    </td>
-                    <td>{item.partner_id ? partnerNames.get(item.partner_id) ?? "—" : "—"}</td>
-                    <td><span className={"pill " + item.status}>{item.status === "paid" ? "Pago" : "Pendente"}</span></td>
-                    <td className={`right amount ${item.type}`}>
-                      {item.type === "income" ? "+" : "−"} {money.format(Number(item.amount))}
-                    </td>
-                    <td className="right">
-                      <div className="record-actions right">
-                        <button
-                          className="table-action"
-                          onClick={() =>
-                            setOrganizingTransaction({
-                              id: item.id,
-                              description: item.description,
-                            })
-                          }
-                          disabled={deletingId === item.id}
-                        >
-                          Organizar
-                        </button>
-                        <button
-                          className="table-action edit"
-                          onClick={() => editTransaction(item)}
-                          disabled={deletingId === item.id}
-                        >
-                          Editar
-                        </button>
-                        <button
-                          className="table-action danger"
-                          onClick={() => requestDeleteTransaction(item)}
-                          disabled={deletingId === item.id}
-                        >
-                          {deletingId === item.id ? "Excluindo..." : "Excluir"}
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-                {displayedTransactions.length === 0 && (
-                  <tr>
-                    <td colSpan={7} className="report-empty-cell">
-                      Nenhum lançamento corresponde à tag selecionada.
-                    </td>
-                  </tr>
-                )}
+                      </td>
+                      <td className="num-date">{new Date(item.due_date + "T12:00:00").toLocaleDateString("pt-BR")}</td>
+                      <td><Flow type={item.type} /></td>
+                      <td className="cell-muted">{item.partner_id ? partnerNames.get(item.partner_id) ?? "—" : "—"}</td>
+                      <td>
+                        <Badge tone={item.status === "paid" ? "success" : "neutral"}>
+                          {item.status === "paid" ? (item.type === "income" ? "Recebido" : "Pago") : "Pendente"}
+                        </Badge>
+                      </td>
+                      <td className={`amount ${item.type}`}>
+                        {item.type === "income" ? "+" : "−"} {money.format(Number(item.amount))}
+                      </td>
+                      <td>
+                        <div className="record-actions">
+                          <button
+                            type="button"
+                            className="table-action"
+                            title="Tags e anexos"
+                            onClick={() =>
+                              setOrganizingTransaction({
+                                id: item.id,
+                                description: item.description,
+                              })
+                            }
+                            disabled={deletingId === item.id}
+                          >
+                            Organizar
+                          </button>
+                          <button
+                            type="button"
+                            className="table-action"
+                            onClick={() => editTransaction(item)}
+                            disabled={deletingId === item.id}
+                          >
+                            Editar
+                          </button>
+                          <button
+                            type="button"
+                            className="table-action danger"
+                            onClick={() => requestDeleteTransaction(item)}
+                            disabled={deletingId === item.id}
+                          >
+                            {deletingId === item.id ? "Excluindo..." : "Excluir"}
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
