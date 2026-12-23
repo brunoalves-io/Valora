@@ -1,5 +1,7 @@
 # Valora: sistema visual, fase 2
 
+> Histórico. O sistema em vigor está em [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md).
+
 Revisão visual e de experiência com base nas Apple HIG (clareza, hierarquia,
 deferência ao conteúdo e profundidade sutil), adaptadas ao Windows 11 e às
 heurísticas de Nielsen. Não há mudança de lógica financeira, Supabase, RPCs,

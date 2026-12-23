@@ -63,7 +63,7 @@ button.page-back { margin: 0 0 var(--valora-space-1) -.625rem; min-height: 1.75r
 }
 .panel-header { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--valora-space-3) var(--valora-space-5); }
 .panel-header > div:first-child { min-width: 0; }
-.panel-header h2, .panel-heading { font-size: var(--valora-text-section); line-height: 1.4; letter-spacing: -.01em; }
+.panel-header h2 { font-size: var(--valora-text-section); line-height: 1.4; letter-spacing: -.01em; }
 .panel-header p { max-width: 48rem; margin-block-start: .125rem; color: var(--valora-muted); font-size: var(--valora-text-body); text-wrap: pretty; }
 /* A text button carries padding for its hover surface: its label, not its box, meets the panel edge. */
 :is(.panel-header-aside, .executive-status-action) > .text-button:last-child { margin-inline-end: -.625rem; }
@@ -299,7 +299,6 @@ details.disclosure[open] > summary::before { transform: rotate(45deg) translate(
 .record-meta > span { display: inline-flex; align-items: center; gap: .25rem; }
 .record-meta svg { width: .875rem; height: .875rem; }
 .record-actions select { width: auto; min-width: 9rem; max-width: 12rem; }
-.table-empty { padding: var(--valora-space-8) var(--valora-space-6) !important; color: var(--valora-muted); text-align: center; }
 
 /* Row actions wait in the text colour of the row; only the pointer or the keyboard brings them forward. */
 .record-actions { display: flex; align-items: center; justify-content: flex-end; gap: .125rem; }
@@ -377,7 +376,6 @@ details.disclosure[open] > summary::before { transform: rotate(45deg) translate(
 .form-section-heading p { max-width: 30rem; margin-block-start: .125rem; color: var(--valora-muted); font-size: var(--valora-text-small); text-wrap: pretty; }
 .form-grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); align-items: start; gap: var(--valora-space-4); }
 .form-grid > * { grid-column: span 4; }
-.form-grid > .col-2 { grid-column: span 2; }
 .form-grid > .col-3 { grid-column: span 3; }
 .form-grid > .col-5 { grid-column: span 5; }
 .form-grid > .col-6 { grid-column: span 6; }
@@ -392,8 +390,6 @@ details.disclosure[open] > summary::before { transform: rotate(45deg) translate(
 .field > .segmented { min-height: var(--valora-field-height); }
 .field > .segmented > button { min-height: 2.375rem; min-width: 6.5rem; }
 .check-field { display: flex; align-items: center; gap: var(--valora-space-3); min-height: var(--valora-field-height); color: var(--valora-text); font-size: var(--valora-text-body); }
-.option-disclosure { grid-column: 1 / -1 !important; }
-.option-disclosure > .form-grid { margin-block-start: var(--valora-space-3); }
 @media (min-width: 1360px) {
   .form-section { grid-template-columns: minmax(12rem, 17rem) minmax(0, 62rem); gap: var(--valora-space-4) var(--valora-space-10); }
   .form-panel > :is(.notice, .form-actions) { max-width: calc(17rem + var(--valora-space-10) + 62rem); padding-inline-start: 0; }
@@ -433,7 +429,7 @@ details.disclosure[open] > summary::before { transform: rotate(45deg) translate(
 .setting-main strong { color: var(--valora-text-strong); }
 .setting-main small { color: var(--valora-muted); }
 .setting-fields { display: flex; flex-wrap: wrap; gap: var(--valora-space-3) var(--valora-space-5); }
-.setting-fields > label { display: flex !important; align-items: center; gap: var(--valora-space-3) !important; color: var(--valora-muted) !important; }
+.setting-fields > label:has(input, select) { display: flex; align-items: center; gap: var(--valora-space-3); color: var(--valora-muted); }
 .setting-fields .input-group { width: 8.5rem; min-height: var(--valora-control-height); }
 .setting-fields .input-group > input { min-height: var(--valora-control-height); }
 /* Long forms keep the main action and its result in sight. */

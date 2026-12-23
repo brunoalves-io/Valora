@@ -591,7 +591,7 @@ export function MonthlyClosingPage() {
           tone={result < 0 ? "negative" : "neutral"}
         />
         <Metric
-          label="Margem"
+          label="Margem gerencial"
           value={percent.format(numberValue(displayed.margin))}
           note={
             previousClosing

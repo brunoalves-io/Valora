@@ -50,7 +50,6 @@
   --valora-warning-fill: #d29a2f;
   --valora-warning-soft: #fcf4e3;
   --valora-danger: #a82f41;
-  --valora-danger-hover: #8e2334;
   --valora-danger-soft: #fcf0f2;
   --valora-info: #2f5f88;
   --valora-info-soft: #edf3f9;
@@ -70,11 +69,9 @@
   --valora-text-title: 1.75rem;     /* 28 · page title */
   --valora-text-display: 2.25rem;   /* 36 · the one figure a screen is about */
   --valora-leading: 1.5;
-  --valora-leading-tight: 1.25;
   --valora-weight-regular: 400;
   --valora-weight-medium: 500;
   --valora-weight-semibold: 600;
-  --valora-weight-bold: 700;
 
   /* Space: 4 8 12 16 20 24 32 40 48 */
   --valora-space-1: .25rem;
@@ -153,7 +150,6 @@
   --valora-warning: #f1cc80;
   --valora-warning-soft: #382f23;
   --valora-danger: #ff9cab;
-  --valora-danger-hover: #ffbdc6;
   --valora-danger-soft: #402432;
   --valora-info: #a5cee9;
   --valora-info-soft: #20354b;
@@ -173,7 +169,7 @@
 /* --- 3. Buttons --------------------------------------------------------------
    primary: the one main action of a screen · ghost: secondary · table-action and
    text-button: quiet, inside content · icon-button · danger: destructive only. */
-button.primary, button.ghost, button.danger-solid,
+button.primary, button.ghost,
 .confirm-dialog-cancel, .confirm-dialog-confirm {
   display: inline-flex;
   align-items: center;
@@ -211,15 +207,15 @@ button.ghost:hover:not(:disabled), .confirm-dialog-cancel:hover:not(:disabled) {
 }
 button.ghost:active:not(:disabled), .confirm-dialog-cancel:active:not(:disabled) { background-color: var(--valora-surface-sunken); }
 
-button.danger-solid, .confirm-dialog-confirm--danger {
+.confirm-dialog-confirm--danger {
   background-color: #a82f41;
   color: #ffffff;
 }
-button.danger-solid:hover:not(:disabled), .confirm-dialog-confirm--danger:hover:not(:disabled) { background-color: #8e2334; }
-button.danger-solid:active:not(:disabled), .confirm-dialog-confirm--danger:active:not(:disabled) { background-color: #7a1c2b; }
+.confirm-dialog-confirm--danger:hover:not(:disabled) { background-color: #8e2334; }
+.confirm-dialog-confirm--danger:active:not(:disabled) { background-color: #7a1c2b; }
 
 /* Unavailable looks unavailable: no faded brand colour that still invites a click. */
-button.primary:disabled, button.danger-solid:disabled, .confirm-dialog-confirm:disabled {
+button.primary:disabled, .confirm-dialog-confirm:disabled {
   background-color: var(--valora-surface-sunken);
   color: var(--valora-muted-soft);
 }
@@ -233,7 +229,7 @@ button.primary[aria-busy="true"], .confirm-dialog-confirm--primary[aria-busy="tr
   background-color: var(--valora-primary);
   color: var(--valora-on-primary);
 }
-button.danger-solid[aria-busy="true"], .confirm-dialog-confirm--danger[aria-busy="true"] {
+.confirm-dialog-confirm--danger[aria-busy="true"] {
   background-color: #a82f41;
   color: #ffffff;
 }

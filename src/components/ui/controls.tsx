@@ -53,10 +53,6 @@ export function Flow({ type, children }: { type: "income" | "expense"; children?
   );
 }
 
-/**
- * Progress against a limit. `value` is the solid part, `projected` the lighter part that
- * continues it, `mark` a tick such as the alert threshold. All in percent of the track.
- */
 /** What each part of the meters around it means. */
 export function MeterKey({ items }: { items: [value: string, projected?: string, mark?: string] }) {
   const kinds = ["value", "projected", "mark"];
@@ -67,6 +63,10 @@ export function MeterKey({ items }: { items: [value: string, projected?: string,
   );
 }
 
+/**
+ * Progress against a limit. `value` is the solid part, `projected` the lighter part that
+ * continues it, `mark` a tick such as the alert threshold. All in percent of the track.
+ */
 export function Meter({
   label,
   value,
