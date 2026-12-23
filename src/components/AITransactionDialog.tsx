@@ -1,5 +1,7 @@
+// TSX · AITransactionDialog.tsx · describe a transaction, review it, then create it · React
 import { useEffect, useMemo, useState } from "react";
-import { useDialogFocus } from "./useDialogFocus";
+import { DateInput } from "./DateInput";
+import { Badge, Dialog, Flow, Notice, Segmented, type BadgeTone } from "./ui";
 import { supabase } from "../lib/supabase";
 
 type Account = { id: string; name: string };
@@ -48,6 +50,12 @@ const examples = [
   "Comprei R$ 320 de insumos hoje",
 ];
 
+const confidenceCopy: Record<Draft["confidence"], { label: string; tone: BadgeTone }> = {
+  high: { label: "Confiança alta", tone: "success" },
+  medium: { label: "Confiança média", tone: "info" },
+  low: { label: "Revisar com atenção", tone: "warning" },
+};
+
 function localToday() {
   const date = new Date();
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(
@@ -75,14 +83,14 @@ function friendlyError(message: string) {
     normalized.includes("get_ai_transaction_context") ||
     normalized.includes("create_transaction_with_tags")
   ) {
-    return "A criação por IA ainda não foi ativada no banco. Aplique a migration 20261029_016_ai_transaction_creation.sql.";
+    return "A criação por IA ainda não foi ativada nesta instalação. Peça ao administrador para aplicar a atualização 20261029_016 do banco de dados.";
   }
 
   if (
     normalized.includes("user message is required") ||
     normalized.includes("text is required")
   ) {
-    return "A Edge Function Valora IA precisa ser atualizada para a versão que cria lançamentos.";
+    return "O serviço da Valora IA precisa ser atualizado para criar lançamentos. Avise o administrador do sistema.";
   }
 
   if (normalized.includes("rate limit") || normalized.includes("429")) {
@@ -110,20 +118,6 @@ export function AITransactionDialog({
   const [analyzing, setAnalyzing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-
-  useEffect(() => {
-    if (!open) return;
-
-    function handleEscape(event: KeyboardEvent) {
-      if (event.key === "Escape" && !analyzing && !saving) {
-        event.preventDefault();
-        onClose();
-      }
-    }
-
-    window.addEventListener("keydown", handleEscape);
-    return () => window.removeEventListener("keydown", handleEscape);
-  }, [open, analyzing, saving, onClose]);
 
   useEffect(() => {
     if (!open) return;
@@ -308,317 +302,278 @@ export function AITransactionDialog({
     onClose();
   }
 
-  const dialogRef = useDialogFocus(open);
-  if (!open) return null;
+  const working = analyzing || saving;
+  const confidence = draft ? confidenceCopy[draft.confidence] ?? confidenceCopy.medium : null;
 
   return (
-    <div className="ai-transaction-backdrop" role="presentation">
-      <section
-        className="ai-transaction-dialog"
-        role="dialog"
-        ref={dialogRef}
-        tabIndex={-1}
-        aria-modal="true"
-        aria-labelledby="ai-transaction-title"
-      >
-        <header className="ai-transaction-header">
-          <div>
-            <span>VALORA IA</span>
-            <h2 id="ai-transaction-title">Criar lançamento com IA</h2>
-            <p>Descreva a movimentação como você falaria normalmente. Nada será salvo sem sua confirmação.</p>
-          </div>
-          <button
-            type="button"
-            className="transaction-organizer-close"
-            onClick={onClose}
-            aria-label="Fechar"
-            title="Fechar"
-            disabled={saving}
-          >
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M6 6 18 18" />
-              <path d="M18 6 6 18" />
-            </svg>
+    <Dialog
+      open={open}
+      title="Criar lançamento com IA"
+      description="Descreva a movimentação como você falaria. Nada é salvo sem a sua confirmação."
+      busy={working}
+      closeOnBackdrop={!text.trim() && !draft}
+      onClose={onClose}
+      note={
+        draft
+          ? "O lançamento só será criado depois da sua confirmação."
+          : "A IA usa os dados e o histórico desta empresa para sugerir os campos."
+      }
+      actions={
+        <>
+          <button type="button" className="ghost" onClick={onClose} disabled={saving}>
+            Cancelar
           </button>
-        </header>
-
-        <div className="ai-transaction-body">
-          <section className="ai-transaction-prompt">
-            <label htmlFor="ai-transaction-text">
-              O que aconteceu?
-            </label>
-            <textarea
-              id="ai-transaction-text"
-              value={text}
-              onChange={(event) => setText(event.target.value)}
-              placeholder='Ex.: "Paguei R$ 189,90 de internet hoje pela conta Nubank"'
-              rows={3}
-              maxLength={2000}
-              disabled={analyzing || saving}
-              onKeyDown={(event) => {
-                if (
-                  event.key === "Enter" &&
-                  !event.shiftKey &&
-                  !event.nativeEvent.isComposing
-                ) {
-                  event.preventDefault();
-                  void analyze();
-                }
-              }}
-            />
-
-            {!draft && (
-              <div className="ai-transaction-examples">
-                {examples.map((example) => (
-                  <button
-                    type="button"
-                    key={example}
-                    onClick={() => setText(example)}
-                    disabled={analyzing}
-                  >
-                    {example}
-                  </button>
-                ))}
-              </div>
-            )}
-
-            <div className="ai-transaction-analyze-row">
-              <small>Enter analisa · Shift + Enter quebra a linha</small>
-              <button
-                type="button"
-                className="primary"
-                onClick={() => void analyze()}
-                disabled={analyzing || saving || !text.trim()}
-              >
-                {analyzing
-                  ? "Analisando..."
-                  : draft
-                    ? "Analisar novamente"
-                    : "Preparar lançamento"}
-              </button>
-            </div>
-          </section>
-
-          {error && <div className="form-alert error">{error}</div>}
-
-          {draft && (
-            <section className="ai-transaction-preview">
-              <div className="ai-transaction-preview-heading">
-                <div>
-                  <span>PRÉ-VISUALIZAÇÃO</span>
-                  <h3>Revise antes de criar</h3>
-                  {draft.summary && <p>{draft.summary}</p>}
-                </div>
-                <span className={"ai-confidence " + draft.confidence}>
-                  {draft.confidence === "high"
-                    ? "Confiança alta"
-                    : draft.confidence === "low"
-                      ? "Revisar com atenção"
-                      : "Confiança média"}
-                </span>
-              </div>
-
-              {draft.warnings.length > 0 && (
-                <div className="ai-transaction-warnings">
-                  {draft.warnings.map((warning) => (
-                    <span key={warning}>{warning}</span>
-                  ))}
-                </div>
-              )}
-
-              <div className="ai-transaction-form-grid">
-                <div className="ai-transaction-type wide">
-                  <span>Tipo</span>
-                  <div className="type-toggle">
-                    <button
-                      type="button"
-                      className={draft.type === "expense" ? "selected expense" : ""}
-                      onClick={() => setType("expense")}
-                    >
-                      Despesa
-                    </button>
-                    <button
-                      type="button"
-                      className={draft.type === "income" ? "selected income" : ""}
-                      onClick={() => setType("income")}
-                    >
-                      Receita
-                    </button>
-                  </div>
-                </div>
-
-                <label className="wide">
-                  Descrição
-                  <input
-                    value={draft.description}
-                    onChange={(event) =>
-                      setDraft({ ...draft, description: event.target.value })
-                    }
-                    maxLength={180}
-                  />
-                </label>
-
-                <label>
-                  Valor
-                  <input
-                    value={amountText}
-                    onChange={(event) => setAmountText(event.target.value)}
-                    placeholder="0,00"
-                    inputMode="decimal"
-                  />
-                </label>
-
-                <label>
-                  Data
-                  <input
-                    type="date"
-                    value={draft.due_date}
-                    onChange={(event) =>
-                      setDraft({ ...draft, due_date: event.target.value })
-                    }
-                  />
-                </label>
-
-                <label>
-                  Status
-                  <select
-                    value={draft.status}
-                    onChange={(event) =>
-                      setDraft({
-                        ...draft,
-                        status: event.target.value as "paid" | "pending",
-                      })
-                    }
-                  >
-                    <option value="paid">Pago / recebido</option>
-                    <option value="pending">Pendente</option>
-                  </select>
-                </label>
-
-                <label>
-                  Conta
-                  <select
-                    value={draft.account_id ?? ""}
-                    onChange={(event) =>
-                      setDraft({
-                        ...draft,
-                        account_id: event.target.value || null,
-                      })
-                    }
-                  >
-                    <option value="">Sem conta</option>
-                    {accounts.map((item) => (
-                      <option key={item.id} value={item.id}>{item.name}</option>
-                    ))}
-                  </select>
-                </label>
-
-                <label>
-                  Categoria
-                  <select
-                    value={draft.category_id ?? ""}
-                    onChange={(event) =>
-                      setDraft({
-                        ...draft,
-                        category_id: event.target.value || null,
-                      })
-                    }
-                  >
-                    <option value="">Sem categoria</option>
-                    {visibleCategories.map((item) => (
-                      <option key={item.id} value={item.id}>{item.name}</option>
-                    ))}
-                  </select>
-                </label>
-
-                <label>
-                  Centro de custo
-                  <select
-                    value={draft.cost_center_id ?? ""}
-                    onChange={(event) =>
-                      setDraft({
-                        ...draft,
-                        cost_center_id: event.target.value || null,
-                      })
-                    }
-                  >
-                    <option value="">Sem centro de custo</option>
-                    {costCenters.map((item) => (
-                      <option key={item.id} value={item.id}>{item.name}</option>
-                    ))}
-                  </select>
-                </label>
-
-                <label>
-                  {draft.type === "income" ? "Cliente" : "Fornecedor"}
-                  <select
-                    value={draft.partner_id ?? ""}
-                    onChange={(event) =>
-                      setDraft({
-                        ...draft,
-                        partner_id: event.target.value || null,
-                      })
-                    }
-                  >
-                    <option value="">Sem vínculo</option>
-                    {visiblePartners.map((item) => (
-                      <option key={item.id} value={item.id}>{item.name}</option>
-                    ))}
-                  </select>
-                </label>
-
-                {tags.length > 0 && (
-                  <div className="ai-transaction-tags wide">
-                    <span>Tags</span>
-                    <div>
-                      {tags.map((tag) => (
-                        <button
-                          type="button"
-                          key={tag.id}
-                          className={
-                            draft.tag_ids.includes(tag.id)
-                              ? "transaction-tag selected"
-                              : "transaction-tag"
-                          }
-                          onClick={() => toggleTag(tag.id)}
-                        >
-                          {tag.name}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </div>
-            </section>
-          )}
-        </div>
-
-        <footer className="ai-transaction-actions">
-          <span>
-            {draft
-              ? "O lançamento só será criado depois da sua confirmação."
-              : "A IA usa os dados e o histórico desta empresa para sugerir os campos."}
-          </span>
-          <div>
-            <button
-              type="button"
-              className="ghost"
-              onClick={onClose}
-              disabled={saving}
-            >
-              Cancelar
-            </button>
+          {draft ? (
             <button
               type="button"
               className="primary"
               onClick={() => void createTransaction()}
-              disabled={!draft || !canManage || saving || analyzing}
+              disabled={!canManage || working}
+              aria-busy={saving || undefined}
             >
               {saving ? "Criando..." : "Criar lançamento"}
             </button>
+          ) : (
+            <button
+              type="button"
+              className="primary"
+              onClick={() => void analyze()}
+              disabled={working || !text.trim()}
+              aria-busy={analyzing || undefined}
+            >
+              {analyzing ? "Analisando..." : "Preparar lançamento"}
+            </button>
+          )}
+        </>
+      }
+    >
+      <div className="ai-prompt">
+        <label htmlFor="ai-transaction-text" className="field-label">O que aconteceu?</label>
+        <textarea
+          id="ai-transaction-text"
+          data-autofocus
+          aria-describedby="ai-transaction-hint"
+          value={text}
+          onChange={(event) => setText(event.target.value)}
+          placeholder="Ex.: Paguei R$ 189,90 de internet hoje pela conta Nubank"
+          rows={draft ? 2 : 3}
+          maxLength={2000}
+          disabled={working}
+          onKeyDown={(event) => {
+            if (
+              event.key === "Enter" &&
+              !event.shiftKey &&
+              !event.nativeEvent.isComposing
+            ) {
+              event.preventDefault();
+              void analyze();
+            }
+          }}
+        />
+        <div className="ai-prompt-row">
+          <small id="ai-transaction-hint">Enter analisa · Shift + Enter quebra a linha</small>
+          {draft && (
+            <button
+              type="button"
+              className="text-button"
+              onClick={() => void analyze()}
+              disabled={working || !text.trim()}
+              aria-busy={analyzing || undefined}
+            >
+              {analyzing ? "Analisando..." : "Analisar novamente"}
+            </button>
+          )}
+        </div>
+      </div>
+
+      {!draft && (
+        <div className="ai-prompt-examples">
+          <span className="field-label" id="ai-examples-label">Exemplos para começar</span>
+          <div role="group" aria-labelledby="ai-examples-label">
+            {examples.map((example) => (
+              <button type="button" key={example} onClick={() => setText(example)} disabled={analyzing}>
+                {example}
+              </button>
+            ))}
           </div>
-        </footer>
-      </section>
-    </div>
+        </div>
+      )}
+
+      {error && <Notice tone="error">{error}</Notice>}
+
+      {draft && confidence && (
+        <section className="ai-review" aria-labelledby="ai-review-title">
+          <div className="ai-review-heading">
+            <h3 id="ai-review-title">Revise antes de criar</h3>
+            <Badge tone={confidence.tone}>{confidence.label}</Badge>
+          </div>
+          {draft.summary && <p className="dialog-text">{draft.summary}</p>}
+
+          {draft.warnings.length > 0 && (
+            <Notice tone="warning" title="Confira estes pontos">
+              <ul className="plain-list">
+                {draft.warnings.map((warning) => <li key={warning}>{warning}</li>)}
+              </ul>
+            </Notice>
+          )}
+
+          <div className="form-grid">
+            <div className="field col-12">
+              <span className="field-label">Tipo</span>
+              <Segmented<"expense" | "income" | "">
+                label="Tipo"
+                value={draft.type ?? ""}
+                options={[
+                  { value: "expense", label: <Flow type="expense" /> },
+                  { value: "income", label: <Flow type="income" /> },
+                ]}
+                onChange={(type) => { if (type) setType(type); }}
+              />
+            </div>
+
+            <label className="col-12">
+              Descrição
+              <input
+                value={draft.description}
+                onChange={(event) =>
+                  setDraft({ ...draft, description: event.target.value })
+                }
+                maxLength={180}
+              />
+            </label>
+
+            <label className="col-4">
+              Valor
+              <span className="input-group">
+                <span aria-hidden="true">R$</span>
+                <input
+                  value={amountText}
+                  onChange={(event) => setAmountText(event.target.value)}
+                  placeholder="0,00"
+                  inputMode="decimal"
+                />
+              </span>
+            </label>
+
+            <label className="col-4">
+              Data
+              <DateInput
+                value={draft.due_date}
+                onChange={(event) =>
+                  setDraft({ ...draft, due_date: event.target.value })
+                }
+              />
+            </label>
+
+            <label className="col-4">
+              Situação
+              <select
+                value={draft.status}
+                onChange={(event) =>
+                  setDraft({
+                    ...draft,
+                    status: event.target.value as "paid" | "pending",
+                  })
+                }
+              >
+                <option value="paid">Pago / recebido</option>
+                <option value="pending">Pendente</option>
+              </select>
+            </label>
+
+            <label className="col-6">
+              Categoria
+              <select
+                value={draft.category_id ?? ""}
+                onChange={(event) =>
+                  setDraft({
+                    ...draft,
+                    category_id: event.target.value || null,
+                  })
+                }
+              >
+                <option value="">Sem categoria</option>
+                {visibleCategories.map((item) => (
+                  <option key={item.id} value={item.id}>{item.name}</option>
+                ))}
+              </select>
+            </label>
+
+            <label className="col-6">
+              Conta
+              <select
+                value={draft.account_id ?? ""}
+                onChange={(event) =>
+                  setDraft({
+                    ...draft,
+                    account_id: event.target.value || null,
+                  })
+                }
+              >
+                <option value="">Sem conta</option>
+                {accounts.map((item) => (
+                  <option key={item.id} value={item.id}>{item.name}</option>
+                ))}
+              </select>
+            </label>
+
+            <label className="col-6">
+              {draft.type === "income" ? "Cliente" : "Fornecedor"}
+              <select
+                value={draft.partner_id ?? ""}
+                onChange={(event) =>
+                  setDraft({
+                    ...draft,
+                    partner_id: event.target.value || null,
+                  })
+                }
+              >
+                <option value="">Sem vínculo</option>
+                {visiblePartners.map((item) => (
+                  <option key={item.id} value={item.id}>{item.name}</option>
+                ))}
+              </select>
+            </label>
+
+            <label className="col-6">
+              Centro de custo
+              <select
+                value={draft.cost_center_id ?? ""}
+                onChange={(event) =>
+                  setDraft({
+                    ...draft,
+                    cost_center_id: event.target.value || null,
+                  })
+                }
+              >
+                <option value="">Sem centro de custo</option>
+                {costCenters.map((item) => (
+                  <option key={item.id} value={item.id}>{item.name}</option>
+                ))}
+              </select>
+            </label>
+
+            {tags.length > 0 && (
+              <div className="field col-12">
+                <span className="field-label" id="ai-tags-label">Tags</span>
+                <div className="chip-list" role="group" aria-labelledby="ai-tags-label">
+                  {tags.map((tag) => (
+                    <button
+                      type="button"
+                      key={tag.id}
+                      className="chip"
+                      aria-pressed={draft.tag_ids.includes(tag.id)}
+                      onClick={() => toggleTag(tag.id)}
+                    >
+                      {tag.name}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        </section>
+      )}
+    </Dialog>
   );
 }

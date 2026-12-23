@@ -1,8 +1,26 @@
+// TSX · BankReconciliationPage.tsx · bank statement against Valora records · React
 import { useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
 import { CategorizationRulesDialog } from "./CategorizationRulesDialog";
-import { InterfaceIcon } from "./InterfaceIcon";
+import { InterfaceIcon, type InterfaceIconName } from "./InterfaceIcon";
 import { StatusIcon } from "./StatusIcon";
 import { OPEN_FINANCE_EMPTY_MESSAGE, reconciliationGuidance } from "./reconciliationGuidance";
+import {
+  Badge,
+  type BadgeTone,
+  EmptyState,
+  Flow,
+  flowMoney,
+  LoadErrorState,
+  LoadingState,
+  Metric,
+  MetricStrip,
+  money,
+  Notice,
+  PageHeader,
+  PageNote,
+  plural,
+  Segmented,
+} from "./ui";
 import { useCompany } from "../contexts/CompanyContext";
 import { supabase } from "../lib/supabase";
 import {
@@ -86,10 +104,6 @@ type Recommendation = {
   confidence: "strong" | "possible" | "none";
 };
 
-const money = new Intl.NumberFormat("pt-BR", {
-  style: "currency",
-  currency: "BRL",
-});
 
 function normalizedWords(value: string) {
   return new Set(
@@ -143,56 +157,40 @@ function normalizeSearch(value: string) {
     .trim();
 }
 
-function BankSourceIcon() {
-  return <InterfaceIcon name="link" />;
-}
+type Situation =
+  | "automatic"
+  | "done"
+  | "transfer"
+  | "duplicate"
+  | "skip"
+  | "review"
+  | "new"
+  | "match";
 
-function UploadSourceIcon() {
-  return <InterfaceIcon name="upload" />;
-}
+/** What happens to the row if the reconciliation is confirmed now. */
+const situations: Record<Situation, { label: string; tone: BadgeTone }> = {
+  automatic: { label: "Conciliada", tone: "success" },
+  done: { label: "Conciliada", tone: "success" },
+  match: { label: "A vincular", tone: "info" },
+  new: { label: "A criar", tone: "neutral" },
+  skip: { label: "Ignorada", tone: "neutral" },
+  review: { label: "Revisar", tone: "warning" },
+  duplicate: { label: "Duplicidade?", tone: "warning" },
+  transfer: { label: "Transferência?", tone: "warning" },
+};
 
-function SyncSourceIcon() {
-  return <InterfaceIcon name="sync" />;
-}
+const guidanceIcons: Record<string, InterfaceIconName> = {
+  account: "bank",
+  "account-loading": "bank",
+  loading: "sync",
+  "feed-ready": "sync",
+  "file-ready": "upload",
+  empty: "inbox",
+  ready: "reconcile",
+};
 
-function LedgerIcon() {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden="true">
-      <rect x="5" y="3.75" width="14" height="16.5" rx="2" />
-      <path d="M8.5 8h7M8.5 11.75h7M8.5 15.5h5" />
-    </svg>
-  );
-}
-
-function CheckCircleIcon() {
-  return <StatusIcon kind="check" />;
-}
-
-function TrendUpIcon() {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden="true">
-      <path d="M5 17 16.5 5.5" />
-      <path d="M10.75 5.5h5.75v5.75" />
-    </svg>
-  );
-}
-
-function PlusIcon() {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden="true">
-      <path d="M12 5v14M5 12h14" />
-    </svg>
-  );
-}
-
-function MovementIcon() {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden="true">
-      <rect x="6" y="4" width="12" height="16" rx="2" />
-      <path d="M9 8h6M9 11.75h6M9 15.5h4" />
-    </svg>
-  );
-}
+const percent = (value: number) => `${value.toLocaleString("pt-BR")}% do total`;
+const listOf = (items: string[]) => new Intl.ListFormat("pt-BR").format(items);
 
 export function BankReconciliationPage() {
   const { activeCompany, activeRole } = useCompany();
@@ -241,6 +239,10 @@ export function BankReconciliationPage() {
   >("all");
   const [showMoreFilters, setShowMoreFilters] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
+  const [showAutomation, setShowAutomation] = useState(false);
+  const [accountsAttempt, setAccountsAttempt] = useState(0);
+  // After confirming, the outcome appears next to the button, not at the top of a long list.
+  const [feedbackInBar, setFeedbackInBar] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
 
@@ -365,7 +367,7 @@ export function BankReconciliationPage() {
     return () => {
       cancelled = true;
     };
-  }, [activeCompany?.id]);
+  }, [activeCompany?.id, accountsAttempt]);
 
   useEffect(() => {
     if (!supabase || !activeCompany || !accountId) {
@@ -1116,9 +1118,7 @@ export function BankReconciliationPage() {
       rows,
       skipped: feed.length - rows.length,
     });
-    setFileName(
-      `Open Finance · ${linkedBankAccounts.length} conta${linkedBankAccounts.length === 1 ? "" : "s"} vinculada${linkedBankAccounts.length === 1 ? "" : "s"}`,
-    );
+    setFileName(`Open Finance · ${plural(linkedBankAccounts.length, "conta vinculada", "contas vinculadas")}`);
     setChoices({});
     setCategoryChoices({});
     autoRunKeyRef.current = "";
@@ -1260,13 +1260,13 @@ export function BankReconciliationPage() {
 
     if (completed > 0) {
       setSuccess(
-        `${completed} movimentação${completed === 1 ? "" : "ões"} conciliada${completed === 1 ? "" : "s"} automaticamente com segurança.`,
+        `${plural(completed, "movimentação conciliada", "movimentações conciliadas")} pela automação segura.`,
       );
     }
 
     if (firstError) {
       setError(
-        `A automação segura parou após ${completed} item${completed === 1 ? "" : "s"}. ${firstError}`,
+        `A automação segura parou após ${plural(completed, "item", "itens")}. ${firstError}`,
       );
     }
 
@@ -1322,7 +1322,7 @@ export function BankReconciliationPage() {
 
     if (schemaReady !== true) {
       setError(
-        "A estrutura de conciliação ainda não foi aplicada no Supabase.",
+        "A conciliação ainda não foi ativada no servidor do Valora.",
       );
       return;
     }
@@ -1383,7 +1383,7 @@ export function BankReconciliationPage() {
 
       if (reconcileError) {
         setError(
-          `A conciliação foi interrompida após ${completed} item${completed === 1 ? "" : "s"}. ${reconcileError.message}`,
+          `A conciliação foi interrompida após ${plural(completed, "item", "itens")}. ${reconcileError.message}`,
         );
         setSaving(false);
         await reloadReconciliations();
@@ -1413,7 +1413,7 @@ export function BankReconciliationPage() {
 
       if (categoryError) {
         setError(
-          `As conciliações foram preservadas, mas a atualização de categorias parou após ${categoriesUpdated} item${categoriesUpdated === 1 ? "" : "s"}.`,
+          `As conciliações foram preservadas, mas a atualização de categorias parou após ${plural(categoriesUpdated, "item", "itens")}.`,
         );
         setSaving(false);
         await reloadReconciliations();
@@ -1432,12 +1432,12 @@ export function BankReconciliationPage() {
     const messages = [];
     if (completed) {
       messages.push(
-        `${completed} movimentação${completed === 1 ? "" : "ões"} conciliada${completed === 1 ? "" : "s"}`,
+        plural(completed, "movimentação conciliada", "movimentações conciliadas"),
       );
     }
     if (categoriesUpdated) {
       messages.push(
-        `${categoriesUpdated} categoria${categoriesUpdated === 1 ? "" : "s"} atualizada${categoriesUpdated === 1 ? "" : "s"}`,
+        plural(categoriesUpdated, "categoria atualizada", "categorias atualizadas"),
       );
     }
 
@@ -1445,95 +1445,158 @@ export function BankReconciliationPage() {
     setSaving(false);
   }
 
+  function clearFilters() {
+    setSearch("");
+    setTypeFilter("all");
+    setPeriodFilter("all");
+    setSituationFilter("all");
+    setExceptionsOnly(false);
+  }
+
+  const linked = linkedBankAccounts.length > 0;
+  const sourceBusy = loadingAccount || loadingOpenFinance || parsing || saving;
+  const fromOpenFinance = parsed?.format === "Open Finance";
+  const hasRows = Boolean(parsed && recommendations.length > 0);
+  const visibleError = error && error !== OPEN_FINANCE_EMPTY_MESSAGE ? error : "";
+  const automationLocked = !canManageRules || automationSavingSettings || automationRunning;
+
+  // What the button is about to do, in the same words the metrics and the badges use.
+  const outcome = [
+    summary.match > 0 && plural(summary.match, "lançamento vinculado", "lançamentos vinculados"),
+    summary.create > 0 && plural(summary.create, "lançamento criado", "lançamentos criados"),
+    categoryOnlyUpdates.length > 0 &&
+      plural(categoryOnlyUpdates.length, "categoria atualizada", "categorias atualizadas"),
+  ].filter((item): item is string => Boolean(item));
+  const leftOut = [
+    summary.review > 0 && `${summary.review.toLocaleString("pt-BR")} para revisar`,
+    summary.skip > 0 && plural(summary.skip, "ignorada", "ignoradas"),
+  ].filter((item): item is string => Boolean(item));
+
+  const header = (
+    <PageHeader
+      title="Conciliação bancária"
+      description="Compare o extrato do banco com os lançamentos do Valora e confirme o que corresponde."
+      actions={
+        !loading && (
+          <div className="reconciliation-header-actions">
+            <button
+              type="button"
+              className="ghost reconciliation-rules-button"
+              onClick={openRulesManager}
+            >
+              <InterfaceIcon name="rules" />
+              Regras
+              {categorizationRules.length > 0 && (
+                <span className="segmented-count">{categorizationRules.length}</span>
+              )}
+            </button>
+            <button
+              type="button"
+              className="ghost"
+              onClick={() => setShowHelp((current) => !current)}
+              aria-expanded={showHelp}
+              aria-controls={showHelp ? "reconciliation-help" : undefined}
+            >
+              <InterfaceIcon name="help" />
+              Como funciona?
+            </button>
+          </div>
+        )
+      }
+    />
+  );
+
   if (loading) {
     return (
       <>
-        <header className="page-header">
-          <p className="eyebrow">FINANCEIRO</p>
-          <h1>Conciliação bancária</h1>
-          <p>Compare o extrato do banco com os lançamentos do Valora.</p>
-        </header>
-        <section className="panel empty-state">Carregando contas...</section>
+        {header}
+        <section className="panel">
+          <LoadingState label="Carregando contas" shape="lines" />
+        </section>
       </>
     );
   }
 
+  if (visibleError && accounts.length === 0) {
+    return (
+      <>
+        {header}
+        <section className="panel">
+          <LoadErrorState
+            title="As contas não foram carregadas"
+            message={visibleError}
+            onRetry={() => setAccountsAttempt((current) => current + 1)}
+          />
+        </section>
+      </>
+    );
+  }
+
+  const feedback = (
+    <>
+      {visibleError && <Notice tone="error">{visibleError}</Notice>}
+      {success && <Notice tone="success">{success}</Notice>}
+    </>
+  );
+
   return (
     <>
-      <header className="page-header split reconciliation-premium-header">
-        <div>
-          <p className="eyebrow">FINANCEIRO</p>
-          <h1>Conciliação bancária</h1>
-          <p>
-            Compare e concilie as movimentações do Open Finance ou importe um extrato
-            (CSV, Excel ou OFX) com os lançamentos já registrados no Valora.
-          </p>
-        </div>
-        <div className="reconciliation-header-actions">
-          <button
-            type="button"
-            className="ghost reconciliation-rules-button"
-            onClick={openRulesManager}
-          >
-            <InterfaceIcon name="rules" />
-            Regras
-            {categorizationRules.length > 0 && (
-              <span>{categorizationRules.length}</span>
-            )}
-          </button>
-          <button
-            type="button"
-            className="ghost reconciliation-help-button"
-            onClick={() => setShowHelp((current) => !current)}
-            aria-expanded={showHelp}
-            aria-controls={showHelp ? "reconciliation-help" : undefined}
-          >
-            <InterfaceIcon name="help" />
-            Como funciona?
-          </button>
-        </div>
-      </header>
+      {header}
 
       {showHelp && (
-        <section className="reconciliation-help-panel" id="reconciliation-help" aria-label="Como funciona a conciliação">
-          <div>
-            <strong>1. Escolha a origem</strong>
-            <span>Use o Open Finance ou carregue um extrato bancário.</span>
-          </div>
-          <div>
-            <strong>2. Automação segura</strong>
-            <span>Quando ativada, o Valora concilia apenas matches de alta confiança e registra a decisão como automática.</span>
-          </div>
-          <div>
-            <strong>3. Revise as exceções</strong>
-            <span>Duplicidades, transferências entre contas próprias e casos ambíguos ficam parados para revisão manual.</span>
-          </div>
+        <section
+          className="panel reconciliation-help"
+          id="reconciliation-help"
+          aria-label="Como funciona a conciliação"
+        >
+          <ol>
+            <li>
+              <strong>Conta ou caixa</strong>
+              <span>Escolha a conta que será conferida com o banco.</span>
+            </li>
+            <li>
+              <strong>Origem dos dados</strong>
+              <span>Receba as movimentações por Open Finance ou importe o extrato em arquivo.</span>
+            </li>
+            <li>
+              <strong>Carregar movimentações</strong>
+              <span>Cada linha é comparada com os lançamentos da conta por valor, data e descrição.</span>
+            </li>
+            <li>
+              <strong>Analisar e conciliar</strong>
+              <span>
+                Confirme as sugestões e crie o que falta. Duplicidades, transferências entre contas
+                próprias e casos ambíguos esperam a sua revisão.
+              </span>
+            </li>
+          </ol>
         </section>
       )}
 
       {schemaReady === false && (
-        <div className="reconciliation-schema-warning">
-          <strong>Ativação necessária no banco de dados</strong>
-          <span>
-            Aplique a migration <code>20261028_012_bank_reconciliation.sql</code> no Supabase antes de confirmar conciliações.
-          </span>
-        </div>
+        <Notice tone="warning" title="A conciliação ainda não foi ativada no servidor">
+          Você pode carregar e revisar o extrato, mas ainda não confirmar.
+          <details className="disclosure">
+            <summary>Detalhe técnico</summary>
+            Aplique a migration <code>20261028_012_bank_reconciliation.sql</code> no Supabase.
+          </details>
+        </Notice>
       )}
 
-      {!canManage && (
-        <div className="reconciliation-readonly-note">
-          Seu perfil está em modo somente leitura. Você pode revisar a conciliação, mas não confirmá-la.
-        </div>
-      )}
-
-      <section className="panel reconciliation-premium-setup" aria-label="Preparar conciliação">
+      <section
+        className="panel reconciliation-premium-setup"
+        aria-label="Preparar conciliação"
+        onClickCapture={() => setFeedbackInBar(false)}
+        onChangeCapture={() => setFeedbackInBar(false)}
+      >
         <div className="reconciliation-account-column">
-          <div className="reconciliation-section-heading">
-            <strong id="reconciliation-account-label"><b className="reconciliation-step-number" aria-hidden="true">1</b>Conta ou caixa</strong>
-            <span id="reconciliation-account-help">Selecione a conta usada nesta conciliação</span>
+          <div className="reconciliation-step">
+            <b aria-hidden="true">1</b>
+            <strong id="reconciliation-account-label">Conta ou caixa</strong>
+            <span id="reconciliation-account-help">A conta que será conferida</span>
           </div>
 
-          <label className="reconciliation-account-select">
+          <div className="input-group reconciliation-account-select">
             <span className="reconciliation-account-icon" aria-hidden="true">
               <InterfaceIcon name="bank" />
             </span>
@@ -1547,54 +1610,75 @@ export function BankReconciliationPage() {
               <option value="">Selecione uma conta</option>
               {accounts.map((account) => (
                 <option key={account.id} value={account.id}>
-                  {account.name}{account.active ? "" : " • inativa"}
+                  {account.name}{account.active ? "" : " · inativa"}
                 </option>
               ))}
             </select>
-          </label>
+          </div>
 
           <div
             role="status"
             aria-atomic="true"
             aria-busy={loadingAccount}
             className={
-              linkedBankAccounts.length && !loadingAccount && accountId
+              linked && !loadingAccount && accountId
                 ? "reconciliation-link-state connected"
                 : "reconciliation-link-state"
             }
           >
             <span aria-hidden="true">
-              {linkedBankAccounts.length && !loadingAccount && accountId ? <CheckCircleIcon /> : <StatusIcon kind="info" />}
+              <StatusIcon kind={linked && !loadingAccount && accountId ? "check" : "info"} />
             </span>
             <div>
               <strong>
-                {!accountId ? "Selecione uma conta" : loadingAccount ? "Verificando vínculo com Open Finance" : linkedBankAccounts.length
-                  ? "Conta vinculada ao Open Finance"
-                  : "Conta sem vínculo com Open Finance"}
+                {!accountId
+                  ? "Selecione uma conta"
+                  : loadingAccount
+                    ? "Verificando vínculo com Open Finance"
+                    : linked
+                      ? "Conta vinculada ao Open Finance"
+                      : "Conta sem vínculo com Open Finance"}
               </strong>
               <small>
-                {!accountId ? "Escolha a conta para verificar as origens disponíveis." : loadingAccount ? "Consultando as contas bancárias vinculadas." : linkedBankAccounts.length
-                  ? `${linkedBankAccounts.length} conta${linkedBankAccounts.length === 1 ? "" : "s"} bancária${linkedBankAccounts.length === 1 ? "" : "s"} conectada${linkedBankAccounts.length === 1 ? "" : "s"}`
-                  : "Vincule uma conta em Conexões bancárias para usar o feed automático."}
+                {!accountId
+                  ? "As origens disponíveis dependem da conta."
+                  : loadingAccount
+                    ? "Consultando as contas bancárias vinculadas."
+                    : linked
+                      ? plural(linkedBankAccounts.length, "conta bancária conectada", "contas bancárias conectadas")
+                      : "Para receber as movimentações sozinhas, vincule a conta em Conexões bancárias."}
               </small>
             </div>
           </div>
         </div>
 
         <div className="reconciliation-source-column">
-          <div className="reconciliation-section-heading">
-            <strong id="reconciliation-source-label"><b className="reconciliation-step-number" aria-hidden="true">2</b>Origem dos dados</strong>
-            <span id="reconciliation-source-help">Escolha como carregar as movimentações</span>
+          <div className="reconciliation-step">
+            <b aria-hidden="true">2</b>
+            <strong id="reconciliation-source-label">Origem dos dados</strong>
+            <span id="reconciliation-source-help">De onde vêm as movimentações</span>
           </div>
 
-          <fieldset className="reconciliation-source-tabs" aria-labelledby="reconciliation-source-label" aria-describedby="reconciliation-source-help">
+          <fieldset
+            className="reconciliation-source-tabs"
+            aria-labelledby="reconciliation-source-label"
+            aria-describedby="reconciliation-source-help"
+          >
             <label className={"reconciliation-source-option" + (activeSource === "open-finance" ? " active" : "")}>
               <span className="source-tab-icon" aria-hidden="true">
-                <BankSourceIcon />
+                <InterfaceIcon name="link" />
               </span>
               <span>
                 <strong id="reconciliation-open-finance-label">Open Finance</strong>
-                <small id="reconciliation-open-finance-description">{!accountId ? "Selecione uma conta para verificar o vínculo" : loadingAccount ? "Verificando vínculo bancário" : linkedBankAccounts.length ? "Feed bancário conectado" : "Sem conta vinculada"}</small>
+                <small id="reconciliation-open-finance-description">
+                  {!accountId
+                    ? "Selecione uma conta para verificar o vínculo"
+                    : loadingAccount
+                      ? "Verificando vínculo bancário"
+                      : linked
+                        ? "Movimentações enviadas pelo banco"
+                        : "Sem conta vinculada"}
+                </small>
               </span>
               <input type="radio" name="reconciliation-source" value="open-finance"
                 checked={activeSource === "open-finance"}
@@ -1609,16 +1693,18 @@ export function BankReconciliationPage() {
                     void loadOpenFinanceFeed();
                   }
                 }}
-                disabled={!accountId || !linkedBankAccounts.length || loadingAccount || loadingOpenFinance || parsing || saving} />
+                disabled={!accountId || !linked || sourceBusy} />
             </label>
 
             <label className={"reconciliation-source-option file" + (activeSource === "file" ? " active" : "")}>
               <span className="source-tab-icon" aria-hidden="true">
-                <UploadSourceIcon />
+                <InterfaceIcon name="upload" />
               </span>
               <span>
                 <strong id="reconciliation-file-label">{activeSource === "file" ? "Trocar extrato" : "Importar arquivo"}</strong>
-                <small id="reconciliation-file-description">{accountId ? "CSV, Excel, ODS, OFX ou QFX" : "Selecione uma conta para importar o extrato"}</small>
+                <small id="reconciliation-file-description">
+                  {accountId ? "CSV, Excel, ODS, OFX ou QFX" : "Selecione uma conta para importar o extrato"}
+                </small>
               </span>
               <input type="radio" name="reconciliation-source" value="file"
                 checked={activeSource === "file"}
@@ -1637,465 +1723,443 @@ export function BankReconciliationPage() {
 
           <input
             ref={fileInputRef}
-            className="reconciliation-hidden-file"
+            hidden
             type="file"
             accept=".csv,.txt,.tsv,.xlsx,.xls,.xlsm,.xlsb,.ods,.ofx,.qfx"
             onChange={handleFile}
             disabled={!accountId || loadingAccount || parsing || saving}
           />
+        </div>
 
-          <div className={"reconciliation-source-detail " + activeSource} aria-busy={loadingOpenFinance}>
-            <span className="source-detail-icon" aria-hidden="true">
-              {activeSource === "file" ? <UploadSourceIcon /> : <SyncSourceIcon />}
+        <div className={"reconciliation-source-detail " + activeSource} aria-busy={loadingOpenFinance}>
+          <div className="reconciliation-step">
+            <b aria-hidden="true">3</b>
+            <strong>Carregar movimentações</strong>
+            <span>
+              <span className="source-detail-icon" aria-hidden="true">
+                <InterfaceIcon name={activeSource === "open-finance" ? "sync" : "document"} />
+              </span>
+              {activeSource === "open-finance"
+                ? parsed
+                  ? `Open Finance · ${plural(parsed.rows.length, "movimentação carregada", "movimentações carregadas")}`
+                  : `Leia o que o banco enviou para ${plural(linkedBankAccounts.length, "conta vinculada", "contas vinculadas")}.`
+                : activeSource === "file"
+                  ? parsed
+                    ? `${fileName || "Extrato selecionado"} · ${plural(parsed.rows.length, "movimentação lida", "movimentações lidas")}`
+                    : fileName || "Extrato selecionado"
+                  : accountId
+                    ? "Escolha o extrato exportado no site do banco."
+                    : "Selecione uma conta para continuar."}
             </span>
-            <div>
-              <span className="reconciliation-step-caption">3. Carregar movimentações</span>
-              <strong>
-                {activeSource === "open-finance"
-                  ? "Usar movimentações do Open Finance"
-                  : activeSource === "file"
-                    ? fileName || "Extrato selecionado"
-                    : accountId ? "Importar movimentações de um arquivo" : "Selecione uma conta para continuar"}
-              </strong>
-              <small>
-                {activeSource === "open-finance"
-                  ? `Use Atualizar dados para ler o feed de ${linkedBankAccounts.length} conta${linkedBankAccounts.length === 1 ? "" : "s"} bancária${linkedBankAccounts.length === 1 ? "" : "s"} vinculada${linkedBankAccounts.length === 1 ? "" : "s"}.`
-                  : activeSource === "file" && parsed
-                    ? `${parsed.format} • ${parsed.rows.length} movimentação${parsed.rows.length === 1 ? "" : "ões"} lida${parsed.rows.length === 1 ? "" : "s"}`
-                    : accountId ? "Escolha Importar arquivo para abrir o extrato que deseja analisar." : "As origens disponíveis serão verificadas após a seleção da conta."}
-              </small>
-            </div>
-            {activeSource === "open-finance" && (
-              <button
-                type="button"
-                className="primary"
-                onClick={() => void loadOpenFinanceFeed()}
-                disabled={loadingAccount || loadingOpenFinance || saving}
-              >
-                {loadingOpenFinance ? "Atualizando..." : "Atualizar dados"}
-              </button>
-            )}
           </div>
+          {activeSource === "open-finance" ? (
+            <button
+              type="button"
+              className={parsed ? "ghost" : "primary"}
+              onClick={() => void loadOpenFinanceFeed()}
+              disabled={loadingAccount || loadingOpenFinance || saving}
+              aria-busy={loadingOpenFinance}
+            >
+              {loadingOpenFinance ? "Atualizando..." : "Atualizar dados"}
+            </button>
+          ) : accountId ? (
+            <button
+              type="button"
+              className={parsed ? "ghost" : "primary"}
+              onClick={() => fileInputRef.current?.click()}
+              disabled={loadingAccount || parsing || saving}
+              aria-busy={parsing}
+            >
+              {parsing ? "Lendo extrato..." : parsed ? "Trocar arquivo" : "Escolher arquivo"}
+            </button>
+          ) : null}
         </div>
       </section>
 
-      {loadingAccount && parsed && (
-          <div className="reconciliation-loading" role="status">Analisando movimentações da conta...</div>
-      )}
+      {!(feedbackInBar && hasRows) && feedback}
 
-      {error && error !== OPEN_FINANCE_EMPTY_MESSAGE && <div className="form-alert error page-alert" role="alert">{error}</div>}
-      {success && <div className="form-alert success page-alert" role="status">{success}</div>}
-      <p className="reconciliation-status-announcement" role="status" aria-atomic="true">
-        {parsed ? loadingOpenFinance ? "Carregando movimentações do Open Finance." : parsing ? "Lendo o extrato selecionado." : `${parsed.rows.length} movimentações carregadas de ${parsed.format}.` : ""}
+      <p className="visually-hidden" role="status" aria-atomic="true">
+        {parsed
+          ? loadingOpenFinance
+            ? "Carregando movimentações do Open Finance."
+            : parsing
+              ? "Lendo o extrato selecionado."
+              : `${plural(parsed.rows.length, "movimentação carregada", "movimentações carregadas")} de ${parsed.format}.`
+          : ""}
       </p>
 
-      {parsed && parsed.rows.length > 0 && (
-        <div className="reconciliation-analysis-heading">
-          <span className="reconciliation-step-caption">4. Analisar e conciliar</span>
-          <strong>Revise as correspondências e exceções</strong>
-        </div>
-      )}
-      {parsed && recommendations.length > 0 && (
+      {parsed && hasRows && (
         <>
-          <section className="reconciliation-premium-summary">
-            <article className="total">
-              <span className="summary-icon" aria-hidden="true">
-                <LedgerIcon />
-              </span>
-              <div>
-                <span>Movimentações lidas</span>
-                <strong>{summary.total}</strong>
-                <small>{parsed.format}</small>
-              </div>
-            </article>
+          <MetricStrip label="Resumo da conciliação">
+            <Metric label="Movimentações lidas" value={summary.total.toLocaleString("pt-BR")} note={parsed.format} />
+            <Metric label="Já conciliadas" value={summary.already.toLocaleString("pt-BR")} note={percent(reconciledPercent)} />
+            <Metric label="A vincular" value={summary.match.toLocaleString("pt-BR")} note={percent(matchPercent)} />
+            <Metric label="A criar no Valora" value={summary.create.toLocaleString("pt-BR")} note={percent(createPercent)} />
+            <Metric
+              label="Para revisar"
+              value={summary.review.toLocaleString("pt-BR")}
+              tone={summary.review > 0 ? "warning" : "neutral"}
+              note={summary.review > 0 ? "Esperam a sua decisão" : "Nada pendente"}
+            />
+          </MetricStrip>
 
-            <article className="done">
-              <span className="summary-icon" aria-hidden="true">
-                <CheckCircleIcon />
-              </span>
-              <div>
-                <span>Já conciliadas</span>
-                <strong>{summary.already}</strong>
-                <small>{reconciledPercent}% do total</small>
-                <i><b style={{ width: `${reconciledPercent}%` }} /></i>
+          <section className="panel table-panel">
+            <header className="panel-header">
+              <div className="reconciliation-step">
+                <b aria-hidden="true">4</b>
+                <h2>Analisar e conciliar</h2>
+                <span>Defina a categoria e o que fazer com cada linha; depois confirme.</span>
               </div>
-            </article>
-
-            <article className="match">
-              <span className="summary-icon" aria-hidden="true">
-                <TrendUpIcon />
-              </span>
-              <div>
-                <span>Sugestões pendentes</span>
-                <strong>{summary.match}</strong>
-                <small>{matchPercent}% do total</small>
-                <i><b style={{ width: `${matchPercent}%` }} /></i>
-              </div>
-            </article>
-
-            <article className="create">
-              <span className="summary-icon" aria-hidden="true">
-                <PlusIcon />
-              </span>
-              <div>
-                <span>A criar no Valora</span>
-                <strong>{summary.create}</strong>
-                <small>{createPercent}% do total</small>
-                <i><b style={{ width: `${createPercent}%` }} /></i>
-              </div>
-            </article>
-          </section>
-
-          {parsed.format === "Open Finance" && (
-            <details className="reconciliation-automation-panel reconciliation-automation-disclosure">
-              <summary className="reconciliation-automation-summary">
-              <div className="reconciliation-automation-copy">
-                <span className="reconciliation-automation-icon" aria-hidden="true">
-                  <svg viewBox="0 0 24 24">
-                    <path d="M12 3.5 19 6v5.25c0 4.35-2.75 7.55-7 9.25-4.25-1.7-7-4.9-7-9.25V6l7-2.5Z" />
-                    <path d="m8.8 12.1 2.05 2.05 4.4-4.55" />
-                  </svg>
-                </span>
-                <div>
-                  <div className="reconciliation-automation-title">
-                    <strong>Automação segura</strong>
-                    <span className={automationSettings.safe_auto_reconcile_enabled ? "active" : ""}>
+              {fromOpenFinance && (
+                <div className="panel-header-aside">
+                  <button
+                    type="button"
+                    className="ghost automation-button"
+                    onClick={() => setShowAutomation((current) => !current)}
+                    aria-expanded={showAutomation}
+                    aria-controls={showAutomation ? "reconciliation-automation" : undefined}
+                  >
+                    <InterfaceIcon name="shield" />
+                    Automação segura
+                    <Badge
+                      tone={
+                        automationRunning
+                          ? "info"
+                          : automationSettings.safe_auto_reconcile_enabled
+                            ? "success"
+                            : "neutral"
+                      }
+                    >
                       {automationRunning
                         ? "Executando"
                         : automationSettings.safe_auto_reconcile_enabled
                           ? "Ativa"
                           : "Desativada"}
-                    </span>
-                  </div>
-                  <p>
-                    Concilia sozinho apenas correspondências de alta confiança. Duplicidades,
-                    transferências e casos ambíguos ficam para revisão.
-                  </p>
+                    </Badge>
+                    <InterfaceIcon name="chevron-down" />
+                  </button>
                 </div>
-              </div>
+              )}
+            </header>
 
-                <span className="reconciliation-automation-expand">Configurar automação</span>
-              </summary>
-              <div className="reconciliation-automation-settings">
-                <div className="reconciliation-automation-metrics">
-                <div>
-                  <strong>{automaticCompletedCount}</strong>
-                  <span>automáticas</span>
-                </div>
-                <div>
-                  <strong>{autoEligibleRecommendations.length}</strong>
-                  <span>seguras agora</span>
-                </div>
-                <div>
-                  <strong>{exceptionCount}</strong>
-                  <span>para revisar</span>
-                </div>
-                <div className={duplicateCount ? "warning" : ""}>
-                  <strong>{duplicateCount}</strong>
-                  <span>duplicidades</span>
-                </div>
-                <div className={transferCount ? "info" : ""}>
-                  <strong>{transferCount}</strong>
-                  <span>transferências</span>
-                </div>
-              </div>
-
-              <div className="reconciliation-automation-controls">
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={automationSettings.safe_auto_reconcile_enabled}
-                  className={
-                    automationSettings.safe_auto_reconcile_enabled
-                      ? "reconciliation-auto-switch active"
-                      : "reconciliation-auto-switch"
-                  }
-                  onClick={() =>
-                    void updateAutomationSettings({
-                      safe_auto_reconcile_enabled:
-                        !automationSettings.safe_auto_reconcile_enabled,
-                    })
-                  }
-                  disabled={!canManageRules || automationSavingSettings || automationRunning}
-                >
-                  <i aria-hidden="true" />
-                  <span>
-                    {automationSettings.safe_auto_reconcile_enabled
-                      ? "Ligada"
-                      : "Desligada"}
-                  </span>
-                </button>
-
-                <label>
-                  Confiança mínima
-                  <select
-                    value={automationSettings.minimum_auto_score}
-                    onChange={(event) =>
-                      void updateAutomationSettings({
-                        minimum_auto_score: Number(event.target.value),
-                      })
-                    }
-                    disabled={!canManageRules || automationSavingSettings || automationRunning}
-                  >
-                    <option value={90}>90%</option>
-                    <option value={92}>92%</option>
-                    <option value={95}>95%</option>
-                    <option value={98}>98%</option>
-                  </select>
-                </label>
-
-                <label className="reconciliation-automation-check">
-                  <input
-                    type="checkbox"
-                    checked={automationSettings.detect_duplicates}
-                    onChange={(event) =>
-                      void updateAutomationSettings({
-                        detect_duplicates: event.target.checked,
-                      })
-                    }
-                    disabled={!canManageRules || automationSavingSettings || automationRunning}
-                  />
-                  Detectar duplicidades
-                </label>
-
-                <label className="reconciliation-automation-check">
-                  <input
-                    type="checkbox"
-                    checked={automationSettings.detect_transfers}
-                    onChange={(event) =>
-                      void updateAutomationSettings({
-                        detect_transfers: event.target.checked,
-                      })
-                    }
-                    disabled={!canManageRules || automationSavingSettings || automationRunning}
-                  />
-                  Detectar transferências
-                </label>
-              </div>
-              </div>
-            </details>
-          )}
-
-          {hasTransactionConflict && (
-            <div className="reconciliation-conflict">
-              O mesmo lançamento foi associado a mais de uma linha. Escolha lançamentos diferentes antes de confirmar.
-            </div>
-          )}
-
-          <section className="panel reconciliation-premium-table-panel">
-            <div className="reconciliation-table-heading">
-              <div>
-                <h2>Extrato bancário</h2>
+            {fromOpenFinance && showAutomation && (
+              <div
+                className="automation-body"
+                id="reconciliation-automation"
+                aria-busy={automationSavingSettings}
+                onClickCapture={() => setFeedbackInBar(false)}
+              >
                 <p>
-                  {filteredRecommendations.length === recommendations.length
-                    ? `${recommendations.length} movimentação${recommendations.length === 1 ? "" : "ões"} carregada${recommendations.length === 1 ? "" : "s"}`
-                    : `${filteredRecommendations.length} de ${recommendations.length} movimentações exibidas`}
+                  Concilia sozinha só o que tem alta confiança. Duplicidades, transferências e casos
+                  ambíguos ficam para a sua revisão.
                 </p>
+                <dl className="automation-facts">
+                  <div><dt>Conciliadas sozinhas</dt><dd>{automaticCompletedCount}</dd></div>
+                  <div><dt>Prontas para automação</dt><dd>{autoEligibleRecommendations.length}</dd></div>
+                  <div><dt>Exceções</dt><dd>{exceptionCount}</dd></div>
+                  <div><dt>Possíveis duplicidades</dt><dd>{duplicateCount}</dd></div>
+                  <div><dt>Possíveis transferências</dt><dd>{transferCount}</dd></div>
+                </dl>
+
+                <div className="row-list">
+                  <div className="setting-row">
+                    <label className="setting-main">
+                      <input
+                        type="checkbox"
+                        role="switch"
+                        className="switch"
+                        checked={automationSettings.safe_auto_reconcile_enabled}
+                        onChange={() =>
+                          void updateAutomationSettings({
+                            safe_auto_reconcile_enabled:
+                              !automationSettings.safe_auto_reconcile_enabled,
+                          })
+                        }
+                        disabled={automationLocked}
+                      />
+                      <span>
+                        <strong>Conciliar automaticamente</strong>
+                        <small>Só com um lançamento já existente, e a partir da confiança escolhida.</small>
+                      </span>
+                    </label>
+                    <div className="setting-fields">
+                      <label>
+                        Confiança mínima
+                        <select
+                          className="compact-field"
+                          value={automationSettings.minimum_auto_score}
+                          onChange={(event) =>
+                            void updateAutomationSettings({
+                              minimum_auto_score: Number(event.target.value),
+                            })
+                          }
+                          disabled={automationLocked}
+                        >
+                          <option value={90}>90%</option>
+                          <option value={92}>92%</option>
+                          <option value={95}>95%</option>
+                          <option value={98}>98%</option>
+                        </select>
+                      </label>
+                    </div>
+                  </div>
+
+                  <div className="setting-row">
+                    <label className="setting-main">
+                      <input
+                        type="checkbox"
+                        role="switch"
+                        className="switch"
+                        checked={automationSettings.detect_duplicates}
+                        onChange={(event) =>
+                          void updateAutomationSettings({
+                            detect_duplicates: event.target.checked,
+                          })
+                        }
+                        disabled={automationLocked}
+                      />
+                      <span>
+                        <strong>Detectar duplicidades</strong>
+                        <small>Separa para revisão o que parece já ter sido conciliado.</small>
+                      </span>
+                    </label>
+                  </div>
+
+                  <div className="setting-row">
+                    <label className="setting-main">
+                      <input
+                        type="checkbox"
+                        role="switch"
+                        className="switch"
+                        checked={automationSettings.detect_transfers}
+                        onChange={(event) =>
+                          void updateAutomationSettings({
+                            detect_transfers: event.target.checked,
+                          })
+                        }
+                        disabled={automationLocked}
+                      />
+                      <span>
+                        <strong>Detectar transferências</strong>
+                        <small>Separa para revisão o que saiu de uma conta própria e entrou em outra.</small>
+                      </span>
+                    </label>
+                  </div>
+                </div>
+
+                {!canManageRules && (
+                  <p className="form-hint">Somente líderes e administradores alteram a automação.</p>
+                )}
               </div>
-              <span className="reconciliation-source-badge">
-                {parsed.format}
-              </span>
-            </div>
+            )}
 
-          <section className="reconciliation-filter-bar" aria-label="Filtros de movimentações">
-            <label className="reconciliation-search">
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <circle cx="11" cy="11" r="6.5" />
-                <path d="m16 16 4 4" />
-              </svg>
-              <input
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-                placeholder="Buscar movimentação..." aria-label="Buscar por descrição, valor, data ou referência"
-              />
-            </label>
+            <div className="toolbar" role="group" aria-label="Filtros de movimentações">
+              <div className="toolbar-group">
+                <div className="input-group search-field">
+                  <InterfaceIcon name="search" />
+                  <input
+                    type="search"
+                    value={search}
+                    onChange={(event) => setSearch(event.target.value)}
+                    placeholder="Buscar movimentação"
+                    aria-label="Buscar por descrição, valor, data ou referência"
+                  />
+                </div>
+                <Segmented
+                  label="Tipo"
+                  value={typeFilter}
+                  options={[
+                    { value: "all", label: "Todos" },
+                    { value: "income", label: "Receitas" },
+                    { value: "expense", label: "Despesas" },
+                  ]}
+                  onChange={setTypeFilter}
+                />
+              </div>
 
-            <div className="reconciliation-type-filters">
-              <button
-                type="button"
-                className={typeFilter === "all" ? "active" : ""}
-                onClick={() => setTypeFilter("all")}
-                aria-pressed={typeFilter === "all"}
-              >
-                Todos
-              </button>
-              <button
-                type="button"
-                className={typeFilter === "expense" ? "active expense" : "expense"}
-                onClick={() => setTypeFilter("expense")}
-                aria-pressed={typeFilter === "expense"}
-              >
-                Despesas
-              </button>
-              <button
-                type="button"
-                className={typeFilter === "income" ? "active income" : "income"}
-                onClick={() => setTypeFilter("income")}
-                aria-pressed={typeFilter === "income"}
-              >
-                Receitas
-              </button>
-            </div>
-
-            <div className="reconciliation-filter-secondary">
-            <select
-              className="reconciliation-period-filter"
-              aria-label="Filtrar por período"
-              value={periodFilter}
-              onChange={(event) =>
-                setPeriodFilter(event.target.value as "all" | "30" | "60" | "90")
-              }
-            >
-              <option value="all">Todo o período</option>
-              <option value="30">Últimos 30 dias</option>
-              <option value="60">Últimos 60 dias</option>
-              <option value="90">Últimos 90 dias</option>
-            </select>
-
-            <button
-              type="button"
-              className={
-                exceptionsOnly
-                  ? "ghost active reconciliation-exceptions-filter"
-                  : "ghost reconciliation-exceptions-filter"
-              }
-              onClick={() => setExceptionsOnly((current) => !current)}
-              aria-pressed={exceptionsOnly}
-              disabled={parsed.format !== "Open Finance"}
-            >
-              Revisar só exceções
-              {exceptionCount > 0 && <span>{exceptionCount}</span>}
-            </button>
-
-            <button
-              type="button"
-              className={showMoreFilters ? "ghost active reconciliation-more-filters" : "ghost reconciliation-more-filters"}
-              onClick={() => setShowMoreFilters((current) => !current)}
-              aria-expanded={showMoreFilters}
-            >
-              Mais filtros
-            </button>
-            </div>
-          </section>
-
-          {showMoreFilters && (
-            <section className="reconciliation-advanced-filters">
-              <span>Situação</span>
-              {[
-                ["all", "Todas"],
-                ["done", "Conciliadas"],
-                ["match", "Vincular existentes"],
-                ["new", "Criar no Valora"],
-                ["review", "Revisar"],
-                ["skip", "Ignoradas"],
-              ].map(([value, label]) => (
-                <button
-                  type="button"
-                  key={value}
-                  className={situationFilter === value ? "active" : ""}
-                  onClick={() =>
-                    setSituationFilter(
-                      value as "all" | "done" | "match" | "new" | "review" | "skip",
-                    )
+              <div className="toolbar-group">
+                <select
+                  aria-label="Filtrar por período"
+                  value={periodFilter}
+                  onChange={(event) =>
+                    setPeriodFilter(event.target.value as "all" | "30" | "60" | "90")
                   }
                 >
-                  {label}
+                  <option value="all">Todo o período</option>
+                  <option value="30">Últimos 30 dias</option>
+                  <option value="60">Últimos 60 dias</option>
+                  <option value="90">Últimos 90 dias</option>
+                </select>
+                {fromOpenFinance && (
+                  <button
+                    type="button"
+                    className="chip"
+                    onClick={() => setExceptionsOnly((current) => !current)}
+                    aria-pressed={exceptionsOnly}
+                  >
+                    Só exceções
+                    {exceptionCount > 0 && <span className="segmented-count">{exceptionCount}</span>}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="text-button"
+                  onClick={() => setShowMoreFilters((current) => !current)}
+                  aria-expanded={showMoreFilters}
+                >
+                  {showMoreFilters ? "Menos filtros" : "Mais filtros"}
+                  {!showMoreFilters && situationFilter !== "all" && (
+                    <span className="segmented-count">1</span>
+                  )}
                 </button>
-              ))}
-            </section>
-          )}
+              </div>
 
+              {filteredRecommendations.length !== recommendations.length && (
+                <p className="reconciliation-filtered" role="status">
+                  Mostrando {filteredRecommendations.length.toLocaleString("pt-BR")} de{" "}
+                  {plural(recommendations.length, "movimentação", "movimentações")}.{" "}
+                  <button type="button" className="link-button" onClick={clearFilters}>Limpar filtros</button>
+                </p>
+              )}
 
-            <div className="table-scroll">
-              <table className="reconciliation-premium-table">
-                <thead>
-                  <tr>
-                    <th>Data</th>
-                    <th>Descrição</th>
-                    <th className="center">Tipo</th>
-                    <th>Categoria</th>
-                    <th className="right">Valor</th>
-                    <th className="center">Situação</th>
-                    <th>Ação</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {filteredRecommendations.map((recommendation) => {
-                    const row = recommendation.row;
-                    const choice = effectiveChoices[row.id];
-                    const selectedCandidate = recommendation.candidates.find(
-                      (candidate) => candidate.transaction.id === choice,
-                    );
-                    const analysis = automationAnalysis[row.id];
-                    const reconciliationRecord =
-                      reconciliationByReference.get(recommendation.reference);
-                    const automaticDone =
-                      recommendation.alreadyReconciled &&
-                      reconciliationRecord?.reconciliation_mode === "automatic";
-                    const situation =
-                      automaticDone
-                        ? "automatic"
-                        : recommendation.alreadyReconciled || choice === "__done__"
-                          ? "done"
-                          : analysis?.transferRisk
-                            ? "transfer"
+              {showMoreFilters && (
+                <div className="toolbar-group reconciliation-situations">
+                  <span aria-hidden="true">Situação</span>
+                  <Segmented
+                    label="Situação"
+                    value={situationFilter}
+                    options={[
+                      { value: "all", label: "Todas" },
+                      { value: "done", label: "Conciliadas", count: summary.already },
+                      { value: "match", label: "A vincular", count: summary.match },
+                      { value: "new", label: "A criar", count: summary.create },
+                      { value: "review", label: "Revisar", count: summary.review },
+                      { value: "skip", label: "Ignoradas", count: summary.skip },
+                    ]}
+                    onChange={setSituationFilter}
+                  />
+                </div>
+              )}
+            </div>
+
+            <div className="reconciliation-list">
+            {filteredRecommendations.length === 0 ? (
+              <EmptyState
+                icon="search"
+                title="Nenhuma movimentação com estes filtros"
+                action={
+                  <button type="button" className="ghost" onClick={clearFilters}>
+                    Limpar filtros
+                  </button>
+                }
+              >
+                Ajuste a busca, o período ou a situação para ver outros resultados.
+              </EmptyState>
+            ) : (
+              <div className="table-scroll table-scroll--sticky">
+                <table className="reconciliation-table">
+                  <thead>
+                    <tr>
+                      <th>Data</th>
+                      <th>Movimentação</th>
+                      <th className="num">Valor</th>
+                      <th>Categoria</th>
+                      <th>O que fazer</th>
+                      <th>Situação</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredRecommendations.map((recommendation) => {
+                      const row = recommendation.row;
+                      const choice = effectiveChoices[row.id];
+                      const selectedCandidate = recommendation.candidates.find(
+                        (candidate) => candidate.transaction.id === choice,
+                      );
+                      const analysis = automationAnalysis[row.id];
+                      const reconciliationRecord =
+                        reconciliationByReference.get(recommendation.reference);
+                      const automaticDone =
+                        recommendation.alreadyReconciled &&
+                        reconciliationRecord?.reconciliation_mode === "automatic";
+                      const situation: Situation =
+                        automaticDone
+                          ? "automatic"
+                          : recommendation.alreadyReconciled || choice === "__done__"
+                            ? "done"
+                            : analysis?.transferRisk
+                              ? "transfer"
+                              : analysis?.duplicateRisk
+                                ? "duplicate"
+                                : choice === "__skip__"
+                                  ? "skip"
+                                  : choice === "__review__"
+                                    ? "review"
+                                    : choice === "__new__"
+                                      ? "new"
+                                      : "match";
+                      const selectedCategoryId =
+                        effectiveCategoryChoices[row.id] ?? "";
+                      const categorySuggestion =
+                        categorySuggestions[row.id] ?? null;
+                      const categoryOptions = categories.filter(
+                        (category) =>
+                          category.type === row.type ||
+                          category.type === "both",
+                      );
+                      const safeRulePattern =
+                        rulePatternFromDescription(row.description);
+                      const suggested =
+                        categorySuggestion &&
+                        selectedCategoryId === categorySuggestion.categoryId
+                          ? categorySuggestion
+                          : null;
+                      const canCreateRule =
+                        canManageRules &&
+                        selectedCategoryId &&
+                        categorySuggestion?.source !== "rule" &&
+                        safeRulePattern;
+                      const hint =
+                        choice === "__review__"
+                          ? analysis?.transferRisk
+                            ? "Há uma movimentação oposta de mesmo valor em outra conta própria. Revise antes de tratar como receita ou despesa."
                             : analysis?.duplicateRisk
-                              ? "duplicate"
-                              : choice === "__skip__"
-                                ? "skip"
-                                : choice === "__review__"
-                                  ? "review"
-                                  : choice === "__new__"
-                                    ? "new"
-                                    : "match";
-                    const selectedCategoryId =
-                      effectiveCategoryChoices[row.id] ?? "";
-                    const categorySuggestion =
-                      categorySuggestions[row.id] ?? null;
-                    const categoryOptions = categories.filter(
-                      (category) =>
-                        category.type === row.type ||
-                        category.type === "both",
-                    );
-                    const safeRulePattern =
-                      rulePatternFromDescription(row.description);
+                              ? "Existe uma conciliação muito parecida. Revise para evitar duplicidade."
+                              : "Esta movimentação exige revisão."
+                          : selectedCandidate
+                            ? recommendation.confidence === "strong"
+                              ? "Sugestão forte por valor, data e descrição."
+                              : recommendation.confidence === "possible"
+                                ? "Sugestão automática. Revise antes de confirmar."
+                                : "Correspondência escolhida manualmente."
+                            : "";
 
-                    return (
-                      <tr
-                        key={row.id}
-                        className={recommendation.alreadyReconciled ? "reconciled" : ""}
-                      >
-                        <td>
-                          <div className="reconciliation-date-cell">
-                            <strong>{formatDate(row.date)}</strong>
-                            <small>{parsed.format === "Open Finance" ? "Open Finance" : parsed.format}</small>
-                          </div>
-                        </td>
-                        <td>
-                          <div className="reconciliation-description-cell">
-                            <span className="reconciliation-row-icon" aria-hidden="true">
-                              <MovementIcon />
-                            </span>
-                            <div>
-                              <strong>{row.description}</strong>
-                              <small title={row.sourceId ?? undefined}>
-                                {row.sourceId
-                                  ? parsed.format === "Open Finance"
-                                    ? `Ref. ${row.sourceId.slice(0, 34)}${row.sourceId.length > 34 ? "…" : ""}`
-                                    : `FITID ${row.sourceId}`
-                                  : "Sem referência externa"}
-                              </small>
-                            </div>
-                          </div>
-                        </td>
-                        <td className="center">
-                          <span className={`pill ${row.type}`}>
-                            {row.type === "income" ? "Receita" : "Despesa"}
-                          </span>
-                        </td>
-                        <td>
-                          <div className="reconciliation-category-cell">
+                      return (
+                        <tr
+                          key={row.id}
+                          className={
+                            recommendation.alreadyReconciled || choice === "__skip__"
+                              ? "is-muted"
+                              : undefined
+                          }
+                        >
+                          <td className="num-date">{formatDate(row.date)}</td>
+                          <td className="cell-movement">
+                            <strong>{row.description}</strong>
+                            {row.sourceId && (
+                              <span className="cell-subtitle" title={row.sourceId}>
+                                {fromOpenFinance
+                                  ? `Ref. ${row.sourceId.split(":").pop()?.slice(-8)}`
+                                  : `FITID ${row.sourceId}`}
+                              </span>
+                            )}
+                          </td>
+                          <td className="amount num-date">
+                            {flowMoney(row.type, row.amount)}
+                            <span className="cell-subtitle"><Flow type={row.type} /></span>
+                          </td>
+                          <td className="cell-category">
                             <select
+                              aria-label={`Categoria de ${row.description}`}
                               value={selectedCategoryId}
                               onChange={(event) =>
                                 setCategoryChoices((current) => ({
@@ -2112,179 +2176,133 @@ export function BankReconciliationPage() {
                                 </option>
                               ))}
                             </select>
-                            <div className="reconciliation-category-meta">
-                              {categorySuggestion &&
-                                selectedCategoryId ===
-                                  categorySuggestion.categoryId && (
-                                  <span
-                                    className={
-                                      "category-suggestion-badge " +
-                                      categorySuggestion.source
-                                    }
-                                    title={categorySuggestion.reason}
-                                  >
-                                    {categorySuggestion.source === "rule"
-                                      ? "Regra"
-                                      : categorySuggestion.confidence === "strong"
-                                        ? `Histórico ${categorySuggestion.score}%`
-                                        : `Sugestão ${categorySuggestion.score}%`}
+                            {(suggested || canCreateRule) && (
+                              <span className="cell-subtitle">
+                                {suggested && (
+                                  <span title={suggested.reason}>
+                                    {suggested.source === "rule"
+                                      ? "Definida por regra"
+                                      : suggested.confidence === "strong"
+                                        ? `Pelo histórico · ${suggested.score}%`
+                                        : `Sugestão · ${suggested.score}%`}
                                   </span>
                                 )}
-                              {canManageRules &&
-                                selectedCategoryId &&
-                                categorySuggestion?.source !== "rule" &&
-                                safeRulePattern && (
+                                {canCreateRule && (
                                   <button
                                     type="button"
-                                    onClick={() =>
-                                      createRuleFromRow(recommendation)
-                                    }
+                                    className="link-button"
+                                    onClick={() => createRuleFromRow(recommendation)}
                                     disabled={saving}
                                   >
                                     Criar regra
                                   </button>
                                 )}
-                            </div>
-                          </div>
-                        </td>
-                        <td className={`right amount ${row.type}`}>
-                          {row.type === "income" ? "+" : "−"} {money.format(row.amount)}
-                        </td>
-                        <td className="center">
-                          <span className={`reconciliation-premium-status ${situation}`}>
-                            <i aria-hidden="true" />
-                            {situation === "automatic"
-                              ? "Automática"
-                              : situation === "done"
-                                ? "Conciliada"
-                                : situation === "transfer"
-                                  ? "Transferência?"
-                                  : situation === "duplicate"
-                                    ? "Duplicidade?"
-                                    : situation === "review"
-                                      ? "Revisar"
-                                      : situation === "skip"
-                                        ? "Ignorar"
-                                        : situation === "match"
-                                          ? "Vincular"
-                                          : "A conciliar"}
-                          </span>
-                        </td>
-                        <td>
-                          {recommendation.alreadyReconciled ? (
-                            <div className="reconciliation-done-action">
-                              <strong>{automaticDone ? "Conciliada automaticamente" : "Concluído"}</strong>
-                              <small>
+                              </span>
+                            )}
+                          </td>
+                          <td className="cell-decision">
+                            {recommendation.alreadyReconciled ? (
+                              <span className="cell-muted">
                                 {automaticDone
-                                  ? `Automação segura${reconciliationRecord?.automation_score ? ` • ${reconciliationRecord.automation_score}%` : ""}`
-                                  : "Esta movimentação já foi conciliada."}
-                              </small>
-                            </div>
-                          ) : (
-                            <div className="reconciliation-match-cell premium">
-                              <select
-                                value={choice}
-                                onChange={(event) =>
-                                  setChoices((current) => ({
-                                    ...current,
-                                    [row.id]: event.target.value,
-                                  }))
-                                }
-                                disabled={saving || !canManage}
-                              >
-                                {(analysis?.duplicateRisk || analysis?.transferRisk) && (
-                                  <option value="__review__">
-                                    Revisar antes de conciliar
-                                  </option>
-                                )}
-                                <option value="__new__">Importar como novo lançamento</option>
-                                {recommendation.candidates.map((candidate) => (
-                                  <option
-                                    key={candidate.transaction.id}
-                                    value={candidate.transaction.id}
-                                  >
-                                    {formatDate(transactionDate(candidate.transaction))} • {candidate.transaction.description} • {money.format(Number(candidate.transaction.amount))}
-                                  </option>
-                                ))}
-                                <option value="__skip__">Ignorar esta movimentação</option>
-                              </select>
-                              <small>
-                                {choice === "__review__"
-                                  ? analysis?.transferRisk
-                                    ? "Há uma movimentação oposta de mesmo valor em outra conta própria. Revise antes de tratar como receita ou despesa."
-                                    : analysis?.duplicateRisk
-                                      ? "Existe uma conciliação muito parecida. Revise para evitar duplicidade."
-                                      : "Esta movimentação exige revisão."
-                                  : choice === "__new__"
-                                    ? "Cria um novo lançamento ao confirmar."
-                                    : choice === "__skip__"
-                                      ? "A movimentação ficará fora desta conciliação."
-                                      : selectedCandidate
-                                      ? recommendation.confidence === "strong"
-                                        ? "Sugestão forte por valor, data e descrição."
-                                        : recommendation.confidence === "possible"
-                                          ? "Sugestão automática. Revise antes de confirmar."
-                                          : "Correspondência escolhida manualmente."
-                                      : "Revise a ação antes de confirmar."}
-                              </small>
-                            </div>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
+                                  ? `Feita pela automação segura${reconciliationRecord?.automation_score ? ` · ${reconciliationRecord.automation_score}%` : ""}`
+                                  : "Nada a fazer"}
+                              </span>
+                            ) : (
+                              <>
+                                <select
+                                  aria-label={`O que fazer com ${row.description}`}
+                                  value={choice}
+                                  onChange={(event) =>
+                                    setChoices((current) => ({
+                                      ...current,
+                                      [row.id]: event.target.value,
+                                    }))
+                                  }
+                                  disabled={saving || !canManage}
+                                >
+                                  {(analysis?.duplicateRisk || analysis?.transferRisk) && (
+                                    <option value="__review__">
+                                      Revisar antes de conciliar
+                                    </option>
+                                  )}
+                                  <option value="__new__">Criar novo lançamento</option>
+                                  {recommendation.candidates.map((candidate) => (
+                                    <option
+                                      key={candidate.transaction.id}
+                                      value={candidate.transaction.id}
+                                    >
+                                      Vincular a {candidate.transaction.description} · {formatDate(transactionDate(candidate.transaction))} · {money.format(Number(candidate.transaction.amount))}
+                                    </option>
+                                  ))}
+                                  <option value="__skip__">Ignorar movimentação</option>
+                                </select>
+                                {hint && <span className="cell-subtitle">{hint}</span>}
+                              </>
+                            )}
+                          </td>
+                          <td>
+                            <Badge tone={situations[situation].tone}>{situations[situation].label}</Badge>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
 
-                  {filteredRecommendations.length === 0 && (
-                    <tr>
-                      <td colSpan={7}>
-                        <div className="reconciliation-filter-empty">
-                          <strong>Nenhuma movimentação encontrada</strong>
-                          <span>Ajuste a busca ou os filtros para ver outros resultados.</span>
-                        </div>
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
+            <div className="save-bar reconciliation-confirm">
+              {feedbackInBar && feedback}
+              {hasTransactionConflict && (
+                <Notice tone="error" title="O mesmo lançamento foi escolhido em mais de uma linha">
+                  Escolha lançamentos diferentes para poder confirmar.
+                </Notice>
+              )}
+              <div className="form-actions">
+                <p className="form-note" role="status">
+                  {outcome.length > 0
+                    ? `Ao confirmar: ${listOf(outcome)}.`
+                    : "Nada para confirmar agora."}
+                  {leftOut.length > 0 && ` Ficam de fora: ${listOf(leftOut)}.`}
+                </p>
+                <button
+                  type="button"
+                  className="primary"
+                  onClick={() => {
+                    setFeedbackInBar(true);
+                    void confirmReconciliation();
+                  }}
+                  aria-busy={saving}
+                  disabled={
+                    saving ||
+                    !canManage ||
+                    schemaReady !== true ||
+                    hasTransactionConflict ||
+                    totalActionCount === 0
+                  }
+                >
+                  {saving
+                    ? "Salvando..."
+                    : totalActionCount === 0
+                      ? summary.review > 0
+                        ? `${plural(summary.review, "item", "itens")} para revisar`
+                        : "Tudo conciliado"
+                      : reconciliationActionCount === 0
+                        ? `Salvar ${plural(categoryOnlyUpdates.length, "categoria", "categorias")}`
+                        : categoryOnlyUpdates.length > 0
+                          ? `Confirmar ${plural(totalActionCount, "alteração", "alterações")}`
+                          : `Confirmar ${plural(reconciliationActionCount, "item", "itens")}`}
+                </button>
+              </div>
             </div>
-
-            <div className="reconciliation-actions premium">
-              <span>
-                {summary.skip > 0
-                  ? `${summary.skip} item${summary.skip === 1 ? "" : "s"} será${summary.skip === 1 ? "" : "ão"} ignorado${summary.skip === 1 ? "" : "s"}.`
-                  : "Revise as sugestões antes de confirmar a conciliação."}
-              </span>
-              <button
-                type="button"
-                className="primary"
-                onClick={() => void confirmReconciliation()}
-                disabled={
-                  saving ||
-                  !canManage ||
-                  schemaReady !== true ||
-                  hasTransactionConflict ||
-                  totalActionCount === 0
-                }
-              >
-                {saving
-                  ? "Salvando..."
-                  : totalActionCount === 0
-                    ? summary.review > 0
-                      ? `${summary.review} item${summary.review === 1 ? "" : "s"} para revisar`
-                      : "Tudo conciliado"
-                    : reconciliationActionCount === 0
-                      ? `Salvar ${categoryOnlyUpdates.length} categoria${categoryOnlyUpdates.length === 1 ? "" : "s"}`
-                      : categoryOnlyUpdates.length > 0
-                        ? `Confirmar ${totalActionCount} alterações`
-                        : `Confirmar ${reconciliationActionCount} item${reconciliationActionCount === 1 ? "" : "s"}`}
-              </button>
             </div>
           </section>
 
           {parsed.skipped > 0 && (
-            <p className="reconciliation-footnote">
-              {parsed.skipped} linha{parsed.skipped === 1 ? "" : "s"} foi{parsed.skipped === 1 ? "" : "ram"} ignorada{parsed.skipped === 1 ? "" : "s"} por dados inválidos ou incompletos.
-            </p>
+            <PageNote>
+              {plural(parsed.skipped, "linha não foi lida", "linhas não foram lidas")} por ter dados
+              inválidos ou incompletos.
+            </PageNote>
           )}
         </>
       )}
@@ -2303,10 +2321,20 @@ export function BankReconciliationPage() {
       />
 
       {(!parsed || parsed.rows.length === 0) && (
-        <section className="panel reconciliation-premium-empty" role="status" aria-atomic="true" data-state={guidance.state}>
-          <span aria-hidden="true"><InterfaceIcon name="reconcile" /></span>
+        <section
+          className="panel reconciliation-premium-empty"
+          role="status"
+          aria-atomic="true"
+          data-state={guidance.state}
+        >
+          <span aria-hidden="true">
+            {guidance.state === "error" ? (
+              <StatusIcon kind="attention" />
+            ) : (
+              <InterfaceIcon name={guidanceIcons[guidance.state] ?? "reconcile"} />
+            )}
+          </span>
           <div>
-            <span className="reconciliation-step-caption">4. Analisar e conciliar</span>
             <strong>{guidance.title}</strong>
             <p>{guidance.description}</p>
           </div>

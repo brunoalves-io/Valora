@@ -1,9 +1,19 @@
-
+// TSX · TeamPage.tsx · people with access, their role and pending invitations · React
 import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { ConfirmDialog } from "./ConfirmDialog";
 import { useAuth } from "../contexts/AuthContext";
 import { useCompany } from "../contexts/CompanyContext";
 import { supabase } from "../lib/supabase";
+import { ConfirmDialog } from "./ConfirmDialog";
+import {
+  Badge,
+  EmptyState,
+  LoadErrorState,
+  LoadingState,
+  Notice,
+  PageHeader,
+  PanelHeader,
+  plural,
+} from "./ui";
 
 type TeamRole = "owner" | "admin" | "member" | "viewer";
 
@@ -46,6 +56,7 @@ export function TeamPage() {
   const [role, setRole] = useState<Exclude<TeamRole, "owner">>("member");
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [showInvite, setShowInvite] = useState(false);
   const [removingMemberId, setRemovingMemberId] = useState<string | null>(null);
   const [pendingMemberRemoval, setPendingMemberRemoval] = useState<TeamMember | null>(null);
   const [error, setError] = useState("");
@@ -123,6 +134,7 @@ export function TeamPage() {
 
     setEmail("");
     setRole("member");
+    setShowInvite(false);
     setSuccess(
       "Convite registrado. Quando essa pessoa entrar no Valora com este mesmo e-mail, o acesso será liberado automaticamente.",
     );
@@ -201,245 +213,243 @@ export function TeamPage() {
     await load();
   }
 
+  const title = "Equipe";
+  const description = "Convide pessoas e controle o nível de acesso de cada uma.";
+
   if (!canManageTeam) {
     return (
-      <section className="panel empty-state">
-        <strong>Área restrita.</strong>
-        <span>Somente Líder e Administrador podem gerenciar a equipe.</span>
-      </section>
+      <>
+        <PageHeader title={title} description={description} />
+        <section className="panel table-panel">
+          <EmptyState icon="lock" title="Área restrita">
+            Somente Líder e Administrador podem gerenciar a equipe. Peça acesso a quem administra a empresa.
+          </EmptyState>
+        </section>
+      </>
     );
   }
 
+  const loadFailed = Boolean(error) && !loading && !showInvite && members.length === 0;
+
   return (
     <>
-      <header className="page-header">
-        <div>
-          <p className="eyebrow">ADMINISTRAÇÃO</p>
-          <h1>Equipe</h1>
-          <p>Convide pessoas e controle o nível de acesso de cada usuário.</p>
-        </div>
-      </header>
-
-      <section className="compact-metrics">
-        <article className="metric-card">
-          <span>Usuários</span>
-          <strong>{totals.total}</strong>
-          <small>Membros com acesso</small>
-        </article>
-        <article className="metric-card">
-          <span>Gestores</span>
-          <strong>{totals.admins}</strong>
-          <small>Líder + Administrador</small>
-        </article>
-        <article className="metric-card">
-          <span>Visualizadores</span>
-          <strong>{totals.viewers}</strong>
-          <small>Acesso somente leitura</small>
-        </article>
-      </section>
-
-      <form className="panel team-invite-form" onSubmit={invite}>
-        <div className="form-heading">
-          <div>
-            <h2>Convidar usuário</h2>
-            <p>
-              O convite fica pendente até a pessoa entrar no Valora usando exatamente este e-mail.
-            </p>
-          </div>
-        </div>
-
-        <div className="team-invite-grid">
-          <label className="wide">
-            E-mail
-            <input
-              type="email"
-              value={email}
-              onChange={(event) => setEmail(event.target.value)}
-              placeholder="pessoa@empresa.com"
-              required
-            />
-          </label>
-
-          <label>
-            Papel
-            <select
-              value={role}
-              onChange={(event) =>
-                setRole(event.target.value as Exclude<TeamRole, "owner">)
-              }
-            >
-              {canManageAdmins && <option value="admin">Administrador</option>}
-              <option value="member">Membro</option>
-              <option value="viewer">Visualizador</option>
-            </select>
-          </label>
-
-          <button className="primary team-invite-button" disabled={busy}>
-            {busy ? "Convidando..." : "Criar convite"}
+      <PageHeader
+        title={title}
+        description={description}
+        actions={
+          <button
+            type="button"
+            className={showInvite ? "ghost" : "primary"}
+            onClick={() => {
+              setError("");
+              setShowInvite((value) => !value);
+            }}
+          >
+            {showInvite ? "Fechar" : <><span className="button-plus">+</span> Convidar pessoa</>}
           </button>
-        </div>
+        }
+      />
 
-        <div className="role-help-grid">
-          {(["admin", "member", "viewer"] as TeamRole[])
-            .filter((item) => item !== "admin" || canManageAdmins)
-            .map((item) => (
-              <div key={item}>
-                <strong>{roleLabels[item]}</strong>
-                <span>{roleDescriptions[item]}</span>
-              </div>
-            ))}
-        </div>
-      </form>
-
-      {error && <div className="form-alert error page-alert">{error}</div>}
-      {success && <div className="form-alert success page-alert">{success}</div>}
-
-      <section className="panel table-panel team-table-panel">
-        <div className="panel-title report-panel-title">
-          <div>
-            <h2>Membros</h2>
-            <p>Quem já possui acesso à empresa</p>
+      {showInvite && (
+        <form className="panel form-panel" onSubmit={invite}>
+          <div className="form-section">
+            <div className="form-section-heading">
+              <h2>Convidar pessoa</h2>
+              <p>O convite fica pendente até a pessoa entrar no Valora usando exatamente este e-mail.</p>
+            </div>
+            <div className="form-grid">
+              <label className="col-7">
+                E-mail
+                <input
+                  type="email"
+                  value={email}
+                  onChange={(event) => setEmail(event.target.value)}
+                  placeholder="pessoa@empresa.com"
+                  required
+                />
+              </label>
+              <label className="col-5">
+                Papel
+                <select
+                  value={role}
+                  onChange={(event) =>
+                    setRole(event.target.value as Exclude<TeamRole, "owner">)
+                  }
+                >
+                  {canManageAdmins && <option value="admin">Administrador</option>}
+                  <option value="member">Membro</option>
+                  <option value="viewer">Visualizador</option>
+                </select>
+              </label>
+              <dl className="fact-list col-12">
+                {(["admin", "member", "viewer"] as TeamRole[])
+                  .filter((item) => item !== "admin" || canManageAdmins)
+                  .map((item) => (
+                    <div key={item}>
+                      <dt>{roleLabels[item]}</dt>
+                      <dd>{roleDescriptions[item]}</dd>
+                    </div>
+                  ))}
+              </dl>
+            </div>
           </div>
-        </div>
+          {error && <Notice tone="error">{error}</Notice>}
+          <div className="form-actions">
+            <button type="button" className="ghost" onClick={() => setShowInvite(false)}>Cancelar</button>
+            <button className="primary" disabled={busy} aria-busy={busy || undefined}>
+              {busy ? "Convidando..." : "Criar convite"}
+            </button>
+          </div>
+        </form>
+      )}
 
+      {!showInvite && !loadFailed && error && <Notice tone="error">{error}</Notice>}
+      {success && <Notice tone="success">{success}</Notice>}
+
+      <section className="panel table-panel">
         {loading ? (
-          <div className="empty-state">Carregando equipe...</div>
+          <LoadingState label="Carregando equipe" rows={4} />
+        ) : loadFailed ? (
+          <LoadErrorState title="Não foi possível carregar a equipe" message={error} onRetry={() => void load()} />
         ) : (
-          <div className="table-scroll">
-            <table className="team-table">
-              <thead>
-                <tr>
-                  <th>Usuário</th>
-                  <th>Papel</th>
-                  <th>Entrou em</th>
-                  <th></th>
-                </tr>
-              </thead>
-              <tbody>
-                {members.map((member) => {
-                  const isSelf = member.user_id === user?.id;
-                  const canEditMember =
-                    member.role !== "owner" &&
-                    (activeRole === "owner" || member.role !== "admin");
+          <>
+            <PanelHeader
+              title="Membros"
+              description={[
+                plural(totals.total, "pessoa com acesso", "pessoas com acesso"),
+                plural(totals.admins, "gestor", "gestores"),
+                plural(totals.viewers, "visualizador", "visualizadores"),
+              ].join(", ")}
+            />
+            <div className="table-scroll">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Pessoa</th>
+                    <th>Papel</th>
+                    <th>Entrou em</th>
+                    <th><span className="visually-hidden">Ações</span></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {members.map((member) => {
+                    const isSelf = member.user_id === user?.id;
+                    const memberName = member.full_name || member.email || "Usuário";
+                    const canEditMember =
+                      member.role !== "owner" &&
+                      (activeRole === "owner" || member.role !== "admin");
 
-                  return (
-                    <tr key={member.user_id}>
-                      <td>
-                        <div className="team-person">
-                          <div className="team-avatar">
-                            {(member.full_name || member.email || "U").slice(0, 1).toUpperCase()}
+                    return (
+                      <tr key={member.user_id}>
+                        <td className="cell-wide">
+                          <div className="person">
+                            <span className="avatar" aria-hidden="true">{memberName.slice(0, 1).toUpperCase()}</span>
+                            <div>
+                              <strong>{memberName}{isSelf && <span className="person-self">Você</span>}</strong>
+                              <small className="cell-subtitle">{member.email || "E-mail indisponível"}</small>
+                            </div>
                           </div>
-                          <div>
-                            <strong>
-                              {member.full_name || member.email || "Usuário"}
-                              {isSelf && <span className="self-badge">Você</span>}
-                            </strong>
-                            <small>{member.email || "E-mail indisponível"}</small>
-                          </div>
-                        </div>
-                      </td>
-                      <td>
-                        {member.role === "owner" || !canEditMember ? (
-                          <span className={"team-role " + member.role}>
-                            {roleLabels[member.role]}
-                          </span>
-                        ) : (
-                          <select
-                            className="team-role-select"
-                            value={member.role}
-                            onChange={(event) =>
-                              void updateRole(
-                                member,
-                                event.target.value as Exclude<TeamRole, "owner">,
-                              )
-                            }
-                          >
-                            {canManageAdmins && <option value="admin">Administrador</option>}
-                            <option value="member">Membro</option>
-                            <option value="viewer">Visualizador</option>
-                          </select>
-                        )}
-                      </td>
-                      <td>
-                        {new Date(member.joined_at).toLocaleDateString("pt-BR")}
-                      </td>
-                      <td className="right">
-                        {canEditMember && !isSelf && (
-                          <button
-                            className="table-action danger-action"
-                            onClick={() => requestRemoveMember(member)}
-                          >
-                            Remover
-                          </button>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+                        </td>
+                        <td>
+                          {member.role === "owner" || !canEditMember ? (
+                            <Badge tone={member.role === "owner" ? "success" : "neutral"}>
+                              {roleLabels[member.role]}
+                            </Badge>
+                          ) : (
+                            <select
+                              className="cell-select"
+                              aria-label={`Papel de ${memberName}`}
+                              value={member.role}
+                              onChange={(event) =>
+                                void updateRole(
+                                  member,
+                                  event.target.value as Exclude<TeamRole, "owner">,
+                                )
+                              }
+                            >
+                              {canManageAdmins && <option value="admin">Administrador</option>}
+                              <option value="member">Membro</option>
+                              <option value="viewer">Visualizador</option>
+                            </select>
+                          )}
+                        </td>
+                        <td className="num-date">
+                          {new Date(member.joined_at).toLocaleDateString("pt-BR")}
+                        </td>
+                        <td>
+                          {canEditMember && !isSelf && (
+                            <div className="record-actions">
+                              <button
+                                type="button"
+                                className="table-action danger"
+                                onClick={() => requestRemoveMember(member)}
+                              >
+                                Remover
+                              </button>
+                            </div>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
       </section>
 
-      <section className="panel table-panel team-invitations-panel">
-        <div className="panel-title report-panel-title">
-          <div>
-            <h2>Convites pendentes</h2>
-            <p>Aguardando o primeiro acesso do convidado</p>
-          </div>
-        </div>
+      {!loading && !loadFailed && (
+        <section className="panel table-panel">
+          <PanelHeader title="Convites pendentes" description="Aguardando o primeiro acesso de quem foi convidado." />
 
-        {invitations.length === 0 ? (
-          <div className="empty-state">
-            <strong>Nenhum convite pendente.</strong>
-            <span>Novos convites aparecerão aqui.</span>
-          </div>
-        ) : (
-          <div className="table-scroll">
-            <table>
-              <thead>
-                <tr>
-                  <th>E-mail</th>
-                  <th>Papel</th>
-                  <th>Criado em</th>
-                  <th></th>
-                </tr>
-              </thead>
-              <tbody>
-                {invitations.map((invitation) => {
-                  const canCancel =
-                    activeRole === "owner" || invitation.role !== "admin";
+          {invitations.length === 0 ? (
+            <p className="empty-inline">Nenhum convite pendente.</p>
+          ) : (
+            <div className="table-scroll">
+              <table>
+                <thead>
+                  <tr>
+                    <th>E-mail</th>
+                    <th>Papel</th>
+                    <th>Criado em</th>
+                    <th><span className="visually-hidden">Ações</span></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {invitations.map((invitation) => {
+                    const canCancel =
+                      activeRole === "owner" || invitation.role !== "admin";
 
-                  return (
-                    <tr key={invitation.id}>
-                      <td><strong>{invitation.email}</strong></td>
-                      <td>
-                        <span className={"team-role " + invitation.role}>
-                          {roleLabels[invitation.role]}
-                        </span>
-                      </td>
-                      <td>
-                        {new Date(invitation.created_at).toLocaleDateString("pt-BR")}
-                      </td>
-                      <td className="right">
-                        {canCancel && (
-                          <button
-                            className="table-action danger-action"
-                            onClick={() => void cancelInvitation(invitation)}
-                          >
-                            Cancelar convite
-                          </button>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
+                    return (
+                      <tr key={invitation.id}>
+                        <td className="cell-wide"><strong>{invitation.email}</strong></td>
+                        <td><Badge>{roleLabels[invitation.role]}</Badge></td>
+                        <td className="num-date">
+                          {new Date(invitation.created_at).toLocaleDateString("pt-BR")}
+                        </td>
+                        <td>
+                          {canCancel && (
+                            <div className="record-actions">
+                              <button
+                                type="button"
+                                className="table-action danger"
+                                onClick={() => void cancelInvitation(invitation)}
+                              >
+                                Cancelar convite
+                              </button>
+                            </div>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      )}
       <ConfirmDialog
         open={Boolean(pendingMemberRemoval)}
         title="Remover acesso?"

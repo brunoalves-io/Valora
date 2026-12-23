@@ -1,4 +1,18 @@
+// TSX · AccountStatementView.tsx · realised movements and running balance of one account · React
 import { useMemo, useState } from "react";
+import { DateInput } from "./DateInput";
+import { InterfaceIcon } from "./InterfaceIcon";
+import {
+  EmptyState,
+  Flow,
+  flowMoney,
+  Metric,
+  MetricStrip,
+  money,
+  PageHeader,
+  plural,
+  Segmented,
+} from "./ui";
 
 type AccountKind = "cash" | "checking" | "savings" | "wallet" | "other";
 
@@ -27,10 +41,6 @@ type Props = {
   onBack: () => void;
 };
 
-const money = new Intl.NumberFormat("pt-BR", {
-  style: "currency",
-  currency: "BRL",
-});
 
 const kindLabels: Record<AccountKind, string> = {
   cash: "Caixa",
@@ -199,132 +209,122 @@ export function AccountStatementView({
     URL.revokeObjectURL(url);
   }
 
+  const incomeCount = periodTransactions.filter((item) => item.type === "income").length;
+  const expenseCount = periodTransactions.length - incomeCount;
+
   return (
     <>
-      <header className="page-header split account-statement-page-header">
-        <div>
-          <button type="button" className="account-statement-back" onClick={onBack}>
-            Voltar para contas e caixas
-          </button>
-          <p className="eyebrow">EXTRATO DA CONTA</p>
-          <h1>{account.name}</h1>
-          <p>
-            {kindLabels[account.kind]} • histórico de movimentações pagas e recebidas.
-          </p>
-        </div>
-        <button
-          type="button"
-          className="ghost"
-          onClick={exportCsv}
-          disabled={filteredTransactions.length === 0}
-        >
-          Exportar CSV
-        </button>
-      </header>
-
-      <section className="account-statement-summary">
-        <article className="account-statement-balance-card">
-          <span>Saldo atual</span>
-          <strong>{money.format(currentBalance)}</strong>
-          <small>
-            Saldo inicial de {money.format(Number(account.opening_balance ?? 0))} + movimentações
-          </small>
-        </article>
-
-        <article>
-          <span>Entradas no período</span>
-          <strong className="income">+ {money.format(periodTotals.income)}</strong>
-          <small>{periodTransactions.filter((item) => item.type === "income").length} receitas</small>
-        </article>
-
-        <article>
-          <span>Saídas no período</span>
-          <strong className="expense">− {money.format(periodTotals.expense)}</strong>
-          <small>{periodTransactions.filter((item) => item.type === "expense").length} despesas</small>
-        </article>
-
-        <article>
-          <span>Saldo inicial do período</span>
-          <strong>{money.format(balanceBeforePeriod)}</strong>
-          <small>{startDate ? "Antes da primeira data filtrada" : "Saldo inicial cadastrado"}</small>
-        </article>
-      </section>
-
-      <section className="panel account-statement-filters">
-        <div className="account-statement-filter-grid">
-          <label className="account-statement-search">
-            Buscar
-            <input
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-              placeholder="Descrição do lançamento"
-            />
-          </label>
-
-          <label>
-            Tipo
-            <select
-              value={typeFilter}
-              onChange={(event) =>
-                setTypeFilter(event.target.value as "all" | "income" | "expense")
-              }
-            >
-              <option value="all">Todos</option>
-              <option value="income">Receitas</option>
-              <option value="expense">Despesas</option>
-            </select>
-          </label>
-
-          <label>
-            De
-            <input
-              type="date"
-              value={startDate}
-              onChange={(event) => setStartDate(event.target.value)}
-            />
-          </label>
-
-          <label>
-            Até
-            <input
-              type="date"
-              value={endDate}
-              min={startDate || undefined}
-              onChange={(event) => setEndDate(event.target.value)}
-            />
-          </label>
-
+      <PageHeader
+        back={{ label: "Contas e caixas", onClick: onBack }}
+        title={account.name}
+        description={`Extrato de ${kindLabels[account.kind].toLocaleLowerCase("pt-BR")}: só o que já foi pago ou recebido. Lançamentos pendentes não alteram o saldo.`}
+        actions={
           <button
             type="button"
             className="ghost"
-            onClick={clearFilters}
-            disabled={!hasFilters}
+            onClick={exportCsv}
+            disabled={filteredTransactions.length === 0}
           >
-            Limpar filtros
+            <InterfaceIcon name="download" />
+            Exportar CSV
           </button>
-        </div>
-      </section>
+        }
+      />
 
-      <section className="panel table-panel account-statement-table-panel">
-        {filteredTransactions.length === 0 ? (
-          <div className="empty-state">
-            <strong>Nenhuma movimentação encontrada.</strong>
-            <span>
-              {accountTransactions.length === 0
-                ? "Esta conta ainda não possui lançamentos pagos ou recebidos."
-                : "Ajuste os filtros para visualizar outras movimentações."}
-            </span>
+      <MetricStrip label="Resumo do extrato">
+        <Metric
+          label="Saldo atual"
+          value={money.format(currentBalance)}
+          tone={currentBalance < 0 ? "negative" : "neutral"}
+          note={`Saldo inicial de ${money.format(Number(account.opening_balance ?? 0))} + movimentações`}
+        />
+        <Metric
+          label="Saldo no início do período"
+          value={money.format(balanceBeforePeriod)}
+          note={startDate ? "Antes da primeira data filtrada" : "Saldo inicial cadastrado"}
+        />
+        <Metric
+          label="Entradas no período"
+          value={money.format(periodTotals.income)}
+          note={plural(incomeCount, "receita", "receitas")}
+        />
+        <Metric
+          label="Saídas no período"
+          value={money.format(periodTotals.expense)}
+          note={plural(expenseCount, "despesa", "despesas")}
+        />
+      </MetricStrip>
+
+      <section className="panel table-panel">
+        {accountTransactions.length > 0 && (
+          <div className="toolbar">
+            <div className="toolbar-group">
+              <div className="input-group search-field">
+                <InterfaceIcon name="search" />
+                <input
+                  type="search"
+                  value={search}
+                  onChange={(event) => setSearch(event.target.value)}
+                  placeholder="Buscar pela descrição"
+                  aria-label="Buscar pela descrição"
+                />
+              </div>
+              <Segmented
+                label="Tipo"
+                value={typeFilter}
+                options={[
+                  { value: "all", label: "Todos" },
+                  { value: "income", label: "Receitas" },
+                  { value: "expense", label: "Despesas" },
+                ]}
+                onChange={setTypeFilter}
+              />
+            </div>
+            <div className="toolbar-group">
+              <label>
+                De
+                <DateInput
+                  value={startDate}
+                  onChange={(event) => setStartDate(event.target.value)}
+                />
+              </label>
+              <label>
+                Até
+                <DateInput
+                  value={endDate}
+                  min={startDate || undefined}
+                  onChange={(event) => setEndDate(event.target.value)}
+                />
+              </label>
+              <button type="button" className="text-button" onClick={clearFilters} disabled={!hasFilters}>
+                Limpar filtros
+              </button>
+            </div>
           </div>
+        )}
+
+        {accountTransactions.length === 0 ? (
+          <EmptyState icon="transactions" title="Nenhuma movimentação nesta conta">
+            Quando um lançamento desta conta for pago ou recebido, ele aparece aqui com o saldo do momento.
+          </EmptyState>
+        ) : filteredTransactions.length === 0 ? (
+          <EmptyState
+            icon="search"
+            title="Nada encontrado com estes filtros"
+            action={<button type="button" className="ghost" onClick={clearFilters}>Mostrar tudo</button>}
+          >
+            Mude o período, o tipo ou a busca para ver outras movimentações.
+          </EmptyState>
         ) : (
-          <div className="table-scroll">
-            <table className="account-statement-table">
+          <div className="table-scroll table-scroll--sticky">
+            <table>
               <thead>
                 <tr>
                   <th>Data</th>
                   <th>Descrição</th>
                   <th>Tipo</th>
-                  <th className="right">Movimentação</th>
-                  <th className="right">Saldo</th>
+                  <th className="num">Movimentação</th>
+                  <th className="num">Saldo</th>
                 </tr>
               </thead>
               <tbody>
@@ -337,25 +337,19 @@ export function AccountStatementView({
 
                     return (
                       <tr key={transaction.id}>
-                        <td>
+                        <td className="num-date">
                           {new Date(
                             transactionDate(transaction) + "T12:00:00",
                           ).toLocaleDateString("pt-BR")}
                         </td>
-                        <td>
+                        <td className="cell-wide">
                           <strong>{transaction.description}</strong>
                         </td>
-                        <td>
-                          <span className={`pill ${transaction.type}`}>
-                            {transaction.type === "income" ? "Receita" : "Despesa"}
-                          </span>
+                        <td><Flow type={transaction.type} /></td>
+                        <td className={`amount ${transaction.type}`}>
+                          {flowMoney(transaction.type, amount)}
                         </td>
-                        <td className={`right amount ${transaction.type}`}>
-                          {transaction.type === "income" ? "+" : "−"} {money.format(amount)}
-                        </td>
-                        <td className="right account-running-balance">
-                          {money.format(balance)}
-                        </td>
+                        <td className="num">{money.format(balance)}</td>
                       </tr>
                     );
                   })}
@@ -364,11 +358,6 @@ export function AccountStatementView({
           </div>
         )}
       </section>
-
-      <p className="account-statement-footnote">
-        O saldo considera apenas movimentações pagas/recebidas vinculadas a esta conta.
-        Lançamentos pendentes não alteram o extrato.
-      </p>
     </>
   );
 }

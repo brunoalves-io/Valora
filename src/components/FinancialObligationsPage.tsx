@@ -1,7 +1,21 @@
-
+// TSX · FinancialObligationsPage.tsx · payables and receivables share this screen · React
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useCompany } from "../contexts/CompanyContext";
 import { supabase } from "../lib/supabase";
+import { DateInput } from "./DateInput";
+import {
+  Badge,
+  EmptyState,
+  LoadErrorState,
+  LoadingState,
+  Metric,
+  MetricStrip,
+  money,
+  Notice,
+  PageHeader,
+  plural,
+  Segmented,
+} from "./ui";
 
 type ObligationType = "income" | "expense";
 type StatusFilter = "all" | "pending" | "paid" | "overdue";
@@ -20,7 +34,6 @@ type Transaction = {
   credit_card_id: string | null;
 };
 
-const money = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
 
 function parseMoney(value: string) {
   const clean = value.trim().replace(/\s/g, "");
@@ -237,124 +250,195 @@ export function FinancialObligationsPage({ type }: { type: ObligationType }) {
     await load();
   }
 
+  const loadFailed = Boolean(error) && !loading && !showForm && items.length === 0;
+  const emptyCopy: Record<StatusFilter, { title: string; text: string }> = {
+    pending: {
+      title: isExpense ? "Nenhuma conta pendente" : "Nenhum valor pendente",
+      text: isExpense
+        ? "Tudo o que foi lançado já está pago."
+        : "Tudo o que foi lançado já foi recebido.",
+    },
+    overdue: {
+      title: "Nada em atraso",
+      text: isExpense
+        ? "Nenhum pagamento pendente passou do vencimento."
+        : "Nenhum recebimento pendente passou do vencimento.",
+    },
+    paid: {
+      title: isExpense ? "Nenhum pagamento registrado" : "Nenhum recebimento registrado",
+      text: "Quando uma conta receber baixa, ela aparece aqui.",
+    },
+    all: { title: "Nada por aqui", text: "Os próximos registros aparecem nesta lista." },
+  };
+
   return (
     <>
-      <header className="page-header split">
-        <div>
-          <p className="eyebrow">FINANCEIRO</p>
-          <h1>{title}</h1>
-          <p>{isExpense ? "Acompanhe vencimentos, atrasos e pagamentos." : "Acompanhe valores previstos, atrasados e recebidos."}</p>
-        </div>
-        <button className="primary" onClick={() => setShowForm((value) => !value)}>
-          {showForm ? "Fechar" : "+ Nova " + itemLabel}
-        </button>
-      </header>
+      <PageHeader
+        title={title}
+        description={isExpense ? "Acompanhe vencimentos, atrasos e pagamentos." : "Acompanhe valores previstos, atrasados e recebidos."}
+        actions={
+          <button
+            type="button"
+            className={showForm ? "ghost write-action" : "primary"}
+            onClick={() => setShowForm((value) => !value)}
+          >
+            {showForm ? "Fechar" : <><span className="button-plus">+</span> Nova {itemLabel}</>}
+          </button>
+        }
+      />
 
-      <section className="compact-metrics">
-        <article className="metric-card">
-          <span>Pendente</span>
-          <strong>{money.format(summary.pending)}</strong>
-          <small>{summary.pendingCount} lançamento(s)</small>
-        </article>
-        <article className="metric-card">
-          <span>Em atraso</span>
-          <strong>{money.format(summary.overdue)}</strong>
-          <small className={summary.overdueCount ? "danger-text" : ""}>{summary.overdueCount} vencido(s)</small>
-        </article>
-        <article className="metric-card">
-          <span>{paidLabel}</span>
-          <strong>{money.format(summary.paid)}</strong>
-          <small>Histórico realizado</small>
-        </article>
-      </section>
+      {!loading && !loadFailed && (
+        <MetricStrip label={`Resumo de ${title.toLocaleLowerCase("pt-BR")}`}>
+          <Metric
+            label="Pendente"
+            value={money.format(summary.pending)}
+            note={plural(summary.pendingCount, "lançamento", "lançamentos")}
+          />
+          <Metric
+            label="Em atraso"
+            value={money.format(summary.overdue)}
+            tone={summary.overdueCount ? "negative" : "neutral"}
+            note={summary.overdueCount ? plural(summary.overdueCount, "vencido", "vencidos") : "Nenhum vencido"}
+          />
+          <Metric label={paidLabel} value={money.format(summary.paid)} note="Histórico realizado" />
+        </MetricStrip>
+      )}
 
       {showForm && (
-        <form className="panel transaction-form" onSubmit={submit}>
-          <div className="form-heading">
-            <div>
+        <form className="panel form-panel" onSubmit={submit}>
+          <div className="form-section">
+            <div className="form-section-heading">
               <h2>Nova {itemLabel}</h2>
-              <p>O lançamento será refletido no dashboard automaticamente.</p>
+              <p>O valor entra no Início e nos relatórios assim que for salvo.</p>
+            </div>
+            <div className="form-grid">
+              <label className="col-8">
+                Descrição
+                <input
+                  value={form.description}
+                  onChange={(event) => setForm({ ...form, description: event.target.value })}
+                  placeholder={isExpense ? "Ex.: Aluguel do escritório" : "Ex.: Mensalidade do cliente"}
+                  required
+                />
+              </label>
+              <label className="col-4">
+                Valor
+                <span className="input-group">
+                  <span aria-hidden="true">R$</span>
+                  <input value={form.amount} onChange={(event) => setForm({ ...form, amount: event.target.value })} placeholder="0,00" inputMode="decimal" required />
+                </span>
+              </label>
+              <label className="col-4">
+                Vencimento
+                <DateInput value={form.due_date} onChange={(event) => setForm({ ...form, due_date: event.target.value })} required />
+              </label>
+              <label className="col-4">
+                Situação
+                <select value={form.status} onChange={(event) => setForm({ ...form, status: event.target.value as "pending" | "paid" })}>
+                  <option value="pending">Pendente</option>
+                  <option value="paid">{paidLabel}</option>
+                </select>
+              </label>
+              <label className="col-4">
+                Conta / caixa
+                <select value={form.account_id} onChange={(event) => setForm({ ...form, account_id: event.target.value })} required>
+                  <option value="" disabled>Selecione uma conta</option>
+                  {accounts.map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}
+                </select>
+              </label>
             </div>
           </div>
-          <div className="form-grid obligations-form-grid">
-            <label className="wide">
-              Descrição
-              <input value={form.description} onChange={(event) => setForm({ ...form, description: event.target.value })} required />
-            </label>
-            <label>
-              Valor
-              <input value={form.amount} onChange={(event) => setForm({ ...form, amount: event.target.value })} placeholder="0,00" inputMode="decimal" required />
-            </label>
-            <label>
-              Vencimento
-              <input type="date" value={form.due_date} onChange={(event) => setForm({ ...form, due_date: event.target.value })} required />
-            </label>
-            <label>
-              Status
-              <select value={form.status} onChange={(event) => setForm({ ...form, status: event.target.value as "pending" | "paid" })}>
-                <option value="pending">Pendente</option>
-                <option value="paid">{paidLabel}</option>
-              </select>
-            </label>
-            <label>
-              Conta / caixa
-              <select value={form.account_id} onChange={(event) => setForm({ ...form, account_id: event.target.value })} required>
-                <option value="" disabled>Selecione uma conta</option>
-                {accounts.map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}
-              </select>
-            </label>
-            <label>
-              Categoria
-              <select value={form.category_id} onChange={(event) => setForm({ ...form, category_id: event.target.value })}>
-                <option value="">Sem categoria</option>
-                {visibleCategories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}
-              </select>
-            </label>
-            <label>
-              Centro de custo
-              <select value={form.cost_center_id} onChange={(event) => setForm({ ...form, cost_center_id: event.target.value })}>
-                <option value="">Sem centro de custo</option>
-                {costCenters.map((center) => <option key={center.id} value={center.id}>{center.name}</option>)}
-              </select>
-            </label>
-            <label>
-              {isExpense ? "Fornecedor" : "Cliente"}
-              <select value={form.partner_id} onChange={(event) => setForm({ ...form, partner_id: event.target.value })}>
-                <option value="">Sem vínculo</option>
-                {visiblePartners.map((partner) => <option key={partner.id} value={partner.id}>{partner.name}</option>)}
-              </select>
-            </label>
+
+          <div className="form-section">
+            <div className="form-section-heading">
+              <h3>Classificação</h3>
+              <p>Opcional. É o que separa o valor nos relatórios, orçamentos e na DRE.</p>
+            </div>
+            <div className="form-grid">
+              <label className="col-4">
+                Categoria
+                <select value={form.category_id} onChange={(event) => setForm({ ...form, category_id: event.target.value })}>
+                  <option value="">Sem categoria</option>
+                  {visibleCategories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}
+                </select>
+              </label>
+              <label className="col-4">
+                Centro de custo
+                <select value={form.cost_center_id} onChange={(event) => setForm({ ...form, cost_center_id: event.target.value })}>
+                  <option value="">Sem centro de custo</option>
+                  {costCenters.map((center) => <option key={center.id} value={center.id}>{center.name}</option>)}
+                </select>
+              </label>
+              <label className="col-4">
+                {isExpense ? "Fornecedor" : "Cliente"}
+                <select value={form.partner_id} onChange={(event) => setForm({ ...form, partner_id: event.target.value })}>
+                  <option value="">Sem vínculo</option>
+                  {visiblePartners.map((partner) => <option key={partner.id} value={partner.id}>{partner.name}</option>)}
+                </select>
+              </label>
+            </div>
           </div>
-          {error && <div className="form-alert error">{error}</div>}
+
+          {error && <Notice tone="error">{error}</Notice>}
           <div className="form-actions">
             <button type="button" className="ghost" onClick={() => setShowForm(false)}>Cancelar</button>
-            <button className="primary" disabled={saving}>{saving ? "Salvando..." : "Salvar"}</button>
+            <button className="primary" disabled={saving} aria-busy={saving || undefined}>
+              {saving ? "Salvando..." : `Salvar ${itemLabel}`}
+            </button>
           </div>
         </form>
       )}
 
-      {!showForm && error && <div className="form-alert error page-alert">{error}</div>}
+      {!showForm && !loadFailed && error && <Notice tone="error">{error}</Notice>}
 
       <section className="panel table-panel">
-        <div className="table-toolbar">
-          <div className="filter-tabs">
-            {(["pending", "overdue", "paid", "all"] as StatusFilter[]).map((value) => (
-              <button key={value} className={filter === value ? "filter-tab active" : "filter-tab"} onClick={() => setFilter(value)}>
-                {value === "pending" ? "Pendentes" : value === "overdue" ? "Em atraso" : value === "paid" ? paidLabel : "Todas"}
-              </button>
-            ))}
+        {!loading && items.length > 0 && (
+          <div className="toolbar">
+            <Segmented
+              label="Situação"
+              value={filter}
+              options={[
+                { value: "pending", label: "Pendentes", count: summary.pendingCount },
+                { value: "overdue", label: "Em atraso", count: summary.overdueCount },
+                { value: "paid", label: isExpense ? "Pagas" : "Recebidas" },
+                { value: "all", label: "Todas" },
+              ]}
+              onChange={setFilter}
+            />
+            <span className="toolbar-count" role="status">{plural(filteredItems.length, "lançamento", "lançamentos")}</span>
           </div>
-        </div>
+        )}
 
         {loading ? (
-          <div className="empty-state">Carregando...</div>
+          <LoadingState label={`Carregando ${title.toLocaleLowerCase("pt-BR")}`} />
+        ) : loadFailed ? (
+          <LoadErrorState title={`Não foi possível carregar as ${title.toLocaleLowerCase("pt-BR")}`} message={error} onRetry={() => void load()} />
+        ) : items.length === 0 ? (
+          <EmptyState
+            icon={isExpense ? "payable" : "receivable"}
+            title={`Nenhuma ${itemLabel} ainda`}
+            action={!showForm && (
+              <button type="button" className="ghost write-action" onClick={() => setShowForm(true)}>
+                Cadastrar primeira conta
+              </button>
+            )}
+          >
+            {isExpense
+              ? "Registre o que a empresa precisa pagar para ver vencimentos, atrasos e o efeito no caixa."
+              : "Registre o que a empresa tem a receber para ver prazos, atrasos e o efeito no caixa."}
+          </EmptyState>
         ) : filteredItems.length === 0 ? (
-          <div className="empty-state"><strong>Nenhum lançamento nesta visão.</strong><span>Os próximos registros aparecerão aqui.</span></div>
+          <EmptyState icon={filter === "paid" ? "inbox" : "check"} title={emptyCopy[filter].title}>
+            {emptyCopy[filter].text}
+          </EmptyState>
         ) : (
-          <div className="table-scroll">
+          <div className="table-scroll table-scroll--sticky">
             <table>
               <thead>
-                <tr><th>Descrição</th><th>{isExpense ? "Fornecedor" : "Cliente"}</th><th>Vencimento</th><th>Status</th><th className="right">Valor</th><th></th></tr>
+                <tr>
+                  <th>Descrição</th><th>{isExpense ? "Fornecedor" : "Cliente"}</th><th>Vencimento</th><th>Situação</th><th className="num">Valor</th>
+                  <th><span className="visually-hidden">Ações</span></th>
+                </tr>
               </thead>
               <tbody>
                 {filteredItems.map((item) => {
@@ -362,18 +446,24 @@ export function FinancialObligationsPage({ type }: { type: ObligationType }) {
                   return (
                     <tr key={item.id}>
                       <td><strong>{item.description}</strong></td>
-                      <td>{item.partner_id ? partnerNames.get(item.partner_id) ?? "—" : "—"}</td>
-                      <td>{new Date(item.due_date + "T12:00:00").toLocaleDateString("pt-BR")}</td>
-                      <td><span className={overdue ? "pill overdue" : "pill " + item.status}>{overdue ? "Em atraso" : item.status === "paid" ? paidLabel : "Pendente"}</span></td>
-                      <td className={"right amount " + type}>{money.format(Number(item.amount))}</td>
-                      <td className="right">
+                      <td className="cell-muted">{item.partner_id ? partnerNames.get(item.partner_id) ?? "—" : "—"}</td>
+                      <td className="num-date">{new Date(item.due_date + "T12:00:00").toLocaleDateString("pt-BR")}</td>
+                      <td>
+                        <Badge tone={overdue ? "danger" : item.status === "paid" ? "success" : "neutral"}>
+                          {overdue ? "Em atraso" : item.status === "paid" ? paidLabel : "Pendente"}
+                        </Badge>
+                      </td>
+                      <td className="amount">{money.format(Number(item.amount))}</td>
+                      <td>
                         {item.status === "pending" && item.credit_card_id && (
-                          <span className="card-bill-hint">Pagar pela fatura</span>
+                          <div className="record-actions cell-muted">Pagar pela fatura do cartão</div>
                         )}
                         {item.status === "pending" && !item.credit_card_id && (
-                          <div className="settlement-actions">
+                          <div className="record-actions">
                             {!item.account_id && (
                               <select
+                                className="write-action"
+                                aria-label={`Conta usada na baixa de ${item.description}`}
                                 value={settlementAccounts[item.id] || ""}
                                 onChange={(event) =>
                                   setSettlementAccounts((current) => ({
@@ -382,15 +472,17 @@ export function FinancialObligationsPage({ type }: { type: ObligationType }) {
                                   }))
                                 }
                               >
-                                <option value="">Conta...</option>
+                                <option value="">Escolha a conta</option>
                                 {accounts.map((account) => (
                                   <option key={account.id} value={account.id}>{account.name}</option>
                                 ))}
                               </select>
                             )}
                             <button
+                              type="button"
                               className="table-action"
                               disabled={!item.account_id && !settlementAccounts[item.id]}
+                              title={!item.account_id && !settlementAccounts[item.id] ? "Escolha a conta para dar baixa" : undefined}
                               onClick={() => void markAsPaid(item)}
                             >
                               {actionLabel}

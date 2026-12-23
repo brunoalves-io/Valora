@@ -1,6 +1,8 @@
-
+// TSX · CategoriesPage.tsx · categories, subcategories and their DRE group · React
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { ConfirmDialog } from "./ConfirmDialog";
+import { InterfaceIcon } from "./InterfaceIcon";
+import { Badge, EmptyState, Flow, LoadErrorState, LoadingState, Notice, PageHeader } from "./ui";
 import { useCompany } from "../contexts/CompanyContext";
 import { supabase } from "../lib/supabase";
 import { getDeleteErrorMessage } from "../lib/deleteErrors";
@@ -236,29 +238,31 @@ export function CategoriesPage() {
     await load();
   }
 
+  const loadFailed = Boolean(error) && !loading && !showForm && categories.length === 0;
+
   return (
     <>
-      <header className="page-header split">
-        <div>
-          <p className="eyebrow">ORGANIZAÇÃO</p>
-          <h1>Categorias</h1>
-          <p>Estruture receitas e despesas com categorias e subcategorias.</p>
-        </div>
-        <button
-          className="primary"
-          onClick={() => {
-            if (showForm) resetForm();
-            else openNewCategory();
-          }}
-        >
-          {showForm ? "Fechar" : "+ Nova categoria"}
-        </button>
-      </header>
+      <PageHeader
+        title="Categorias"
+        description="Estruture receitas e despesas com categorias e subcategorias."
+        actions={
+          <button
+            type="button"
+            className={showForm ? "ghost write-action" : "primary"}
+            onClick={() => {
+              if (showForm) resetForm();
+              else openNewCategory();
+            }}
+          >
+            {showForm ? "Fechar" : <><span className="button-plus">+</span> Nova categoria</>}
+          </button>
+        }
+      />
 
       {showForm && (
-        <form className="panel simple-form" onSubmit={submit}>
-          <div className="form-heading">
-            <div>
+        <form className="panel form-panel" onSubmit={submit}>
+          <div className="form-section">
+            <div className="form-section-heading">
               <h2>{editingId ? "Editar categoria" : "Nova categoria"}</h2>
               <p>
                 {editingId
@@ -266,95 +270,118 @@ export function CategoriesPage() {
                   : "Para criar uma subcategoria, selecione uma categoria principal."}
               </p>
             </div>
+            <div className="form-grid">
+              <label className="col-6">
+                Nome
+                <input value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} placeholder="Ex.: Software" required />
+              </label>
+              <label className="col-6">
+                Categoria principal
+                <select value={form.parent_id} onChange={(event) => setForm({ ...form, parent_id: event.target.value })}>
+                  <option value="">Nenhuma</option>
+                  {parentOptions
+                    .filter((category) => category.id !== editingId)
+                    .map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}
+                </select>
+              </label>
+              <label className="col-6">
+                Tipo
+                <select
+                  value={form.type}
+                  onChange={(event) => {
+                    const type = event.target.value as CategoryType;
+                    setForm({
+                      ...form,
+                      type,
+                      parent_id: "",
+                      dre_group: defaultDreGroup(type),
+                    });
+                  }}
+                >
+                  <option value="expense">Despesa</option>
+                  <option value="income">Receita</option>
+                  <option value="both">Ambos</option>
+                </select>
+              </label>
+              <label className="col-6">
+                Grupo na DRE
+                <select
+                  value={form.dre_group}
+                  onChange={(event) =>
+                    setForm({ ...form, dre_group: event.target.value as DreGroup })
+                  }
+                >
+                  {dreOptionsForType(form.type).map(([value, label]) => (
+                    <option key={value} value={value}>{label}</option>
+                  ))}
+                </select>
+                <small>Define em qual linha do resultado a categoria aparece.</small>
+              </label>
+            </div>
           </div>
-          <div className="simple-form-grid">
-            <label>
-              Nome
-              <input value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} placeholder="Ex.: Software" required />
-            </label>
-            <label>
-              Tipo
-              <select
-                value={form.type}
-                onChange={(event) => {
-                  const type = event.target.value as CategoryType;
-                  setForm({
-                    ...form,
-                    type,
-                    parent_id: "",
-                    dre_group: defaultDreGroup(type),
-                  });
-                }}
-              >
-                <option value="expense">Despesa</option>
-                <option value="income">Receita</option>
-                <option value="both">Ambos</option>
-              </select>
-            </label>
-            <label>
-              Grupo na DRE
-              <select
-                value={form.dre_group}
-                onChange={(event) =>
-                  setForm({ ...form, dre_group: event.target.value as DreGroup })
-                }
-              >
-                {dreOptionsForType(form.type).map(([value, label]) => (
-                  <option key={value} value={value}>{label}</option>
-                ))}
-              </select>
-            </label>
-            <label>
-              Categoria principal
-              <select value={form.parent_id} onChange={(event) => setForm({ ...form, parent_id: event.target.value })}>
-                <option value="">Nenhuma</option>
-                {parentOptions
-                  .filter((category) => category.id !== editingId)
-                  .map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}
-              </select>
-            </label>
-          </div>
-          {error && <div className="form-alert error">{error}</div>}
+          {error && <Notice tone="error">{error}</Notice>}
           <div className="form-actions">
             <button type="button" className="ghost" onClick={resetForm}>Cancelar</button>
-            <button className="primary" disabled={saving}>
+            <button className="primary" disabled={saving} aria-busy={saving || undefined}>
               {saving ? "Salvando..." : editingId ? "Salvar alterações" : "Salvar categoria"}
             </button>
           </div>
         </form>
       )}
 
-      {!showForm && error && <div className="form-alert error page-alert">{error}</div>}
+      {!showForm && !loadFailed && error && <Notice tone="error">{error}</Notice>}
 
       <section className="panel table-panel">
         {loading ? (
-          <div className="empty-state">Carregando categorias...</div>
+          <LoadingState label="Carregando categorias" />
+        ) : loadFailed ? (
+          <LoadErrorState title="Não foi possível carregar as categorias" message={error} onRetry={() => void load()} />
+        ) : categories.length === 0 ? (
+          <EmptyState
+            icon="tag"
+            title="Nenhuma categoria ainda"
+            action={!showForm && (
+              <button type="button" className="ghost write-action" onClick={openNewCategory}>Criar primeira categoria</button>
+            )}
+          >
+            Categorias mostram de onde o dinheiro vem e para onde vai. Elas organizam lançamentos, orçamentos e a DRE.
+          </EmptyState>
         ) : (
-          <div className="table-scroll">
+          <div className="table-scroll table-scroll--sticky">
             <table>
               <thead>
-                <tr><th>Categoria</th><th>Tipo</th><th>Grupo DRE</th><th>Nível</th><th>Status</th><th></th></tr>
+                <tr>
+                  <th>Categoria</th><th>Tipo</th><th>Grupo na DRE</th><th>Situação</th>
+                  <th><span className="visually-hidden">Ações</span></th>
+                </tr>
               </thead>
               <tbody>
                 {categories.map((category) => (
-                  <tr key={category.id}>
+                  <tr key={category.id} className={category.active ? undefined : "is-muted"}>
                     <td>
-                      <strong>{category.parent_id ? "↳ " : ""}{category.name}</strong>
-                      {category.parent_id && <small className="cell-subtitle">Dentro de {parentMap.get(category.parent_id) ?? "Categoria"}</small>}
+                      {category.parent_id ? (
+                        <div className="cell-child">
+                          <InterfaceIcon name="subitem" />
+                          <div>
+                            {category.name}
+                            <small className="cell-subtitle">Dentro de {parentMap.get(category.parent_id) ?? "Categoria"}</small>
+                          </div>
+                        </div>
+                      ) : <strong>{category.name}</strong>}
                     </td>
-                    <td><span className={"pill " + category.type}>{typeLabels[category.type]}</span></td>
-                    <td>{dreGroupLabels[category.dre_group ?? defaultDreGroup(category.type)]}</td>
-                    <td>{category.parent_id ? "Subcategoria" : "Principal"}</td>
-                    <td>{category.active ? "Ativa" : "Inativa"}</td>
-                    <td className="right">
-                      <div className="record-actions right">
-                        <button className="table-action edit" onClick={() => editCategory(category)}>
+                    <td>{category.type === "both" ? typeLabels.both : <Flow type={category.type} />}</td>
+                    <td className="cell-muted">{dreGroupLabels[category.dre_group ?? defaultDreGroup(category.type)]}</td>
+                    <td><Badge tone={category.active ? "success" : "neutral"}>{category.active ? "Ativa" : "Inativa"}</Badge></td>
+                    <td>
+                      <div className="record-actions">
+                        <button type="button" className="table-action" onClick={() => editCategory(category)}>
                           Editar
                         </button>
-                        <button className="table-action" onClick={() => void toggleActive(category)}>
+                        <button type="button" className="table-action" onClick={() => void toggleActive(category)}>
                           {category.active ? "Desativar" : "Reativar"}
                         </button>
                         <button
+                          type="button"
                           className="table-action danger"
                           onClick={() => requestDeleteCategory(category)}
                           disabled={deletingId === category.id}

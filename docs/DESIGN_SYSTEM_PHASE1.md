@@ -1,5 +1,7 @@
 # Valora — Design System, Fase 1
 
+> Histórico. O sistema em vigor está em [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md).
+
 Esta etapa estabelece a base visual e refina a estrutura da navegação. Aplica os
 princípios de clareza, hierarquia e consistência da Apple HIG, previsibilidade de
 Nielsen e tipografia, foco e geometria adequados ao Windows 11.

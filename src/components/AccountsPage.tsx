@@ -1,7 +1,18 @@
-
+// TSX · AccountsPage.tsx · where the money is: accounts, cash boxes and their balance · React
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { AccountStatementView } from "./AccountStatementView";
+import {
+  Badge,
+  EmptyState,
+  LoadErrorState,
+  LoadingState,
+  Metric,
+  MetricStrip,
+  money,
+  Notice,
+  PageHeader,
+} from "./ui";
 import { useCompany } from "../contexts/CompanyContext";
 import { supabase } from "../lib/supabase";
 import { getDeleteErrorMessage } from "../lib/deleteErrors";
@@ -24,7 +35,6 @@ type Transaction = {
   account_id: string | null;
 };
 
-const money = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
 
 const kindLabels: Record<AccountKind, string> = {
   cash: "Caixa",
@@ -239,108 +249,156 @@ export function AccountsPage() {
     );
   }
 
+  const loadFailed = Boolean(error) && !loading && !showForm && accounts.length === 0;
+  const activeAccounts = accounts.filter((account) => account.active).length;
+
   return (
     <>
-      <header className="page-header split">
-        <div>
-          <p className="eyebrow">FINANCEIRO</p>
-          <h1>Contas e caixas</h1>
-          <p>Organize onde o dinheiro da empresa entra, sai e permanece.</p>
-        </div>
-        <button
-          className="primary"
-          onClick={() => {
-            if (showForm) resetForm();
-            else openNewAccount();
-          }}
-        >
-          {showForm ? "Fechar" : "+ Nova conta"}
-        </button>
-      </header>
+      <PageHeader
+        title="Contas e caixas"
+        description="Organize onde o dinheiro da empresa entra, sai e permanece."
+        actions={
+          <button
+            type="button"
+            className={showForm ? "ghost write-action" : "primary"}
+            onClick={() => {
+              if (showForm) resetForm();
+              else openNewAccount();
+            }}
+          >
+            {showForm ? "Fechar" : <><span className="button-plus">+</span> Nova conta</>}
+          </button>
+        }
+      />
 
-      <section className="account-total-card">
-        <span>Saldo consolidado das contas ativas</span>
-        <strong>{money.format(totalBalance)}</strong>
-        <small>Saldo inicial + movimentações pagas e recebidas</small>
-      </section>
+      {!loading && accounts.length > 0 && (
+        <MetricStrip label="Saldo das contas">
+          <Metric
+            label="Saldo consolidado das contas ativas"
+            value={money.format(totalBalance)}
+            tone={totalBalance < 0 ? "negative" : "neutral"}
+            note="Saldo inicial + movimentações pagas e recebidas"
+          />
+          <Metric
+            label="Contas ativas"
+            value={activeAccounts}
+            note={accounts.length > activeAccounts ? `${accounts.length - activeAccounts} fora do saldo consolidado` : "Todas entram no saldo consolidado"}
+          />
+        </MetricStrip>
+      )}
 
       {showForm && (
-        <form className="panel simple-form" onSubmit={submit}>
-          <div className="form-heading">
-            <div>
+        <form className="panel form-panel" onSubmit={submit}>
+          <div className="form-section">
+            <div className="form-section-heading">
               <h2>{editingId ? "Editar conta ou caixa" : "Nova conta ou caixa"}</h2>
               <p>
                 {editingId
                   ? "Atualize os dados da conta sem alterar os lançamentos vinculados."
-                  : "Use contas manuais nesta fase, sem conexão bancária."}
+                  : "Cadastre a conta aqui. A conexão com o banco é feita em Conexões bancárias."}
               </p>
             </div>
+            <div className="form-grid">
+              <label className="col-5">
+                Nome
+                <input value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} placeholder="Ex.: Banco principal" required />
+              </label>
+              <label className="col-4">
+                Tipo
+                <select value={form.kind} onChange={(event) => setForm({ ...form, kind: event.target.value as AccountKind })}>
+                  {Object.entries(kindLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                </select>
+              </label>
+              <label className="col-3">
+                Saldo inicial
+                <span className="input-group">
+                  <span aria-hidden="true">R$</span>
+                  <input value={form.opening_balance} onChange={(event) => setForm({ ...form, opening_balance: event.target.value })} inputMode="decimal" />
+                </span>
+              </label>
+            </div>
           </div>
-          <div className="simple-form-grid">
-            <label>
-              Nome
-              <input value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} placeholder="Ex.: Banco principal" required />
-            </label>
-            <label>
-              Tipo
-              <select value={form.kind} onChange={(event) => setForm({ ...form, kind: event.target.value as AccountKind })}>
-                {Object.entries(kindLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-              </select>
-            </label>
-            <label>
-              Saldo inicial
-              <input value={form.opening_balance} onChange={(event) => setForm({ ...form, opening_balance: event.target.value })} inputMode="decimal" />
-            </label>
-          </div>
-          {error && <div className="form-alert error">{error}</div>}
+          {error && <Notice tone="error">{error}</Notice>}
           <div className="form-actions">
             <button type="button" className="ghost" onClick={resetForm}>Cancelar</button>
-            <button className="primary" disabled={saving}>
+            <button className="primary" disabled={saving} aria-busy={saving || undefined}>
               {saving ? "Salvando..." : editingId ? "Salvar alterações" : "Salvar conta"}
             </button>
           </div>
         </form>
       )}
 
-      {!showForm && error && <div className="form-alert error page-alert">{error}</div>}
+      {!showForm && !loadFailed && error && <Notice tone="error">{error}</Notice>}
 
-      {loading ? (
-        <section className="panel empty-state">Carregando contas...</section>
-      ) : (
-        <section className="account-grid">
-          {accounts.map((account) => (
-            <article className={account.active ? "account-card" : "account-card inactive"} key={account.id}>
-              <small>{kindLabels[account.kind]}</small>
-              <h2>{account.name}</h2>
-              <strong className={(balances.get(account.id) ?? 0) < 0 ? "negative-value" : undefined}>{money.format(balances.get(account.id) ?? 0)}</strong>
-              <div className="account-card-footer">
-                <span>Inicial: {money.format(Number(account.opening_balance))}</span>
-                <div className="record-actions">
-                  <button
-                    className="table-action account-statement-action"
-                    onClick={() => setSelectedAccountId(account.id)}
-                  >
-                    Extrato
-                  </button>
-                  <button className="table-action edit" onClick={() => editAccount(account)}>
-                    Editar
-                  </button>
-                  <button className="table-action" onClick={() => void toggleActive(account)}>
-                    {account.active ? "Desativar" : "Reativar"}
-                  </button>
-                  <button
-                    className="table-action danger"
-                    onClick={() => requestDeleteAccount(account)}
-                    disabled={deletingId === account.id}
-                  >
-                    {deletingId === account.id ? "Excluindo..." : "Excluir"}
-                  </button>
-                </div>
-              </div>
-            </article>
-          ))}
-        </section>
-      )}
+      <section className="panel table-panel">
+        {loading ? (
+          <LoadingState label="Carregando contas" rows={4} />
+        ) : loadFailed ? (
+          <LoadErrorState title="Não foi possível carregar as contas" message={error} onRetry={() => void load()} />
+        ) : accounts.length === 0 ? (
+          <EmptyState
+            icon="wallet"
+            title="Nenhuma conta ou caixa ainda"
+            action={!showForm && (
+              <button type="button" className="ghost write-action" onClick={openNewAccount}>Cadastrar primeira conta</button>
+            )}
+          >
+            Contas e caixas dizem quanto dinheiro existe e onde ele está. Sem elas, o saldo não aparece no Início nem nos relatórios.
+          </EmptyState>
+        ) : (
+          <div className="table-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>Conta</th><th>Situação</th><th className="num">Saldo inicial</th><th className="num">Saldo atual</th>
+                  <th><span className="visually-hidden">Ações</span></th>
+                </tr>
+              </thead>
+              <tbody>
+                {accounts.map((account) => {
+                  const balance = balances.get(account.id) ?? 0;
+                  return (
+                    <tr className={account.active ? "account-card" : "account-card is-muted"} key={account.id}>
+                      <td className="cell-wide">
+                        <strong>{account.name}</strong>
+                        <span className="cell-subtitle">{kindLabels[account.kind]}</span>
+                      </td>
+                      <td><Badge tone={account.active ? "success" : "neutral"}>{account.active ? "Ativa" : "Inativa"}</Badge></td>
+                      <td className="num cell-muted">{money.format(Number(account.opening_balance))}</td>
+                      <td className={balance < 0 ? "amount negative-value" : "amount"}>{money.format(balance)}</td>
+                      <td>
+                        <div className="record-actions">
+                          <button
+                            type="button"
+                            className="table-action read-action"
+                            onClick={() => setSelectedAccountId(account.id)}
+                          >
+                            Extrato
+                          </button>
+                          <button type="button" className="table-action" onClick={() => editAccount(account)}>
+                            Editar
+                          </button>
+                          <button type="button" className="table-action" onClick={() => void toggleActive(account)}>
+                            {account.active ? "Desativar" : "Reativar"}
+                          </button>
+                          <button
+                            type="button"
+                            className="table-action danger"
+                            onClick={() => requestDeleteAccount(account)}
+                            disabled={deletingId === account.id}
+                          >
+                            {deletingId === account.id ? "Excluindo..." : "Excluir"}
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
       <ConfirmDialog
         open={Boolean(pendingDelete)}
         title="Excluir conta ou caixa?"

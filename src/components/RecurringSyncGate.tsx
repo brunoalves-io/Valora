@@ -1,7 +1,9 @@
 
+// TSX · RecurringSyncGate.tsx · brings recurring entries up to date before the screens open · React
 import { useEffect, useState, type ReactNode } from "react";
 import { useCompany } from "../contexts/CompanyContext";
 import { supabase } from "../lib/supabase";
+import { LoadingState } from "./ui";
 
 function horizonIso(days = 90) {
   const date = new Date();
@@ -39,7 +41,7 @@ export function RecurringSyncGate({ children }: { children: ReactNode }) {
   }, [activeCompany?.id]);
 
   if (syncing) {
-    return <div className="panel empty-state">Atualizando previsões recorrentes...</div>;
+    return <LoadingState label="Atualizando previsões recorrentes" shape="page" />;
   }
 
   return <>{children}</>;

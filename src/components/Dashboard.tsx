@@ -1,9 +1,29 @@
+import { InterfaceIcon } from "./InterfaceIcon";
 import { useEffect, useMemo, useState } from "react";
-import { StatusIcon } from "./StatusIcon";
 import { useCompany } from "../contexts/CompanyContext";
 import { supabase } from "../lib/supabase";
+import {
+  Badge,
+  compactMoney,
+  flowMoney,
+  LoadErrorState,
+  LoadingState,
+  Meter,
+  MeterKey,
+  Metric,
+  MetricStrip,
+  money,
+  Notice,
+  PageHeader,
+  PanelHeader,
+  percentFormat,
+  plural,
+  SignalList,
+  StatusBanner,
+  TimeChart,
+} from "./ui";
 
-type DashboardNavTarget = "planning" | "reports" | "alerts" | "ai";
+type DashboardNavTarget = "planning" | "reports" | "alerts" | "ai" | "accounts";
 
 type FinancialAccount = {
   id: string;
@@ -100,26 +120,13 @@ type PlanningContext = {
   goals?: PlanningGoal[];
 };
 
-const money = new Intl.NumberFormat("pt-BR", {
-  style: "currency",
-  currency: "BRL",
-});
 
-const compactMoney = new Intl.NumberFormat("pt-BR", {
-  style: "currency",
-  currency: "BRL",
-  notation: "compact",
-  maximumFractionDigits: 1,
-});
 
-const percent = new Intl.NumberFormat("pt-BR", {
-  style: "percent",
-  maximumFractionDigits: 0,
-});
+const percent = percentFormat(0, 0);
 
 const goalLabels: Record<PlanningGoal["kind"], string> = {
-  revenue: "Receita",
-  expense: "Despesas",
+  revenue: "Meta de receita",
+  expense: "Limite de despesas",
   cash: "Saldo mínimo",
 };
 
@@ -135,9 +142,15 @@ function localToday() {
   ).padStart(2, "0")}`;
 }
 
-function formatDate(value: string | null | undefined) {
-  if (!value) return "Sem data";
-  return new Date(value + "T12:00:00").toLocaleDateString("pt-BR");
+/** "26 de dez." → "26/12": the year only matters when it is not this one. */
+function dueDate(value: string) {
+  const date = new Date(value + "T12:00:00");
+  const sameYear = date.getFullYear() === new Date().getFullYear();
+  return date.toLocaleDateString("pt-BR", {
+    day: "2-digit",
+    month: "2-digit",
+    ...(sameYear ? {} : { year: "2-digit" }),
+  });
 }
 
 function monthShort(value: string) {
@@ -148,24 +161,13 @@ function monthShort(value: string) {
     .replace(".", "");
 }
 
-function DashboardMetric({
-  label,
-  value,
-  detail,
-  tone = "neutral",
-}: {
-  label: string;
-  value: number;
-  detail: string;
-  tone?: "neutral" | "positive" | "negative" | "warning";
-}) {
-  return (
-    <article className={"metric-card executive-metric " + tone}>
-      <span>{label}</span>
-      <strong>{money.format(value)}</strong>
-      <small>{detail}</small>
-    </article>
-  );
+function monthTitle(value: string) {
+  const [year, month] = value.split("-").map(Number);
+  if (!year || !month) return value;
+  const name = new Date(year, month - 1, 1, 12)
+    .toLocaleDateString("pt-BR", { month: "long", year: "numeric" })
+    .replace(/^./, (letter) => letter.toUpperCase());
+  return value.slice(0, 7) === localToday().slice(0, 7) ? `${name}, em andamento` : name;
 }
 
 export function Dashboard({
@@ -284,7 +286,7 @@ export function Dashboard({
 
     const offTrackGoals = goalRows.filter((goal) => !goal.on_track);
 
-    const riskLevel =
+    const riskLevel: "critical" | "warning" | "healthy" =
       projected30 < 0 || criticalAlerts > 0 || exceededBudgets.length > 0
         ? "critical"
         : budgetRisk.length > 0 ||
@@ -391,12 +393,7 @@ export function Dashboard({
       result: numberValue(item.result),
     }));
 
-    const max = Math.max(
-      1,
-      ...items.flatMap((item) => [item.income, item.expense]),
-    );
-
-    return { items, max };
+    return { items };
   }, [financial.monthly_realized_trend]);
 
   const upcoming = useMemo(
@@ -457,391 +454,388 @@ export function Dashboard({
     setAiLoading(false);
   }
 
-  const statusCopy =
-    executive.riskLevel === "critical"
-      ? {
-          title: "Atenção executiva necessária",
-          text: "Há pelo menos um indicador crítico de caixa, orçamento ou alerta financeiro.",
-        }
-      : executive.riskLevel === "warning"
-        ? {
-            title: "Operação sob atenção",
-            text: "O negócio segue operando, mas alguns indicadores pedem acompanhamento próximo.",
-          }
-        : {
-            title: "Operação financeiramente estável",
-            text: "Os principais indicadores estão dentro dos parâmetros atuais.",
-          };
+  const loadFailed = Boolean(error) && !loading;
+  const budgetsNearLimit = executive.budgetRisk.length - executive.exceededBudgets.length;
+  const reasons = [
+    executive.projected30 < 0 && "caixa negativo em 30 dias",
+    executive.criticalAlerts > 0 && plural(executive.criticalAlerts, "alerta crítico", "alertas críticos"),
+    executive.exceededBudgets.length > 0 &&
+      plural(executive.exceededBudgets.length, "orçamento estourado", "orçamentos estourados"),
+    budgetsNearLimit > 0 && plural(budgetsNearLimit, "orçamento perto do limite", "orçamentos perto do limite"),
+    executive.offTrackGoals.length > 0 && plural(executive.offTrackGoals.length, "meta em risco", "metas em risco"),
+    executive.overduePayable > 0 && `${money.format(executive.overduePayable)} a pagar em atraso`,
+  ].filter((reason): reason is string => Boolean(reason));
+  const reasonText = new Intl.ListFormat("pt-BR").format(reasons).replace(/^./, (letter) => letter.toUpperCase());
+
+  const accountCount = financial.accounts?.length ?? 0;
+  const nothingYet =
+    accountCount === 0 &&
+    trend.items.length === 0 &&
+    upcoming.length === 0 &&
+    executive.budgetRows.length === 0 &&
+    executive.goalRows.length === 0;
+  const today = new Date().toLocaleDateString("pt-BR", { day: "numeric", month: "long", year: "numeric" });
 
   return (
     <>
-      <header className="page-header split executive-dashboard-header">
-        <div>
-          <p className="eyebrow">DASHBOARD EXECUTIVO</p>
-          <h1>{activeCompany?.name}</h1>
-          <p>Caixa, desempenho, riscos e planejamento em uma única visão de decisão.</p>
-        </div>
-        <div className="header-actions executive-header-actions">
-          <button className="ghost" onClick={() => onNavigate("planning")}>
-            Planejamento
-          </button>
-          <button className="primary" onClick={() => onNavigate("ai")}>
-            ✦ Abrir Valora IA
-          </button>
-        </div>
-      </header>
-
-      {error && <div className="form-alert error page-alert">{error}</div>}
+      <PageHeader
+        title={activeCompany?.name}
+        description={`Posição financeira em ${today}.`}
+        actions={
+          <>
+            <button type="button" className="ghost" onClick={() => onNavigate("planning")}>
+              <InterfaceIcon name="target" /> Planejamento
+            </button>
+            <button type="button" className="primary" onClick={() => onNavigate("ai")}>
+              <InterfaceIcon name="sparkle" /> Abrir Valora IA
+            </button>
+          </>
+        }
+      />
 
       {loading ? (
-        <section className="panel empty-state">Montando visão executiva...</section>
+        <LoadingState label="Montando a visão executiva" shape="page" rows={7} />
+      ) : loadFailed ? (
+        <section className="panel">
+          <LoadErrorState
+            title="Não foi possível montar a visão executiva"
+            message={error}
+            onRetry={() => void load()}
+          />
+        </section>
       ) : (
         <>
-          <section className={"executive-status-banner " + executive.riskLevel}>
-            <span className="executive-status-icon" aria-hidden="true">
-              <StatusIcon kind={executive.riskLevel === "healthy" ? "check" : "attention"} />
-            </span>
-            <div>
-              <strong>{statusCopy.title}</strong>
-              <span>{statusCopy.text}</span>
-            </div>
-            <button type="button" onClick={() => onNavigate("alerts")}>
-              Ver radar financeiro →
-            </button>
-          </section>
-
-          <section className="metrics executive-metrics">
-            <DashboardMetric
-              label="Saldo atual"
-              value={executive.currentBalance}
-              detail="Contas ativas e movimentações realizadas"
-              tone={executive.currentBalance < 0 ? "negative" : "positive"}
-            />
-            <DashboardMetric
-              label="Resultado do mês"
-              value={executive.monthResult}
-              detail={`Receitas ${compactMoney.format(executive.monthIncome)} · Despesas ${compactMoney.format(
-                executive.monthExpense,
-              )}`}
-              tone={executive.monthResult < 0 ? "negative" : "positive"}
-            />
-            <DashboardMetric
-              label="Saldo projetado em 30 dias"
-              value={executive.projected30}
-              detail={`Fluxo líquido previsto: ${money.format(executive.net30)}`}
-              tone={executive.projected30 < 0 ? "negative" : executive.net30 < 0 ? "warning" : "positive"}
-            />
-            <article
-              className={
-                "metric-card executive-metric " +
-                (executive.budgetRisk.length > 0 ? "warning" : "positive")
+          {nothingYet ? (
+            <StatusBanner
+              tone="neutral"
+              title="Comece pelas contas da empresa"
+              action={
+                <button type="button" className="text-button" onClick={() => onNavigate("accounts")}>
+                  Cadastrar contas <InterfaceIcon name="chevron-right" />
+                </button>
               }
             >
-              <span>Planejamento em risco</span>
-              <strong>{executive.budgetRisk.length + executive.offTrackGoals.length}</strong>
-              <small>
-                {executive.budgetRisk.length} orçamento(s) · {executive.offTrackGoals.length} meta(s)
-              </small>
-            </article>
-          </section>
-
-          <section className="executive-dashboard-grid">
-            <article className="panel executive-trend-panel">
-              <div className="panel-title executive-panel-title">
-                <div>
-                  <span className="executive-kicker">DESEMPENHO</span>
-                  <h2>Receitas × despesas</h2>
-                  <p>Realizado em regime de caixa nos últimos 6 meses.</p>
-                </div>
-                <button className="table-action" type="button" onClick={() => onNavigate("reports")}>
-                  Ver relatórios
-                </button>
-              </div>
-
-              {trend.items.length === 0 ? (
-                <div className="empty-inline">Ainda não há histórico suficiente para o gráfico.</div>
-              ) : (
-                <>
-                  <div className="executive-chart-legend">
-                    <span><i className="income" /> Receitas</span>
-                    <span><i className="expense" /> Despesas</span>
-                  </div>
-                  <div className="executive-bars-chart">
-                    {trend.items.map((item) => (
-                      <div className="executive-bars-column" key={item.month} role="img"
-                        aria-label={`${monthShort(item.month)}: receitas ${money.format(item.income)}, despesas ${money.format(item.expense)}, resultado ${money.format(item.result)}`}>
-                        <div className="executive-bars-area">
-                          <div
-                            className="executive-bar income"
-                            style={{ height: `${Math.max(3, (item.income / trend.max) * 100)}%` }}
-                            title={`Receitas: ${money.format(item.income)}`}
-                          />
-                          <div
-                            className="executive-bar expense"
-                            style={{ height: `${Math.max(3, (item.expense / trend.max) * 100)}%` }}
-                            title={`Despesas: ${money.format(item.expense)}`}
-                          />
-                        </div>
-                        <strong className={item.result < 0 ? "negative-value" : "positive-value"}>
-                          {compactMoney.format(item.result)}
-                        </strong>
-                        <span>{monthShort(item.month)}</span>
-                      </div>
-                    ))}
-                  </div>
-                </>
-              )}
-            </article>
-
-            <article className="panel executive-cash-panel">
-              <div className="panel-title executive-panel-title">
-                <div>
-                  <span className="executive-kicker">PRÓXIMOS 30 DIAS</span>
-                  <h2>Pressão sobre o caixa</h2>
-                  <p>Entradas e saídas já previstas.</p>
-                </div>
-              </div>
-
-              <div className="executive-cash-hero">
-                <span>Saldo após compromissos</span>
-                <strong className={executive.projected30 < 0 ? "negative-value" : ""}>
-                  {money.format(executive.projected30)}
-                </strong>
-                <small>
-                  {executive.net30 >= 0 ? "+" : ""}
-                  {money.format(executive.net30)} de variação
-                </small>
-              </div>
-
-              <div className="executive-cash-flow">
-                <div>
-                  <span>A receber</span>
-                  <strong className="positive-value">{money.format(executive.receivable30)}</strong>
-                </div>
-                <div>
-                  <span>A pagar</span>
-                  <strong className="negative-value">{money.format(executive.payable30)}</strong>
-                </div>
-              </div>
-
-              <div className="executive-overdue-box">
-                <span>Em atraso</span>
-                <div>
-                  <small>Receber</small>
-                  <strong>{money.format(executive.overdueReceivable)}</strong>
-                </div>
-                <div>
-                  <small>Pagar</small>
-                  <strong>{money.format(executive.overduePayable)}</strong>
-                </div>
-              </div>
-
-              <button className="executive-text-link" type="button" onClick={() => onNavigate("reports")}>
-                Abrir projeção completa →
+              Com contas e lançamentos cadastrados, este painel mostra saldo, resultado do mês e projeção de caixa.
+            </StatusBanner>
+          ) : <StatusBanner
+            tone={executive.riskLevel}
+            title={
+              executive.riskLevel === "critical"
+                ? "Há pontos críticos que pedem ação"
+                : executive.riskLevel === "warning"
+                  ? "Alguns indicadores pedem atenção"
+                  : "Finanças em ordem"
+            }
+            action={
+              <button type="button" className="text-button" onClick={() => onNavigate("alerts")}>
+                Ver alertas <InterfaceIcon name="chevron-right" />
               </button>
-            </article>
+            }
+          >
+            {executive.riskLevel === "healthy"
+              ? "Caixa, orçamentos e metas estão dentro do planejado."
+              : reasonText
+                ? `${reasonText}.`
+                : "O caixa fica apertado nos próximos 30 dias."}
+          </StatusBanner>}
 
-            <article className="panel executive-planning-panel">
-              <div className="panel-title executive-panel-title">
-                <div>
-                  <span className="executive-kicker">PLANEJAMENTO</span>
-                  <h2>Orçamentos mais pressionados</h2>
-                  <p>Consumo realizado + compromissos previstos do mês.</p>
-                </div>
-                <button className="table-action" type="button" onClick={() => onNavigate("planning")}>
-                  Gerenciar
-                </button>
-              </div>
+          <MetricStrip label="Indicadores principais">
+            <Metric
+              lead
+              label="Saldo atual"
+              value={money.format(executive.currentBalance)}
+              note={
+                accountCount > 0
+                  ? `Em ${plural(accountCount, "conta ativa", "contas ativas")}`
+                  : "Contas ativas e movimentações realizadas"
+              }
+              tone={executive.currentBalance < 0 ? "negative" : "neutral"}
+            />
+            <Metric
+              label="Resultado do mês"
+              value={money.format(executive.monthResult)}
+              note={`Receitas ${compactMoney.format(executive.monthIncome)}, despesas ${compactMoney.format(
+                executive.monthExpense,
+              )}`}
+              tone={executive.monthResult < 0 ? "negative" : "neutral"}
+            />
+            <Metric
+              label="Saldo previsto em 30 dias"
+              value={money.format(executive.projected30)}
+              note={`${executive.net30 < 0 ? "Queda" : "Aumento"} de ${money.format(Math.abs(executive.net30))}`}
+              tone={executive.projected30 < 0 ? "negative" : "neutral"}
+            />
+            <Metric
+              label="Planejamento em risco"
+              value={executive.budgetRisk.length + executive.offTrackGoals.length}
+              note={`${plural(executive.budgetRisk.length, "orçamento", "orçamentos")} e ${plural(
+                executive.offTrackGoals.length,
+                "meta",
+                "metas",
+              )}`}
+              tone={executive.budgetRisk.length + executive.offTrackGoals.length > 0 ? "warning" : "neutral"}
+            />
+          </MetricStrip>
 
-              {executive.budgetRows.length === 0 ? (
-                <div className="executive-empty-action">
-                  <span>Nenhum orçamento mensal cadastrado.</span>
-                  <button type="button" onClick={() => onNavigate("planning")}>
-                    Criar orçamento
+          <div className="main-aside">
+            <section className="panel">
+              <PanelHeader
+                title="Receitas e despesas"
+                description="O que entrou e saiu do caixa nos últimos 6 meses."
+                aside={
+                  <button type="button" className="text-button" onClick={() => onNavigate("reports")}>
+                    Ver relatórios
                   </button>
-                </div>
+                }
+              />
+              {trend.items.length === 0 ? (
+                <p className="empty-inline">O gráfico aparece assim que houver lançamentos pagos ou recebidos.</p>
               ) : (
-                <div className="executive-budget-list">
-                  {executive.budgetRows.slice(0, 4).map((item) => (
-                    <div className={"executive-budget-item " + item.status} key={item.id}>
-                      <div className="executive-budget-head">
-                        <div>
-                          <strong>{item.name}</strong>
-                          <span>
-                            {money.format(item.committed)} de {money.format(item.amount)}
-                          </span>
-                        </div>
-                        <b>{percent.format(item.ratio)}</b>
-                      </div>
-                      <div className="executive-progress">
-                        <i style={{ width: `${Math.min(100, Math.max(0, item.ratio * 100))}%` }} />
-                      </div>
-                      <small>
-                        {item.remaining >= 0
-                          ? `${money.format(item.remaining)} ainda disponível`
-                          : `${money.format(Math.abs(item.remaining))} acima do limite`}
-                      </small>
-                    </div>
-                  ))}
-                </div>
+                <TimeChart
+                  table={false}
+                  label="Receitas e despesas dos últimos 6 meses"
+                  points={trend.items.map((item) => ({
+                    key: item.month,
+                    label: monthShort(item.month),
+                    title: monthTitle(item.month),
+                  }))}
+                  panes={[
+                    {
+                      key: "flow",
+                      series: [
+                        { key: "income", label: "Receitas", tone: "income", kind: "bar", values: trend.items.map((item) => item.income) },
+                        { key: "expense", label: "Despesas", tone: "expense", kind: "bar", values: trend.items.map((item) => item.expense) },
+                      ],
+                    },
+                  ]}
+                  footer={[{ label: "Resultado", values: trend.items.map((item) => item.result) }]}
+                />
               )}
-            </article>
+            </section>
 
-            <article className="panel executive-goals-panel">
-              <div className="panel-title executive-panel-title">
+            <section className="panel">
+              <PanelHeader
+                title="Atenção agora"
+                description="Os alertas mais importantes de hoje."
+                aside={
+                  <button type="button" className="text-button" onClick={() => onNavigate("alerts")}>
+                    Ver todos
+                  </button>
+                }
+              />
+              <SignalList
+                items={
+                  priorityAlerts.length === 0
+                    ? [{
+                        key: "clear",
+                        tone: "success",
+                        title: "Nenhum alerta prioritário",
+                        text: "Vencimentos, caixa, orçamentos e metas estão sob controle.",
+                      }]
+                    : priorityAlerts.map((alert, index) => ({
+                        key: `${alert.title}-${index}`,
+                        tone: alert.severity === "critical" ? "danger" : alert.severity,
+                        tag: alert.severity === "critical" ? "Crítico" : undefined,
+                        title: alert.title,
+                        text: alert.message,
+                      }))
+                }
+              />
+            </section>
+          </div>
+
+          <div className="main-aside">
+            <section className="panel">
+              <PanelHeader
+                title="Próximos 30 dias"
+                description="Entradas e saídas já previstas."
+                aside={
+                  <button type="button" className="text-button" onClick={() => onNavigate("reports")}>
+                    Abrir projeção completa
+                  </button>
+                }
+              />
+              <div className="dash-cash">
                 <div>
-                  <span className="executive-kicker">METAS</span>
-                  <h2>Objetivos do mês</h2>
-                  <p>Realizado e projeção contra o plano.</p>
+                  <dl className="sum-list sum-list--full">
+                    <div><dt>Saldo atual</dt><dd>{money.format(executive.currentBalance)}</dd></div>
+                    <div><dt>A receber</dt><dd>{flowMoney("income", executive.receivable30)}</dd></div>
+                    <div><dt>A pagar</dt><dd>{flowMoney("expense", executive.payable30)}</dd></div>
+                    <div className="sum-total">
+                      <dt>Saldo previsto</dt>
+                      <dd className={executive.projected30 < 0 ? "is-negative" : undefined}>
+                        {money.format(executive.projected30)}
+                      </dd>
+                    </div>
+                  </dl>
+
+                  {(executive.overdueReceivable > 0 || executive.overduePayable > 0) && (
+                    <p className="dash-note">
+                      Em atraso: {money.format(executive.overdueReceivable)} a receber e{" "}
+                      {money.format(executive.overduePayable)} a pagar.
+                    </p>
+                  )}
+                </div>
+
+                <div className="dash-agenda">
+                  <h3>Próximos vencimentos</h3>
+                  {upcoming.length === 0 ? (
+                    <p className="empty-inline">Nenhum vencimento nos próximos 30 dias.</p>
+                  ) : (
+                    <ul className="agenda-list">
+                      {upcoming.map((item, index) => (
+                        <li key={`${item.due_date}-${item.description}-${index}`}>
+                          <time dateTime={item.due_date}>{dueDate(item.due_date)}</time>
+                          <div>
+                            <strong>{item.description}</strong>
+                            {item.partner && <small>{item.partner}</small>}
+                          </div>
+                          <span className={`amount ${item.type}`}>
+                            {flowMoney(item.type, numberValue(item.amount))}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
                 </div>
               </div>
+            </section>
 
+            <section className="panel">
+              <PanelHeader
+                title="Metas do mês"
+                description="Realizado e projeção até o fim do mês."
+                aside={
+                  <button type="button" className="text-button" onClick={() => onNavigate("planning")}>
+                    Gerenciar
+                  </button>
+                }
+              />
               {executive.goalRows.length === 0 ? (
-                <div className="executive-empty-action">
-                  <span>Nenhuma meta mensal definida.</span>
-                  <button type="button" onClick={() => onNavigate("planning")}>
+                <div className="empty-inline">
+                  <p>Nenhuma meta definida para este mês.</p>
+                  <button type="button" className="text-button" onClick={() => onNavigate("planning")}>
                     Definir metas
                   </button>
                 </div>
               ) : (
-                <div className="executive-goal-list">
+                <ul className="usage-list">
                   {executive.goalRows.map((goal) => (
-                    <div className={goal.on_track ? "executive-goal-item healthy" : "executive-goal-item warning"} key={goal.id}>
+                    <li key={goal.id}>
                       <div>
-                        <span>{goalLabels[goal.kind]}</span>
-                        <strong>{money.format(goal.target)}</strong>
+                        <strong>{goalLabels[goal.kind]}</strong>
+                        <Badge tone={goal.on_track ? "success" : "warning"}>
+                          {goal.on_track ? "No plano" : "Atenção"}
+                        </Badge>
+                        <b>{goal.target > 0 ? percent.format(goal.projected / goal.target) : "—"}</b>
                       </div>
-                      <div className="executive-goal-right">
-                        <b>{goal.on_track ? "No plano" : "Atenção"}</b>
-                        <small>Projeção {money.format(goal.projected)}</small>
+                      <Meter
+                        label={`${goalLabels[goal.kind]}: projeção de ${money.format(goal.projected)} para ${money.format(goal.target)}`}
+                        value={goal.target > 0 ? (goal.current / goal.target) * 100 : 0}
+                        projected={goal.target > 0 ? (goal.projected / goal.target) * 100 : 0}
+                        tone={goal.on_track ? "success" : "warning"}
+                      />
+                      <div>
+                        <small>{money.format(goal.projected)} previstos</small>
+                        <small>{goal.kind === "expense" ? "limite" : "meta"} {money.format(goal.target)}</small>
                       </div>
-                    </div>
+                    </li>
                   ))}
-                </div>
+                </ul>
               )}
-            </article>
+            </section>
+          </div>
 
-            <article className="panel executive-alerts-panel">
-              <div className="panel-title executive-panel-title">
-                <div>
-                  <span className="executive-kicker">RADAR</span>
-                  <h2>Alertas prioritários</h2>
-                  <p>O que merece atenção agora.</p>
-                </div>
-                <button className="table-action" type="button" onClick={() => onNavigate("alerts")}>
-                  Ver todos
+          <section className="panel">
+            <PanelHeader
+              title="Orçamentos"
+              description="Quanto do limite do mês já foi usado."
+              aside={
+                <>
+                  {executive.budgetRows.length > 0 && <MeterKey items={["Realizado", "Previsto", "Limite de alerta"]} />}
+                  <button type="button" className="text-button" onClick={() => onNavigate("planning")}>
+                    Gerenciar
+                  </button>
+                </>
+              }
+            />
+            {executive.budgetRows.length === 0 ? (
+              <div className="empty-inline">
+                <p>Nenhum orçamento definido para este mês.</p>
+                <button type="button" className="text-button" onClick={() => onNavigate("planning")}>
+                  Criar orçamento
                 </button>
               </div>
+            ) : (
+              <ul className="usage-list usage-list--columns">
+                {executive.budgetRows.slice(0, 4).map((item) => (
+                  <li key={item.id}>
+                    <div>
+                      <strong>{item.name}</strong>
+                      <Badge tone={item.status === "exceeded" ? "danger" : item.status === "warning" ? "warning" : "success"}>
+                        {item.status === "exceeded" ? "Estourado" : item.status === "warning" ? "Atenção" : "No plano"}
+                      </Badge>
+                      <b>{percent.format(item.ratio)}</b>
+                    </div>
+                    <Meter
+                      label={`${item.name}: ${percent.format(item.ratio)} do orçamento comprometido`}
+                      value={item.amount > 0 ? (numberValue(item.realized) / item.amount) * 100 : 0}
+                      projected={item.ratio * 100}
+                      mark={numberValue(item.alert_percent)}
+                      tone={item.status === "exceeded" ? "danger" : item.status === "warning" ? "warning" : "success"}
+                    />
+                    <div>
+                      <small>{money.format(item.committed)} de {money.format(item.amount)}</small>
+                      <small>
+                        {item.remaining >= 0
+                          ? `${money.format(item.remaining)} disponíveis`
+                          : `${money.format(Math.abs(item.remaining))} acima`}
+                      </small>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
 
-              {priorityAlerts.length === 0 ? (
-                <div className="executive-radar-clear">
-                  <i>✓</i>
-                  <div>
-                    <strong>Nenhum alerta prioritário.</strong>
-                    <span>O radar financeiro está limpo neste momento.</span>
-                  </div>
-                </div>
+          <section className="panel panel--flush ai-brief">
+            <div className="ai-brief-reading">
+              <PanelHeader
+                title="Leitura executiva"
+                description="O que o caixa, o mês e o planejamento dizem agora."
+              />
+              <SignalList
+                items={executive.insights.map((insight, index) => ({
+                  key: String(index),
+                  tone: insight.tone === "good" ? "success" : insight.tone === "warn" ? "warning" : "danger",
+                  text: insight.text,
+                }))}
+              />
+            </div>
+
+            <div className="ai-brief-assistant">
+              <h2><InterfaceIcon name="sparkle" /> Valora IA</h2>
+              {aiInsight ? (
+                <div className="ai-brief-answer">{aiInsight}</div>
               ) : (
-                <div className="executive-alert-list">
-                  {priorityAlerts.map((alert, index) => (
-                    <div className={"executive-alert-item " + alert.severity} key={`${alert.title}-${index}`}>
-                      <i />
-                      <div>
-                        <strong>{alert.title}</strong>
-                        <span>{alert.message}</span>
-                      </div>
-                    </div>
-                  ))}
-                </div>
+                <p>Peça uma análise curta que cruza caixa, projeção, orçamentos, metas e riscos.</p>
               )}
-            </article>
-
-            <article className="panel executive-upcoming-panel">
-              <div className="panel-title executive-panel-title">
-                <div>
-                  <span className="executive-kicker">AGENDA FINANCEIRA</span>
-                  <h2>Próximos impactos</h2>
-                  <p>Lançamentos pendentes mais próximos.</p>
-                </div>
+              {aiError && <Notice tone="error">{aiError}</Notice>}
+              <div className="ai-brief-actions">
+                <button
+                  type="button"
+                  className="ghost"
+                  onClick={() => void generateAIInsight()}
+                  disabled={aiLoading}
+                  aria-busy={aiLoading || undefined}
+                >
+                  {aiLoading ? "Analisando" : aiInsight ? "Atualizar análise" : "Gerar análise"}
+                </button>
+                <button type="button" className="text-button" onClick={() => onNavigate("ai")}>
+                  Conversar com a IA <InterfaceIcon name="chevron-right" />
+                </button>
               </div>
-
-              {upcoming.length === 0 ? (
-                <div className="empty-inline">Nenhum impacto previsto nos próximos 30 dias.</div>
-              ) : (
-                <div className="executive-upcoming-list">
-                  {upcoming.map((item, index) => (
-                    <div className="executive-upcoming-item" key={`${item.due_date}-${item.description}-${index}`}>
-                      <span className={"executive-flow-icon " + item.type}>
-                        {item.type === "income" ? "↑" : "↓"}
-                      </span>
-                      <div>
-                        <strong>{item.description}</strong>
-                        <small>
-                          {formatDate(item.due_date)}
-                          {item.partner ? ` · ${item.partner}` : ""}
-                        </small>
-                      </div>
-                      <b className={item.type === "income" ? "positive-value" : "negative-value"}>
-                        {item.type === "income" ? "+" : "-"}
-                        {money.format(numberValue(item.amount))}
-                      </b>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </article>
-
-            <article className="panel executive-insights-panel">
-              <div className="executive-insights-copy">
-                <span className="executive-kicker light">LEITURA EXECUTIVA</span>
-                <h2>O que os números estão dizendo</h2>
-                <p>
-                  Sinais automáticos extraídos do caixa, desempenho e planejamento atual.
-                </p>
-                <div className="executive-insight-list">
-                  {executive.insights.map((insight, index) => (
-                    <div className={"executive-insight-item " + insight.tone} key={index}>
-                      <i />
-                      <span>{insight.text}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              <div className="executive-ai-box">
-                <div className="executive-ai-box-head">
-                  <span>✦</span>
-                  <div>
-                    <strong>Valora IA</strong>
-                    <small>Análise executiva sob demanda</small>
-                  </div>
-                </div>
-
-                {aiInsight ? (
-                  <div className="executive-ai-answer">{aiInsight}</div>
-                ) : (
-                  <p>
-                    Gere uma leitura curta combinando caixa, projeção, orçamento, metas e riscos.
-                  </p>
-                )}
-
-                {aiError && <span className="executive-ai-error">{aiError}</span>}
-
-                <div className="executive-ai-actions">
-                  <button
-                    className="executive-ai-generate"
-                    type="button"
-                    onClick={() => void generateAIInsight()}
-                    disabled={aiLoading}
-                  >
-                    {aiLoading ? "Analisando..." : aiInsight ? "Atualizar análise" : "Gerar análise com IA"}
-                  </button>
-                  <button type="button" className="executive-ai-open" onClick={() => onNavigate("ai")}>
-                    Conversar →
-                  </button>
-                </div>
-              </div>
-            </article>
+            </div>
           </section>
         </>
       )}

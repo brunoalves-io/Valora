@@ -1,8 +1,24 @@
+// TSX · BankConnectionsPage.tsx · institutions, external accounts and their link to Valora · React
 import { useEffect, useMemo, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { useCompany } from "../contexts/CompanyContext";
 import { supabase } from "../lib/supabase";
+import { InterfaceIcon } from "./InterfaceIcon";
 import { StatusIcon } from "./StatusIcon";
+import {
+  type BadgeTone,
+  EmptyState,
+  flowMoney,
+  LoadErrorState,
+  LoadingState,
+  Metric,
+  MetricStrip,
+  money,
+  Notice,
+  PageHeader,
+  PageNote,
+  plural,
+} from "./ui";
 
 type ProviderConfig = {
   provider: string;
@@ -108,10 +124,6 @@ declare global {
   }
 }
 
-const money = new Intl.NumberFormat("pt-BR", {
-  style: "currency",
-  currency: "BRL",
-});
 
 function formatDateTime(value: string | null) {
   if (!value) return "Ainda não sincronizado";
@@ -135,6 +147,13 @@ function statusLabel(status: BankConnection["status"]) {
   if (status === "revoked") return "Revogada";
   return "Atenção";
 }
+
+const statusTone: Record<BankConnection["status"], BadgeTone> = {
+  active: "success",
+  pending: "warning",
+  error: "danger",
+  revoked: "neutral",
+};
 
 async function functionErrorMessage(error: unknown, fallback: string) {
   const candidate = error as { message?: string; context?: Response } | null;
@@ -206,6 +225,7 @@ export function BankConnectionsPage() {
   const [linkingId, setLinkingId] = useState("");
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
+  const [loadFailed, setLoadFailed] = useState(false);
 
   async function loadData() {
     if (!supabase || !activeCompany) return;
@@ -275,13 +295,14 @@ export function BankConnectionsPage() {
         message.includes("bank_connection_transactions")
       ) {
         setError(
-          "A estrutura de conexões bancárias ainda não está disponível no Supabase.",
+          "As conexões bancárias ainda não foram ativadas no servidor do Valora.",
         );
       } else {
         setError("Não foi possível carregar as conexões bancárias.");
       }
     }
 
+    setLoadFailed(Boolean(schemaError));
     setConnections((connectionsResult.data ?? []) as BankConnection[]);
     setExternalAccounts((accountsResult.data ?? []) as ExternalAccount[]);
     setTransactions((transactionResult.data ?? []) as BankTransaction[]);
@@ -291,6 +312,7 @@ export function BankConnectionsPage() {
   }
 
   useEffect(() => {
+    setConnections([]);
     void loadData();
   }, [activeCompany?.id]);
 
@@ -373,7 +395,7 @@ export function BankConnectionsPage() {
       });
 
       setSuccess(
-        `Banco conectado. ${result?.accounts ?? 0} conta(s) e ${result?.transactions ?? 0} movimentação(ões) sincronizadas.`,
+        `Banco conectado. Recebemos ${plural(result?.accounts ?? 0, "conta", "contas")} e ${plural(result?.transactions ?? 0, "movimentação", "movimentações")}.`,
       );
       await loadData();
     } catch (registerError) {
@@ -499,7 +521,7 @@ export function BankConnectionsPage() {
       });
 
       setSuccess(
-        `${connection.institution_name} sincronizado: ${result?.accounts ?? 0} conta(s) e ${result?.transactions ?? 0} movimentação(ões) atualizadas.`,
+        `${connection.institution_name} sincronizado: ${plural(result?.accounts ?? 0, "conta", "contas")} e ${plural(result?.transactions ?? 0, "movimentação", "movimentações")}.`,
       );
       await loadData();
     } catch (syncError) {
@@ -547,302 +569,322 @@ export function BankConnectionsPage() {
     );
     setSuccess(
       localAccountId
-        ? "Conta vinculada. Ela já está pronta para a próxima etapa de conciliação automática."
+        ? "Conta vinculada. As movimentações dela já podem ser conciliadas."
         : "Vínculo removido.",
     );
     setLinkingId("");
   }
 
-  if (loading) {
-    return (
-      <>
-        <header className="page-header">
-          <p className="eyebrow">OPEN FINANCE</p>
-          <h1>Conexões bancárias</h1>
-          <p>Carregando integrações financeiras...</p>
-        </header>
-        <section className="panel empty-state">Carregando conexões...</section>
-      </>
-    );
-  }
+  const firstLoad = loading && connections.length === 0;
+  const nothingLoaded = loadFailed && !loading && connections.length === 0;
+  const needAttention = connections.filter((item) => item.status !== "active").length;
+  const connectDisabled = connecting || !config?.configured;
 
   return (
     <>
-      <header className="page-header split bank-connections-page-header">
-        <div>
-          <p className="eyebrow">OPEN FINANCE</p>
-          <h1>Conexões bancárias</h1>
-          <p>
-            Conecte instituições financeiras, sincronize saldos e mantenha as movimentações bancárias prontas para conciliação.
-          </p>
-        </div>
+      <PageHeader
+        title="Conexões bancárias"
+        description="Traga saldos e movimentações direto do banco, prontos para conciliar."
+        actions={
+          canManage && (
+            <button
+              type="button"
+              className="primary"
+              onClick={() => void openConnectWidget()}
+              disabled={connectDisabled}
+              aria-busy={connecting}
+            >
+              {!connecting && <span className="button-plus" aria-hidden="true">+</span>}
+              {connecting ? "Abrindo conexão..." : "Conectar banco"}
+            </button>
+          )
+        }
+      />
 
-        {canManage && (
-          <button
-            type="button"
-            className="primary bank-connect-button"
-            onClick={() => void openConnectWidget()}
-            disabled={connecting || !config?.configured}
-          >
-            <span aria-hidden="true">+</span>
-            {connecting ? "Abrindo conexão..." : "Conectar banco"}
-          </button>
-        )}
-      </header>
+      {error && !nothingLoaded && <Notice tone="error">{error}</Notice>}
+      {success && <Notice tone="success">{success}</Notice>}
 
-      {error && <div className="form-alert error page-alert" role="alert">{error}</div>}
-      {success && <div className="form-alert success page-alert" role="status">{success}</div>}
-
-      {!canManage && (
-        <div className="bank-readonly-note">
-          Seu perfil está em modo somente leitura. Você pode consultar as conexões, mas não criar, sincronizar ou alterar vínculos.
-        </div>
+      {!firstLoad && !nothingLoaded && !config && (
+        <Notice
+          tone="warning"
+          title="Não foi possível verificar o serviço de conexão bancária"
+          action={
+            <button type="button" className="ghost" onClick={() => void loadData()} disabled={loading}>
+              Tentar novamente
+            </button>
+          }
+        >
+          Os dados já recebidos continuam disponíveis, mas conectar e sincronizar bancos depende dele.
+        </Notice>
       )}
 
-      {!config?.configured && (
-        <section className="bank-provider-setup">
-          <div className="bank-provider-setup-icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24">
-              <path d="M4 10h16" />
-              <path d="M6 10v8M10 10v8M14 10v8M18 10v8" />
-              <path d="M3 20h18M12 3 3 8h18L12 3Z" />
-            </svg>
-          </div>
-          <div>
-            <span>INTEGRAÇÃO PREPARADA</span>
-            <h2>Falta somente habilitar o provedor bancário</h2>
-            <p>
-              A estrutura do Valora já está ativa. Para abrir o fluxo real de autorização, configure <code>PLUGGY_CLIENT_ID</code> e <code>PLUGGY_CLIENT_SECRET</code> nos secrets das Edge Functions do Supabase.
-            </p>
-          </div>
-          <span className="bank-provider-badge">Pluggy</span>
+      {!firstLoad && !nothingLoaded && config && !config.configured && (
+        <Notice tone="info" title="A conexão com os bancos ainda não foi ativada">
+          Quem administra esta instalação do Valora precisa concluir a ativação. Enquanto isso, você
+          pode importar extratos em Conciliação bancária.
+          <details className="disclosure">
+            <summary>Detalhe técnico</summary>
+            Provedor Pluggy: configure <code>PLUGGY_CLIENT_ID</code> e{" "}
+            <code>PLUGGY_CLIENT_SECRET</code> nos secrets das Edge Functions do Supabase.
+          </details>
+        </Notice>
+      )}
+
+      {connections.length > 0 && (
+        <MetricStrip label="Resumo das conexões">
+          <Metric
+            label="Instituições"
+            value={stats.connections}
+            tone={needAttention ? "warning" : "neutral"}
+            note={
+              needAttention
+                ? `${plural(needAttention, "precisa", "precisam")} de atenção`
+                : "Acesso em dia"
+            }
+          />
+          <Metric label="Contas encontradas" value={stats.accounts} note="Contas e cartões" />
+          <Metric
+            label="Vinculadas ao Valora"
+            value={`${stats.linked} de ${stats.accounts}`}
+            note="Prontas para conciliar"
+          />
+          <Metric
+            label="Movimentações"
+            value={stats.transactions.toLocaleString("pt-BR")}
+            note="Recebidas dos bancos"
+          />
+        </MetricStrip>
+      )}
+
+      {firstLoad ? (
+        <section className="panel">
+          <LoadingState label="Carregando conexões bancárias" shape="lines" />
         </section>
-      )}
-
-      <section className="bank-connection-stats">
-        <article>
-          <span>Instituições</span>
-          <strong>{stats.connections}</strong>
-          <small>conexões cadastradas</small>
-        </article>
-        <article>
-          <span>Contas encontradas</span>
-          <strong>{stats.accounts}</strong>
-          <small>contas e cartões externos</small>
-        </article>
-        <article>
-          <span>Vinculadas ao Valora</span>
-          <strong>{stats.linked}</strong>
-          <small>prontas para conciliação</small>
-        </article>
-        <article>
-          <span>Movimentações</span>
-          <strong>{stats.transactions}</strong>
-          <small>sincronizadas no feed bancário</small>
-        </article>
-      </section>
-
-      {connections.length === 0 ? (
-        <section className="panel bank-empty-state">
-          <div className="bank-empty-icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24">
-              <path d="M4 10h16" />
-              <path d="M6 10v8M10 10v8M14 10v8M18 10v8" />
-              <path d="M3 20h18M12 3 3 8h18L12 3Z" />
-            </svg>
-          </div>
-          <div>
-            <h2>Nenhum banco conectado</h2>
-            <p>
-              Quando o provedor estiver configurado, use “Conectar banco” para autorizar uma instituição. As credenciais bancárias não são armazenadas pelo Valora.
-            </p>
-          </div>
+      ) : nothingLoaded ? (
+        <section className="panel">
+          <LoadErrorState
+            title="As conexões não foram carregadas"
+            message={error}
+            onRetry={() => void loadData()}
+          />
+        </section>
+      ) : connections.length === 0 ? (
+        <section className="panel">
+          <EmptyState
+            icon="bank"
+            title="Nenhum banco conectado"
+            action={
+              canManage &&
+              config?.configured && (
+                <button
+                  type="button"
+                  className="ghost"
+                  onClick={() => void openConnectWidget()}
+                  disabled={connectDisabled}
+                >
+                  Conectar o primeiro banco
+                </button>
+              )
+            }
+          >
+            {canManage
+              ? "Ao conectar uma instituição, saldos e movimentações chegam sozinhos e ficam prontos para conciliar. A autorização acontece no ambiente do próprio banco."
+              : "Quando um administrador conectar uma instituição, os saldos e as movimentações aparecem aqui."}
+          </EmptyState>
         </section>
       ) : (
-        <div className="bank-connections-list">
-          {connections.map((connection) => {
-            const accounts = externalAccounts.filter(
-              (item) => item.connection_id === connection.id,
-            );
-            const run = latestRunByConnection.get(connection.id);
+        connections.map((connection) => {
+          const accounts = externalAccounts.filter(
+            (item) => item.connection_id === connection.id,
+          );
+          const run = latestRunByConnection.get(connection.id);
+          const syncing = syncingId === connection.id;
 
-            return (
-              <section className="panel bank-connection-card" key={connection.id} aria-labelledby={`bank-institution-${connection.id}`} aria-busy={syncingId === connection.id}>
-                <div className="bank-connection-card-header">
-                  <div className="bank-institution">
-                    <div
-                      className="bank-institution-logo"
-                      aria-hidden="true"
-                      style={
-                        connection.institution_primary_color
-                          ? { background: connection.institution_primary_color }
-                          : undefined
-                      }
+          return (
+            <section
+              className="panel panel--flush bank-connection"
+              key={connection.id}
+              aria-labelledby={`bank-institution-${connection.id}`}
+              aria-busy={syncing}
+            >
+              <header className="bank-connection-header">
+                <span
+                  className="bank-logo"
+                  aria-hidden="true"
+                  style={
+                    connection.institution_primary_color
+                      ? { background: connection.institution_primary_color, color: "#ffffff" }
+                      : undefined
+                  }
+                >
+                  {connection.institution_logo_url && (
+                    <img
+                      src={connection.institution_logo_url}
+                      alt=""
+                      onError={(event) => {
+                        event.currentTarget.hidden = true;
+                      }}
+                    />
+                  )}
+                  <span>{connection.institution_name.slice(0, 1).toUpperCase()}</span>
+                </span>
+
+                <div className="bank-institution">
+                  <div className="bank-institution-title">
+                    <h2 id={`bank-institution-${connection.id}`}>{connection.institution_name}</h2>
+                    <span
+                      className={`badge badge--${syncing ? "info" : statusTone[connection.status]} bank-status ${connection.status}`}
+                      role="status"
                     >
-                      {connection.institution_logo_url ? (
-                        <img
-                          src={connection.institution_logo_url}
-                          alt=""
-                          onError={(event) => {
-                            event.currentTarget.style.display = "none";
-                          }}
-                        />
-                      ) : (
-                        <span>{connection.institution_name.slice(0, 1).toUpperCase()}</span>
-                      )}
-                    </div>
-                    <div>
-                      <div className="bank-institution-title">
-                        <h2 id={`bank-institution-${connection.id}`}>{connection.institution_name}</h2>
-                        <span className={"bank-status " + connection.status} role="status">
-                          {syncingId === connection.id ? "Sincronizando..." : statusLabel(connection.status)}
-                        </span>
-                      </div>
-                      <p className="bank-institution-meta">
-                        <span>
-                        {connection.connection_type === "open_finance"
-                          ? "Open Finance regulado"
-                          : "Conector financeiro"}
-                        </span>
-                        <span>Última sincronização: {formatDateTime(connection.last_successful_sync_at)}</span>
-                      </p>
-                    </div>
+                      {syncing ? "Sincronizando..." : statusLabel(connection.status)}
+                    </span>
                   </div>
-
-                  {canManage && (
-                    <div className="bank-connection-actions">
-                      <button
-                        type="button"
-                        className="ghost"
-                        onClick={() => void openConnectWidget(connection.provider_item_id)}
-                        disabled={connecting || Boolean(syncingId) || !config?.configured}
-                      >
-                        Atualizar acesso
-                      </button>
-                      <button
-                        type="button"
-                        className="ghost"
-                        onClick={() => void syncConnection(connection)}
-                        disabled={Boolean(syncingId) || connecting || !config?.configured}
-                      >
-                        {syncingId === connection.id ? "Sincronizando..." : "Sincronizar"}
-                      </button>
-                    </div>
-                  )}
+                  <p>
+                    <span>
+                      {connection.connection_type === "open_finance"
+                        ? "Open Finance regulado"
+                        : "Conector financeiro"}
+                    </span>
+                    <span>
+                      {connection.last_successful_sync_at
+                        ? `Sincronizado em ${formatDateTime(connection.last_successful_sync_at)}`
+                        : "Ainda não sincronizado"}
+                    </span>
+                    {run?.status === "success" && (
+                      <span>
+                        Última leitura: {plural(run.accounts_synced, "conta", "contas")} e{" "}
+                        {plural(run.transactions_upserted, "movimentação", "movimentações")}
+                      </span>
+                    )}
+                  </p>
                 </div>
 
-                {connection.last_error && (
-                  <div className="bank-connection-error">
-                    <strong>A conexão precisa de atenção</strong>
-                    <span>{connection.last_error}</span>
+                {canManage && (
+                  <div className="bank-connection-actions">
+                    <button
+                      type="button"
+                      className="ghost"
+                      onClick={() => void openConnectWidget(connection.provider_item_id)}
+                      disabled={connectDisabled || Boolean(syncingId)}
+                    >
+                      Atualizar acesso
+                    </button>
+                    <button
+                      type="button"
+                      className="ghost"
+                      onClick={() => void syncConnection(connection)}
+                      disabled={connectDisabled || Boolean(syncingId)}
+                      aria-busy={syncing}
+                    >
+                      {!syncing && <InterfaceIcon name="sync" />}
+                      {syncing ? "Sincronizando..." : "Sincronizar"}
+                    </button>
                   </div>
                 )}
+              </header>
 
-                {run?.status === "success" && (
-                  <div className="bank-sync-summary">
-                    Última leitura: {run.accounts_synced} conta(s), {run.transactions_upserted} movimentação(ões) processadas.
-                  </div>
+              {connection.last_error && (
+                <Notice tone="warning" title="A conexão precisa de atenção">
+                  {connection.last_error}
+                </Notice>
+              )}
+
+              <div className="bank-external-accounts">
+                {accounts.length === 0 ? (
+                  <p className="empty-inline">Este banco ainda não enviou nenhuma conta.</p>
+                ) : (
+                  accounts.map((account) => {
+                    const latest = latestTransactions.get(account.id);
+                    const count = transactionCounts.get(account.id) ?? 0;
+                    const linked = Boolean(account.local_account_id);
+
+                    return (
+                      <article
+                        className="bank-external-account"
+                        key={account.id}
+                        aria-labelledby={`bank-account-${account.id}`}
+                      >
+                        <div className="bank-account-copy">
+                          <h3 id={`bank-account-${account.id}`}>{account.name}</h3>
+                          <small>
+                            <span>{accountTypeLabel(account.account_type)}</span>
+                            <span>{account.number_masked || "Número não informado"}</span>
+                            <span>Moeda: {account.currency_code}</span>
+                          </small>
+                        </div>
+
+                        <div className="bank-account-balance">
+                          <span>Saldo informado</span>
+                          <strong
+                            className={
+                              account.balance !== null && Number(account.balance) < 0
+                                ? "is-negative"
+                                : undefined
+                            }
+                          >
+                            {account.balance === null
+                              ? "Indisponível"
+                              : money.format(Number(account.balance))}
+                          </strong>
+                        </div>
+
+                        <div className="bank-account-footer">
+                          <div className="bank-account-link">
+                            <span className={linked ? "bank-link-status linked" : "bank-link-status"}>
+                              <StatusIcon kind={linked ? "check" : "info"} />
+                              <span>{linked ? "Vinculada ao Valora" : "Sem vínculo com o Valora"}</span>
+                            </span>
+                            <select
+                              aria-label={`Conta do Valora para ${account.name}${account.number_masked ? ` (${account.number_masked})` : ""}`}
+                              value={account.local_account_id ?? ""}
+                              onChange={(event) =>
+                                void linkLocalAccount(account, event.target.value)
+                              }
+                              disabled={!canManage || linkingId === account.id}
+                            >
+                              <option value="">Não vinculada</option>
+                              {localAccounts.map((local) => (
+                                <option key={local.id} value={local.id}>
+                                  {local.name}{local.active ? "" : " · inativa"}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+
+                          <div className="bank-account-latest">
+                            <span>
+                              Última movimentação
+                              {count > 0 && ` · ${plural(count, "recebida", "recebidas")}`}
+                            </span>
+                            {latest ? (
+                              <>
+                                <strong>{latest.description}</strong>
+                                <small>
+                                  {new Intl.DateTimeFormat("pt-BR").format(
+                                    new Date(latest.transaction_date + "T12:00:00"),
+                                  )}{" "}
+                                  · {flowMoney(latest.movement_type, Number(latest.amount))}
+                                </small>
+                              </>
+                            ) : (
+                              <small>Nenhuma recebida até agora.</small>
+                            )}
+                          </div>
+                        </div>
+                      </article>
+                    );
+                  })
                 )}
-
-                <div className="bank-accounts-heading">
-                  <h3>Contas encontradas</h3>
-                  <span>{accounts.length} {accounts.length === 1 ? "conta ou cartão" : "contas e cartões"}</span>
-                </div>
-                <div className="bank-external-accounts">
-                  {accounts.length === 0 ? (
-                    <div className="bank-account-empty">
-                      Nenhuma conta foi retornada por esta instituição.
-                    </div>
-                  ) : (
-                    accounts.map((account) => {
-                      const latest = latestTransactions.get(account.id);
-                      const count = transactionCounts.get(account.id) ?? 0;
-
-                      return (
-                        <article className="bank-external-account" key={account.id} aria-labelledby={`bank-account-${account.id}`}>
-                          <div className="bank-account-main">
-                            <div className="bank-account-copy">
-                              <span>{accountTypeLabel(account.account_type)}</span>
-                              <h4 id={`bank-account-${account.id}`}>{account.name}</h4>
-                              <small>
-                                <span>{account.number_masked || "Número não informado"}</span>
-                                <span>Moeda: {account.currency_code}</span>
-                              </small>
-                            </div>
-                            <div className="bank-account-balance">
-                              <span>Saldo informado</span>
-                              <strong className={account.balance !== null && Number(account.balance) < 0 ? "negative-value" : undefined}>
-                                {account.balance === null
-                                  ? "Indisponível"
-                                  : money.format(Number(account.balance))}
-                              </strong>
-                            </div>
-                          </div>
-
-                          <div className="bank-account-footer">
-                            <div className="bank-account-link">
-                              <div className={"bank-link-status" + (account.local_account_id ? " linked" : "")}>
-                                <StatusIcon kind={account.local_account_id ? "check" : "info"} />
-                                <span>{account.local_account_id ? "Vinculada ao Valora" : "Sem vínculo com o Valora"}</span>
-                              </div>
-                            <label>
-                              {account.local_account_id ? "Conta correspondente no Valora" : "Selecione uma conta do Valora"}
-                              <select
-                                aria-label={`Conta do Valora para ${account.name}${account.number_masked ? ` (${account.number_masked})` : ""}`}
-                                value={account.local_account_id ?? ""}
-                                onChange={(event) =>
-                                  void linkLocalAccount(account, event.target.value)
-                                }
-                                disabled={!canManage || linkingId === account.id}
-                              >
-                                <option value="">Não vinculada</option>
-                                {localAccounts.map((local) => (
-                                  <option key={local.id} value={local.id}>
-                                    {local.name}{local.active ? "" : " · inativa"}
-                                  </option>
-                                ))}
-                              </select>
-                            </label>
-                            </div>
-
-                            <div className="bank-account-latest">
-                              <div className="bank-account-feed-heading">
-                                <span>Última movimentação</span>
-                                <small>{count} movimentação(ões) no feed</small>
-                              </div>
-                              {latest ? (
-                                <>
-                                  <strong>{latest.description}</strong>
-                                  <small>
-                                    {new Intl.DateTimeFormat("pt-BR").format(
-                                      new Date(latest.transaction_date + "T12:00:00"),
-                                    )}{" "}
-                                    · {latest.movement_type === "income" ? "+" : "−"}{" "}
-                                    {money.format(Number(latest.amount))}
-                                  </small>
-                                </>
-                              ) : (
-                                <small>Nenhuma movimentação sincronizada.</small>
-                              )}
-                            </div>
-                          </div>
-                        </article>
-                      );
-                    })
-                  )}
-                </div>
-              </section>
-            );
-          })}
-        </div>
+              </div>
+            </section>
+          );
+        })
       )}
 
-      <section className="bank-privacy-note">
-        <strong>Privacidade por desenho</strong>
-        <span>
-          O Valora guarda somente identificadores da conexão, contas mascaradas, saldos e movimentações necessárias para gestão financeira. Senhas bancárias, tokens de MFA e documentos do titular não são persistidos no banco do Valora.
-        </span>
-      </section>
+      <PageNote>
+        O Valora guarda apenas a identificação da conexão, contas mascaradas, saldos e movimentações.
+        Senhas do banco, códigos de verificação e documentos do titular não são armazenados.
+      </PageNote>
     </>
   );
 }

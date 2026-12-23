@@ -1,3 +1,4 @@
+import { InterfaceIcon } from "./InterfaceIcon";
 
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { ConfirmDialog } from "./ConfirmDialog";
@@ -8,6 +9,7 @@ import {
 } from "./AIOperationCard";
 import { useCompany } from "../contexts/CompanyContext";
 import { supabase } from "../lib/supabase";
+import { Badge, LoadErrorState, LoadingState, Notice, PageHeader, Segmented, plural, type BadgeTone } from "./ui";
 
 type Conversation = {
   id: string;
@@ -54,11 +56,38 @@ type NamedItem = {
 };
 
 const suggestions = [
-  "Quanto gastei com alimentação nos últimos 90 dias?",
-  "Paguei R$ 189,90 de internet hoje pelo Nubank",
-  "Crie uma conta a pagar de R$ 780 para sexta-feira",
-  "Cadastre uma despesa mensal de R$ 99 com software",
-];
+  { kind: "Consulta", icon: "chart", text: "Quanto gastei com alimentação nos últimos 90 dias?" },
+  { kind: "Lançamento", icon: "transactions", text: "Paguei R$ 189,90 de internet hoje pelo Nubank" },
+  { kind: "Conta a pagar", icon: "payable", text: "Crie uma conta a pagar de R$ 780 para sexta-feira" },
+  { kind: "Recorrência", icon: "repeat", text: "Cadastre uma despesa mensal de R$ 99 com software" },
+] as const;
+
+const actionStatusTone: Record<AIActionStatus, BadgeTone> = {
+  proposed: "warning",
+  confirmed: "success",
+  cancelled: "neutral",
+  failed: "danger",
+};
+
+/** Conversations arrive newest first; the headings only tell how recent each block is. */
+function groupByDate(items: Conversation[]) {
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const daysAgo = (days: number) => today.getTime() - days * 86_400_000;
+  const groups = [
+    { label: "Hoje", from: daysAgo(0), items: [] as Conversation[] },
+    { label: "Ontem", from: daysAgo(1), items: [] as Conversation[] },
+    { label: "Últimos 7 dias", from: daysAgo(7), items: [] as Conversation[] },
+    { label: "Anteriores", from: -Infinity, items: [] as Conversation[] },
+  ];
+
+  for (const item of items) {
+    const time = new Date(item.updated_at).getTime();
+    groups.find((group) => time >= group.from)?.items.push(item);
+  }
+
+  return groups.filter((group) => group.items.length > 0);
+}
 
 function conversationTitle(text: string) {
   const clean = text.replace(/\s+/g, " ").trim();
@@ -84,7 +113,7 @@ function actionStatusLabel(status: AIActionStatus) {
   if (status === "confirmed") return "Confirmada";
   if (status === "cancelled") return "Cancelada";
   if (status === "failed") return "Falhou";
-  return "Proposta";
+  return "Aguardando";
 }
 
 function friendlyAIError(message: string, code?: string) {
@@ -118,7 +147,9 @@ export function ValoraAIPage() {
   const [messages, setMessages] = useState<Message[]>([]);
   const [question, setQuestion] = useState("");
   const [loadingConversations, setLoadingConversations] = useState(true);
+  const [conversationsFailed, setConversationsFailed] = useState(false);
   const [loadingMessages, setLoadingMessages] = useState(false);
+  const [messagesFailed, setMessagesFailed] = useState(false);
   const [sending, setSending] = useState(false);
   const [deletingConversationId, setDeletingConversationId] = useState<string | null>(null);
   const [pendingConversationDelete, setPendingConversationDelete] = useState<Conversation | null>(null);
@@ -140,6 +171,7 @@ export function ValoraAIPage() {
     if (!supabase || !activeCompany) return;
 
     setLoadingConversations(true);
+    setConversationsFailed(false);
 
     const { data, error: queryError } = await supabase
       .from("ai_conversations")
@@ -149,7 +181,7 @@ export function ValoraAIPage() {
       .limit(30);
 
     if (queryError) {
-      setError(queryError.message);
+      setConversationsFailed(true);
       setLoadingConversations(false);
       return;
     }
@@ -228,6 +260,7 @@ export function ValoraAIPage() {
     if (!supabase) return;
 
     setLoadingMessages(true);
+    setMessagesFailed(false);
     setError("");
 
     const { data, error: queryError } = await supabase
@@ -237,7 +270,7 @@ export function ValoraAIPage() {
       .order("created_at", { ascending: true });
 
     if (queryError) {
-      setError(queryError.message);
+      setMessagesFailed(true);
     } else {
       setMessages((data ?? []) as Message[]);
     }
@@ -248,6 +281,8 @@ export function ValoraAIPage() {
   useEffect(() => {
     setActiveConversationId(null);
     setMessages([]);
+    setMessagesFailed(false);
+    setConversations([]);
     setQuestion("");
     setRetryRequest(null);
     setHistoryView("conversations");
@@ -272,6 +307,10 @@ export function ValoraAIPage() {
   }, [messages, sending]);
 
   const hasMessages = messages.length > 0;
+  const pendingActions = actionLogs.filter((item) => item.status === "proposed");
+  const pendingElsewhere = pendingActions.filter(
+    (item) => item.conversation_id !== activeConversationId,
+  );
 
   const conversationMap = useMemo(
     () => new Map(conversations.map((item) => [item.id, item])),
@@ -297,6 +336,7 @@ export function ValoraAIPage() {
   function startNewConversation() {
     setActiveConversationId(null);
     setMessages([]);
+    setMessagesFailed(false);
     setQuestion("");
     setRetryRequest(null);
     setError("");
@@ -578,110 +618,98 @@ export function ValoraAIPage() {
 
   return (
     <>
-      <header className="page-header split ai-page-header">
-        <div>
-          <p className="eyebrow">INTELIGÊNCIA FINANCEIRA</p>
-          <h1>Valora IA</h1>
-          <p>
-            Converse com os dados financeiros da {activeCompany?.name ?? "empresa"}.
-          </p>
-        </div>
-      </header>
+      <PageHeader
+        title="Valora IA"
+        description="Pergunte sobre os números da empresa ou descreva um lançamento. Nada é registrado sem a sua confirmação."
+      />
 
-      <section className="ai-workspace">
-        <aside className="panel ai-history">
-          <button className="primary ai-new-chat" onClick={startNewConversation}>
-            + Nova conversa
+      <section className="panel ai-workspace">
+        <aside className="ai-history" aria-label="Histórico da Valora IA">
+          <button type="button" className="ghost ai-new-chat" onClick={startNewConversation}>
+            <InterfaceIcon name="plus" /> Nova conversa
           </button>
 
-          <div className="ai-history-tabs">
-            <button
-              type="button"
-              className={historyView === "conversations" ? "active" : ""}
-                aria-pressed={historyView === "conversations"}
-              onClick={() => setHistoryView("conversations")}
-            >
-              Conversas
-            </button>
-            <button
-              type="button"
-              className={historyView === "actions" ? "active" : ""}
-                aria-pressed={historyView === "actions"}
-              onClick={() => setHistoryView("actions")}
-            >
-              Ações IA
-              {actionLogs.some((item) => item.status === "proposed") && (
-                <span>
-                  {actionLogs.filter((item) => item.status === "proposed").length}
-                </span>
-              )}
-            </button>
-          </div>
+          <Segmented
+            className="ai-history-tabs"
+            label="Histórico"
+            value={historyView}
+            onChange={setHistoryView}
+            options={[
+              { value: "conversations", label: "Conversas" },
+              { value: "actions", label: "Ações IA", count: pendingActions.length },
+            ]}
+          />
 
-          {historyView === "conversations" ? (
-            <>
-              <div className="ai-history-heading">
-                <strong>Histórico</strong>
-                <span>Suas conversas nesta empresa</span>
-              </div>
-
-              <div className="ai-conversation-list">
-                {loadingConversations ? (
-                  <div className="ai-history-empty">Carregando...</div>
-                ) : conversations.length === 0 ? (
-                  <div className="ai-history-empty">
-                    Suas conversas aparecerão aqui.
+          <div className="ai-history-list">
+            {historyView === "conversations" ? (
+              loadingConversations && conversations.length === 0 ? (
+                <LoadingState label="Carregando conversas" shape="lines" rows={4} />
+              ) : conversationsFailed ? (
+                <div className="ai-history-empty">
+                  <p>Não foi possível carregar suas conversas.</p>
+                  <button type="button" className="text-button" onClick={() => void loadConversations(false)}>
+                    Tentar novamente
+                  </button>
+                </div>
+              ) : conversations.length === 0 ? (
+                <p className="ai-history-empty">
+                  Suas conversas ficam guardadas aqui, para retomar quando quiser.
+                </p>
+              ) : (
+                groupByDate(conversations).map((group) => (
+                  <div className="ai-history-group" key={group.label}>
+                    <h2>{group.label}</h2>
+                    <ul>
+                      {group.items.map((conversation) => (
+                        <li
+                          className={
+                            activeConversationId === conversation.id
+                              ? "ai-conversation-item active"
+                              : "ai-conversation-item"
+                          }
+                          key={conversation.id}
+                        >
+                          <button
+                            type="button"
+                            className="ai-conversation-open"
+                            aria-current={activeConversationId === conversation.id ? "true" : undefined}
+                            onClick={() => setActiveConversationId(conversation.id)}
+                            title={conversation.title}
+                          >
+                            <strong>{conversation.title}</strong>
+                            <span>
+                              {group.label === "Hoje" || group.label === "Ontem"
+                                ? formatTime(conversation.updated_at)
+                                : new Date(conversation.updated_at).toLocaleDateString("pt-BR")}
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            className="icon-button ai-conversation-delete"
+                            onClick={() => requestRemoveConversation(conversation)}
+                            title="Excluir conversa"
+                            aria-label={`Excluir conversa: ${conversation.title}`}
+                          >
+                            <InterfaceIcon name="trash" />
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
                   </div>
-                ) : (
-                  conversations.map((conversation) => (
-                    <div
-                      className={
-                        activeConversationId === conversation.id
-                          ? "ai-conversation-item active"
-                          : "ai-conversation-item"
-                      }
-                      key={conversation.id}
-                    >
-                      <button
-                        className="ai-conversation-open"
-                        onClick={() => setActiveConversationId(conversation.id)}
-                        title={conversation.title}
-                      >
-                        <strong>{conversation.title}</strong>
-                        <span>
-                          {new Date(conversation.updated_at).toLocaleDateString("pt-BR")}
-                        </span>
-                      </button>
-                      <button
-                        className="ai-conversation-delete"
-                        onClick={() => requestRemoveConversation(conversation)}
-                        title="Excluir conversa"
-                      >
-                        ×
-                      </button>
-                    </div>
-                  ))
-                )}
-              </div>
-            </>
-          ) : (
-            <>
-              <div className="ai-history-heading">
-                <strong>Ações da Valora IA</strong>
-                <span>Propostas e confirmações financeiras</span>
-              </div>
-
-              <div className="ai-action-history-list">
-                {actionLogs.length === 0 ? (
-                  <div className="ai-history-empty">
-                    As ações propostas pela IA aparecerão aqui.
-                  </div>
-                ) : (
-                  actionLogs.map((action) => (
+                ))
+              )
+            ) : actionLogs.length === 0 ? (
+              <p className="ai-history-empty">
+                Lançamentos e recorrências preparados pela IA aparecem aqui, com a situação de cada um.
+              </p>
+            ) : (
+              <ul className="ai-action-list">
+                {actionLogs.map((action) => (
+                  <li key={action.id}>
                     <button
                       type="button"
-                      className={"ai-action-history-item " + action.status}
-                      key={action.id}
+                      className="ai-action-item"
+                      disabled={!action.conversation_id}
                       onClick={() => {
                         if (action.conversation_id) {
                           setActiveConversationId(action.conversation_id);
@@ -689,74 +717,85 @@ export function ValoraAIPage() {
                         }
                       }}
                     >
-                      <span className="ai-action-history-icon" aria-hidden="true">
-                        {action.action_type === "create_recurrence" ? (
-                          <svg viewBox="0 0 24 24">
-                            <path d="M19 8a7 7 0 0 0-12.2-2L5 8" />
-                            <path d="M5 4v4h4" />
-                            <path d="M5 16a7 7 0 0 0 12.2 2L19 16" />
-                            <path d="M19 20v-4h-4" />
-                          </svg>
-                        ) : (
-                          <svg viewBox="0 0 24 24">
-                            <path d="M12 5v14M5 12h14" />
-                          </svg>
-                        )}
+                      <InterfaceIcon name={action.action_type === "create_recurrence" ? "repeat" : "transactions"} />
+                      <strong>
+                        {action.summary ||
+                          (action.action_type === "create_recurrence"
+                            ? "Recorrência"
+                            : "Lançamento")}
+                      </strong>
+                      <span>
+                        <Badge tone={actionStatusTone[action.status]}>{actionStatusLabel(action.status)}</Badge>
+                        {new Date(action.created_at).toLocaleDateString("pt-BR")}
                       </span>
-                      <span className="ai-action-history-copy">
-                        <strong>
-                          {action.summary ||
-                            (action.action_type === "create_recurrence"
-                              ? "Recorrência"
-                              : "Lançamento")}
-                        </strong>
-                        <small>
-                          {actionStatusLabel(action.status)} ·{" "}
-                          {new Date(action.created_at).toLocaleDateString("pt-BR")}
-                        </small>
-                      </span>
-                      <i className={"ai-action-history-status " + action.status} />
                     </button>
-                  ))
-                )}
-              </div>
-            </>
-          )}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
         </aside>
 
-        <section className="panel ai-chat">
-          <div className="ai-chat-topbar">
-            <div>
-              <strong>
-                {activeConversationId
-                  ? conversationMap.get(activeConversationId)?.title ?? "Conversa"
-                  : "Nova análise"}
-              </strong>
-              <span>Consulta financeira + ações com confirmação</span>
-            </div>
-            <span className="ai-online-dot">Dados da empresa</span>
-          </div>
+        <section className="ai-chat" aria-label="Conversa atual">
+          <header className="ai-chat-topbar">
+            <h2>
+              {activeConversationId
+                ? conversationMap.get(activeConversationId)?.title ?? "Conversa"
+                : "Nova conversa"}
+            </h2>
+            <span title="As respostas usam somente os dados desta empresa">
+              <InterfaceIcon name="shield" /> Dados da empresa
+            </span>
+          </header>
 
-          <div className="ai-messages" role="log" aria-label="Conversa com Valora IA" aria-live="polite" aria-busy={loadingMessages}>
+          {pendingElsewhere.length > 0 && historyView !== "actions" && (
+            <div className="ai-pending">
+              <InterfaceIcon name="lock" />
+              <p>
+                {plural(pendingElsewhere.length, "ação aguarda", "ações aguardam")} sua confirmação em outra conversa.
+              </p>
+              <button type="button" className="text-button" onClick={() => setHistoryView("actions")}>
+                Ver ações
+              </button>
+            </div>
+          )}
+
+          <div
+            className="ai-messages"
+            role="log"
+            tabIndex={0}
+            aria-label="Conversa com Valora IA"
+            aria-live="polite"
+            aria-busy={loadingMessages}
+          >
+            <div className="ai-thread">
             {loadingMessages ? (
-              <div className="ai-chat-empty">Abrindo conversa...</div>
+              <LoadingState label="Abrindo a conversa" shape="lines" rows={5} />
+            ) : messagesFailed && !hasMessages ? (
+              <LoadErrorState
+                title="Não foi possível abrir a conversa"
+                message="As mensagens continuam guardadas. Tente carregar de novo."
+                onRetry={() => { if (activeConversationId) void loadMessages(activeConversationId); }}
+              />
             ) : !hasMessages ? (
               <div className="ai-welcome">
-                <div className="ai-welcome-mark">✦</div>
-                <h2>Consulte, planeje ou prepare uma ação financeira</h2>
+                <div className="ai-mark" aria-hidden="true"><InterfaceIcon name="sparkle" /></div>
+                <h2>O que você quer saber ou registrar?</h2>
                 <p>
-                  Posso analisar os números da empresa e também preparar lançamentos,
-                  contas a pagar/receber e recorrências. Toda alteração exige sua confirmação.
+                  Consultas voltam como resposta. Quando o pedido muda dados, a Valora IA
+                  mostra a proposta completa e espera você confirmar.
                 </p>
 
                 <div className="ai-suggestions">
                   {suggestions.map((suggestion) => (
                     <button
-                      key={suggestion}
-                      onClick={() => void ask(suggestion)}
+                      type="button"
+                      key={suggestion.text}
+                      onClick={() => void ask(suggestion.text)}
                       disabled={sending}
                     >
-                      {suggestion}
+                      <span><InterfaceIcon name={suggestion.icon} /> {suggestion.kind}</span>
+                      <strong>{suggestion.text}</strong>
                     </button>
                   ))}
                 </div>
@@ -783,102 +822,113 @@ export function ValoraAIPage() {
                   typeof message.metadata?.action_error === "string"
                     ? message.metadata.action_error
                     : "";
+                const isAction = Boolean(action && actionId && actionStatus);
 
                 return (
                   <article className={"ai-message " + message.role} key={message.id}>
-                    <div className="ai-message-author">
-                      <strong>{message.role === "user" ? "Você" : "Valora IA"}</strong>
-                      <time>{formatTime(message.created_at)}</time>
-                    </div>
-                    <div className="ai-message-content">{message.content}</div>
-
-                    {actionErrorText && (
-                      <div className="ai-message-action-error">
-                        {actionErrorText}
+                    {message.role === "assistant" && (
+                      <div className="ai-mark" aria-hidden="true"><InterfaceIcon name="sparkle" /></div>
+                    )}
+                    <div className="ai-message-body">
+                      <div className="ai-message-author">
+                        <strong>{message.role === "user" ? "Você" : "Valora IA"}</strong>
+                        {message.role === "assistant" && (
+                          <span>{isAction ? "Proposta de ação" : "Resposta"}</span>
+                        )}
+                        <time dateTime={message.created_at}>{formatTime(message.created_at)}</time>
                       </div>
-                    )}
+                      <div className="ai-message-content">{message.content}</div>
 
-                    {action && actionId && actionStatus && (
-                      <AIOperationCard
-                        action={action}
-                        actionId={actionId}
-                        status={actionStatus}
-                        errorMessage={actionLog?.error_message}
-                        names={actionNames}
-                        canManage={canManage}
-                        busy={actionBusyId === actionId}
-                        onConfirm={() => void confirmAIAction(actionId)}
-                        onCancel={() => void cancelAIAction(actionId)}
-                      />
-                    )}
+                      {actionErrorText && (
+                        <Notice tone="error" title="A ação não foi preparada">{actionErrorText}</Notice>
+                      )}
+
+                      {action && actionId && actionStatus && (
+                        <AIOperationCard
+                          action={action}
+                          actionId={actionId}
+                          status={actionStatus}
+                          errorMessage={actionLog?.error_message}
+                          names={actionNames}
+                          canManage={canManage}
+                          busy={actionBusyId === actionId}
+                          onConfirm={() => void confirmAIAction(actionId)}
+                          onCancel={() => void cancelAIAction(actionId)}
+                        />
+                      )}
+                    </div>
                   </article>
                 );
               })
             )}
 
             {sending && (
-              <article className="ai-message assistant thinking">
-                <div className="ai-message-author">
-                  <strong>Valora IA</strong>
-                </div>
-                <div className="ai-thinking">
-                  <i />
-                  <i />
-                  <i />
-                  Analisando os dados financeiros...
+              <article className="ai-message assistant">
+                <div className="ai-mark" aria-hidden="true"><InterfaceIcon name="sparkle" /></div>
+                <div className="ai-message-body">
+                  <div className="ai-message-author"><strong>Valora IA</strong></div>
+                  <p className="ai-thinking">
+                    <span aria-hidden="true"><i /><i /><i /></span>
+                    Analisando os dados financeiros
+                  </p>
                 </div>
               </article>
             )}
 
             <div ref={endRef} />
+            </div>
           </div>
 
-          {error && (
-            <div className="form-alert error ai-error">
-              <span>{error}</span>
-              {retryRequest && (
-                <button
-                  type="button"
-                  className="ai-retry-button"
-                  onClick={() => void retryLastRequest()}
-                  disabled={sending}
-                >
-                  {sending ? "Tentando..." : "Tentar novamente"}
-                </button>
-              )}
-            </div>
-          )}
+          <div className="ai-dock">
+            {error && (
+              <Notice
+                tone="error"
+                action={retryRequest && (
+                  <button
+                    type="button"
+                    className="ghost"
+                    onClick={() => void retryLastRequest()}
+                    disabled={sending}
+                    aria-busy={sending || undefined}
+                  >
+                    Tentar novamente
+                  </button>
+                )}
+              >
+                {error}
+              </Notice>
+            )}
 
-          <form className="ai-composer" onSubmit={submit}>
-            <textarea
-              aria-label="Mensagem para Valora IA"
-              aria-describedby="ai-composer-help"
-              value={question}
-              onChange={(event) => setQuestion(event.target.value)}
-              placeholder='Ex.: "Crie uma conta a pagar de R$ 780 para sexta-feira"'
-              maxLength={5000}
-              rows={2}
-              disabled={sending}
-              onKeyDown={(event) => {
-                if (
-                  event.key === "Enter" &&
-                  !event.shiftKey &&
-                  !event.nativeEvent.isComposing
-                ) {
-                  event.preventDefault();
-                  if (question.trim()) void ask(question);
-                }
-              }}
-            />
-            <button className="primary" disabled={sending || !question.trim()}>
-              {sending ? "Pensando..." : "Enviar"}
-            </button>
-          </form>
+            <form className="ai-composer" onSubmit={submit}>
+              <textarea
+                aria-label="Mensagem para Valora IA"
+                aria-describedby="ai-composer-help"
+                value={question}
+                onChange={(event) => setQuestion(event.target.value)}
+                placeholder='Ex.: "Crie uma conta a pagar de R$ 780 para sexta-feira"'
+                maxLength={5000}
+                rows={2}
+                readOnly={sending}
+                onKeyDown={(event) => {
+                  if (
+                    event.key === "Enter" &&
+                    !event.shiftKey &&
+                    !event.nativeEvent.isComposing
+                  ) {
+                    event.preventDefault();
+                    if (question.trim()) void ask(question);
+                  }
+                }}
+              />
+              <button className="primary" disabled={sending || !question.trim()} aria-busy={sending || undefined}>
+                {!sending && <InterfaceIcon name="send" />} Enviar
+              </button>
+            </form>
 
-          <p className="ai-disclaimer" id="ai-composer-help">
-            O Valora IA pode interpretar dados incorretamente. Ações financeiras só são
-            executadas após sua confirmação e não substituem orientação contábil, fiscal ou jurídica.
-          </p>
+            <p className="ai-disclaimer" id="ai-composer-help">
+              Enter envia, Shift + Enter quebra a linha. A IA pode errar e não substitui orientação contábil, fiscal ou jurídica.
+            </p>
+          </div>
         </section>
       </section>
       <ConfirmDialog

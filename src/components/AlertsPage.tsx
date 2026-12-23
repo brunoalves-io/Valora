@@ -1,7 +1,19 @@
-
+// TSX · AlertsPage.tsx · what needs attention, and the rules that watch for it · React
 import { useEffect, useMemo, useState } from "react";
 import { useCompany } from "../contexts/CompanyContext";
 import { supabase } from "../lib/supabase";
+import { InterfaceIcon } from "./InterfaceIcon";
+import { StatusIcon } from "./StatusIcon";
+import {
+  EmptyState,
+  LoadErrorState,
+  LoadingState,
+  money,
+  Notice,
+  PageHeader,
+  PanelHeader,
+  Segmented,
+} from "./ui";
 
 type AlertSeverity = "info" | "warning" | "critical";
 type AlertTarget = "payables" | "receivables" | "cards" | "reports" | "planning";
@@ -40,10 +52,6 @@ type AutomationRule = {
   threshold: number | string;
 };
 
-const money = new Intl.NumberFormat("pt-BR", {
-  style: "currency",
-  currency: "BRL",
-});
 
 const ruleMeta: Record<
   RuleKind,
@@ -79,6 +87,15 @@ const ruleMeta: Record<
     description: "Avisa quando o saldo projetado ficar abaixo do limite definido.",
     mode: "projection",
   },
+};
+
+/** The button says where it goes instead of a generic "open". */
+const targetLabels: Record<AlertTarget, string> = {
+  payables: "Ver contas a pagar",
+  receivables: "Ver contas a receber",
+  cards: "Ver cartões",
+  reports: "Ver relatórios",
+  planning: "Ver planejamento",
 };
 
 const severityLabels: Record<AlertSeverity, string> = {
@@ -271,110 +288,95 @@ export function AlertsPage({
     await refreshNow();
   }
 
+  const loadFailed = Boolean(error) && !loading && alerts.length === 0 && rules.length === 0;
+
   return (
     <>
-      <header className="page-header split">
-        <div>
-          <p className="eyebrow">AUTOMAÇÕES</p>
-          <h1>Alertas</h1>
-          <p>O Valora monitora vencimentos, faturas, caixa, orçamentos e metas para você.</p>
-        </div>
-        <div className="header-actions">
-          {canConfigure && (
-            <button className="ghost" onClick={() => setShowSettings((value) => !value)}>
-              {showSettings ? "Fechar regras" : "Configurar regras"}
+      <PageHeader
+        title="Alertas"
+        description="O Valora acompanha vencimentos, faturas, caixa, orçamentos e metas para você."
+        actions={
+          <>
+            {canConfigure && (
+              <button
+                type="button"
+                className="ghost write-action"
+                aria-expanded={showSettings}
+                onClick={() => setShowSettings((value) => !value)}
+              >
+                <InterfaceIcon name="rules" />
+                {showSettings ? "Fechar regras" : "Configurar regras"}
+              </button>
+            )}
+            <button
+              type="button"
+              className="ghost write-action"
+              onClick={() => void refreshNow()}
+              disabled={refreshing}
+              aria-busy={refreshing || undefined}
+            >
+              {!refreshing && <InterfaceIcon name="sync" />}
+              {refreshing ? "Atualizando..." : "Atualizar alertas"}
             </button>
-          )}
-          <button className="primary" onClick={() => void refreshNow()} disabled={refreshing}>
-            {refreshing ? "Atualizando..." : "Atualizar alertas"}
-          </button>
-        </div>
-      </header>
-
-      <section className="metrics alert-metrics">
-        <article className="metric-card">
-          <span>Ativos</span>
-          <strong>{summary.total}</strong>
-          <small>Alertas atuais</small>
-        </article>
-        <article className="metric-card">
-          <span>Não lidos</span>
-          <strong>{summary.unread}</strong>
-          <small>Precisam da sua atenção</small>
-        </article>
-        <article className="metric-card">
-          <span>Críticos</span>
-          <strong className={summary.critical ? "negative-value" : ""}>
-            {summary.critical}
-          </strong>
-          <small>Vencidos, caixa ou orçamento crítico</small>
-        </article>
-        <article className="metric-card">
-          <span>Atenção</span>
-          <strong>{summary.warning}</strong>
-          <small>Próximos vencimentos</small>
-        </article>
-      </section>
+          </>
+        }
+      />
 
       {showSettings && canConfigure && (
-        <section className="panel automation-settings">
-          <div className="panel-title automation-settings-title">
-            <div>
-              <h2>Regras automáticas</h2>
-              <p>Ative, desative e ajuste quando cada alerta deve aparecer.</p>
-            </div>
-          </div>
-
-          <div className="automation-rule-grid">
+        <section className="panel">
+          <PanelHeader
+            title="Regras automáticas"
+            description="Ligue, desligue e ajuste quando cada alerta deve aparecer. Os ajustes são salvos na hora."
+          />
+          <div className="row-list">
             {rules.map((rule) => {
               const meta = ruleMeta[rule.kind];
               if (!meta) return null;
 
               return (
-                <article
-                  className={rule.enabled ? "automation-rule-card" : "automation-rule-card inactive"}
-                  key={rule.id}
-                >
-                  <div className="automation-rule-head">
-                    <div>
+                <div className="setting-row" key={rule.id}>
+                  <label className="setting-main">
+                    <input
+                      type="checkbox"
+                      className="switch"
+                      checked={rule.enabled}
+                      onChange={(event) =>
+                        void updateRule(rule, { enabled: event.target.checked })
+                      }
+                    />
+                    <span>
                       <strong>{meta.title}</strong>
-                      <span>{meta.description}</span>
-                    </div>
-                    <label className="switch-control">
-                      <input
-                        type="checkbox"
-                        checked={rule.enabled}
-                        onChange={(event) =>
-                          void updateRule(rule, { enabled: event.target.checked })
-                        }
-                      />
-                      <i />
-                    </label>
-                  </div>
+                      <small>{meta.description}</small>
+                    </span>
+                  </label>
 
                   {meta.mode === "days" && (
-                    <label className="automation-inline-field">
-                      Avisar com
-                      <input
-                        type="number"
-                        min="0"
-                        max="90"
-                        value={rule.days_before}
-                        onChange={(event) =>
-                          void updateRule(rule, {
-                            days_before: Math.max(0, Math.min(90, Number(event.target.value))),
-                          })
-                        }
-                      />
-                      dia(s) de antecedência
-                    </label>
+                    <div className="setting-fields">
+                      <label>
+                        Avisar com antecedência de
+                        <span className="input-group">
+                          <input
+                            type="number"
+                            min="0"
+                            max="90"
+                            value={rule.days_before}
+                            onChange={(event) =>
+                              void updateRule(rule, {
+                                days_before: Math.max(0, Math.min(90, Number(event.target.value))),
+                              })
+                            }
+                          />
+                          <span>{rule.days_before === 1 ? "dia" : "dias"}</span>
+                        </span>
+                      </label>
+                    </div>
                   )}
 
                   {meta.mode === "projection" && (
-                    <div className="automation-projection-fields">
+                    <div className="setting-fields">
                       <label>
                         Horizonte
-                        <div>
+                        <span className="input-group">
                           <input
                             type="number"
                             min="1"
@@ -389,145 +391,158 @@ export function AlertsPage({
                               })
                             }
                           />
-                          <span>dias</span>
-                        </div>
+                          <span>{rule.horizon_days === 1 ? "dia" : "dias"}</span>
+                        </span>
                       </label>
                       <label>
                         Limite mínimo
-                        <input
-                          value={String(rule.threshold)}
-                          onChange={(event) =>
-                            void updateRule(rule, {
-                              threshold: Number(event.target.value.replace(",", ".")) || 0,
-                            })
-                          }
-                          inputMode="decimal"
-                        />
+                        <span className="input-group">
+                          <span aria-hidden="true">R$</span>
+                          <input
+                            value={String(rule.threshold)}
+                            onChange={(event) =>
+                              void updateRule(rule, {
+                                threshold: Number(event.target.value.replace(",", ".")) || 0,
+                              })
+                            }
+                            inputMode="decimal"
+                          />
+                        </span>
                       </label>
                     </div>
                   )}
-                </article>
+                </div>
               );
             })}
           </div>
 
           <div className="form-actions">
-            <button className="primary" onClick={() => void saveSettings()}>
+            <button type="button" className="primary" onClick={() => void saveSettings()}>
               Aplicar e recalcular
             </button>
           </div>
         </section>
       )}
 
-      {error && <div className="form-alert error page-alert">{error}</div>}
+      {!loadFailed && error && <Notice tone="error">{error}</Notice>}
 
-      <section className="panel alert-toolbar">
-        <div className="filter-tabs">
-          {(
-            [
-              ["all", "Todos"],
-              ["unread", "Não lidos"],
-              ["critical", "Críticos"],
-              ["warning", "Atenção"],
-              ["info", "Informativos"],
-            ] as Array<[typeof filter, string]>
-          ).map(([value, label]) => (
-            <button
-              key={value}
-              className={filter === value ? "filter-tab active" : "filter-tab"}
-              onClick={() => setFilter(value)}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-
-        <div className="alert-toolbar-actions">
-          <label className="dismissed-toggle">
-            <input
-              type="checkbox"
-              checked={includeDismissed}
-              onChange={(event) => setIncludeDismissed(event.target.checked)}
+      <section className="panel table-panel">
+        {!loadFailed && (
+          <div className="toolbar">
+            <Segmented
+              label="Filtrar alertas"
+              value={filter}
+              options={[
+                { value: "all", label: "Todos", count: summary.total },
+                { value: "unread", label: "Não lidos", count: summary.unread },
+                { value: "critical", label: "Críticos", count: summary.critical },
+                { value: "warning", label: "Atenção", count: summary.warning },
+                { value: "info", label: "Informativos" },
+              ]}
+              onChange={setFilter}
             />
-            Mostrar dispensados
-          </label>
-          <button className="alert-text-action alert-mark-all" onClick={() => void markAllRead()}>
-            Marcar todos como lidos
-          </button>
-        </div>
-      </section>
+            <div className="toolbar-group">
+              <label className="check-field">
+                <input
+                  type="checkbox"
+                  checked={includeDismissed}
+                  onChange={(event) => setIncludeDismissed(event.target.checked)}
+                />
+                Mostrar dispensados
+              </label>
+              <button
+                type="button"
+                className="text-button"
+                onClick={() => void markAllRead()}
+                disabled={loading || summary.unread === 0}
+              >
+                Marcar todos como lidos
+              </button>
+            </div>
+          </div>
+        )}
 
-      {loading ? (
-        <section className="panel empty-state">Analisando sua operação financeira...</section>
-      ) : filteredAlerts.length === 0 ? (
-        <section className="panel empty-state">
-          <strong>Nenhum alerta nesta visão.</strong>
-          <span>O radar financeiro está limpo por aqui.</span>
-        </section>
-      ) : (
-        <section className="alert-list">
-          {filteredAlerts.map((item) => (
-            <article
-              className={
-                "alert-card " +
-                item.severity +
-                (item.is_read ? " read" : "") +
-                (item.is_dismissed ? " dismissed" : "")
-              }
-              key={item.id}
+        {loading ? (
+          <LoadingState label="Analisando sua operação financeira" />
+        ) : loadFailed ? (
+          <LoadErrorState title="Não foi possível carregar os alertas" message={error} onRetry={() => void load()} />
+        ) : filteredAlerts.length === 0 ? (
+          alerts.length === 0 ? (
+            <EmptyState icon="bell" title="Tudo em ordem por aqui">
+              Quando uma conta estiver para vencer, atrasar ou o caixa projetado cair demais, o aviso aparece aqui.
+            </EmptyState>
+          ) : (
+            <EmptyState
+              icon="check"
+              title="Nenhum alerta neste filtro"
+              action={<button type="button" className="ghost" onClick={() => setFilter("all")}>Mostrar todos</button>}
             >
-              <div className="alert-card-content">
-                <div className="alert-card-heading">
-                  <div>
-                    <span className={"alert-severity-label " + item.severity}>
-                      {severityLabels[item.severity]}
-                    </span>
-                    {!item.is_read && <span className="alert-new-badge">Novo</span>}
-                  </div>
-                  {item.reference_date && (
-                    <time>
-                      {new Date(item.reference_date + "T12:00:00").toLocaleDateString("pt-BR")}
-                    </time>
-                  )}
+              Os outros alertas continuam na lista completa.
+            </EmptyState>
+          )
+        ) : (
+          <ul className="alert-list">
+            {filteredAlerts.map((item) => (
+              <li
+                className={[
+                  "alert-row",
+                  `alert-row--${item.severity}`,
+                  item.is_read ? "is-read" : "",
+                  item.is_dismissed ? "is-dismissed" : "",
+                ].filter(Boolean).join(" ")}
+                key={item.id}
+              >
+                <span className="alert-row-icon">
+                  <StatusIcon kind={item.severity === "info" ? "info" : "attention"} />
+                </span>
+                <div className="alert-row-copy">
+                  <h2>
+                    {item.title}
+                    {!item.is_read && <span className="alert-new">Novo</span>}
+                  </h2>
+                  <p>{item.message}</p>
+                  <p className="alert-row-meta">
+                    <span>{severityLabels[item.severity]}</span>
+                    {item.reference_date && (
+                      <time dateTime={item.reference_date}>
+                        {new Date(item.reference_date + "T12:00:00").toLocaleDateString("pt-BR")}
+                      </time>
+                    )}
+                  </p>
                 </div>
-
-                <h2>{item.title}</h2>
-                <p>{item.message}</p>
-
                 {item.amount !== null && (
-                  <strong className="alert-amount">
-                    {money.format(Number(item.amount))}
-                  </strong>
+                  <strong className="alert-row-amount num">{money.format(Number(item.amount))}</strong>
                 )}
-
-                <div className="alert-card-actions">
-                  {item.target_page && !item.is_dismissed && (
-                    <button className="primary compact-primary" onClick={() => void openAlert(item)}>
-                      Abrir módulo
-                    </button>
-                  )}
+                <div className="alert-row-actions">
                   {!item.is_dismissed && (
                     <button
-                      className="ghost compact-button"
+                      type="button"
+                      className="table-action read-action"
                       onClick={() => void setState(item, item.is_read ? "unread" : "read")}
                     >
                       {item.is_read ? "Marcar como não lido" : "Marcar como lido"}
                     </button>
                   )}
                   <button
-                    className="alert-text-action alert-dismiss-action"
+                    type="button"
+                    className="table-action read-action"
                     onClick={() =>
                       void setState(item, item.is_dismissed ? "restore" : "dismiss")
                     }
                   >
                     {item.is_dismissed ? "Restaurar" : "Dispensar"}
                   </button>
+                  {item.target_page && !item.is_dismissed && (
+                    <button type="button" className="ghost" onClick={() => void openAlert(item)}>
+                      {targetLabels[item.target_page] ?? "Abrir módulo"}
+                    </button>
+                  )}
                 </div>
-              </div>
-            </article>
-          ))}
-        </section>
-      )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
     </>
   );
 }

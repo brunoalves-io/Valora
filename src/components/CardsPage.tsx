@@ -1,6 +1,21 @@
-
+// TSX · CardsPage.tsx · credit cards, purchases and statements · React
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { ConfirmDialog } from "./ConfirmDialog";
+import { DateInput } from "./DateInput";
+import {
+  Badge,
+  EmptyState,
+  LoadErrorState,
+  LoadingState,
+  Meter,
+  Metric,
+  MetricStrip,
+  money,
+  Notice,
+  PageHeader,
+  PanelHeader,
+  plural,
+} from "./ui";
 import { useCompany } from "../contexts/CompanyContext";
 import { supabase } from "../lib/supabase";
 import { getDeleteErrorMessage } from "../lib/deleteErrors";
@@ -32,10 +47,6 @@ type Named = { id: string; name: string };
 type Partner = { id: string; name: string; kind: "customer" | "supplier" | "both"; active: boolean };
 type Category = { id: string; name: string; type: "income" | "expense" | "both"; active?: boolean };
 
-const money = new Intl.NumberFormat("pt-BR", {
-  style: "currency",
-  currency: "BRL",
-});
 
 function parseMoney(value: string) {
   const clean = value.trim().replace(/\s/g, "");
@@ -472,38 +483,49 @@ export function CardsPage() {
     await load();
   }
 
+  const formOpen = showCardForm || showPurchaseForm;
+  const loadFailed = Boolean(error) && !loading && !formOpen && cards.length === 0;
+  const nextStatement = statements[0];
+  const activeLimit = activeCards.reduce((sum, card) => sum + Number(card.credit_limit), 0);
+  const activeAvailable = activeCards.reduce(
+    (sum, card) => sum + Math.max(0, Number(card.credit_limit) - (openByCard.get(card.id) ?? 0)),
+    0,
+  );
+
   return (
     <>
-      <header className="page-header split">
-        <div>
-          <p className="eyebrow">FINANCEIRO</p>
-          <h1>Cartões</h1>
-          <p>Controle limites, compras parceladas, faturas e pagamentos.</p>
-        </div>
-        <div className="header-actions">
-          <button
-            className="ghost"
-            onClick={() => {
-              if (showCardForm) resetCardForm();
-              else openNewCard();
-            }}
-          >
-            {showCardForm ? "Fechar cadastro" : "+ Novo cartão"}
-          </button>
-          <button
-            className="primary"
-            onClick={() => setShowPurchaseForm((value) => !value)}
-            disabled={activeCards.length === 0}
-          >
-            {showPurchaseForm ? "Fechar compra" : "+ Nova compra"}
-          </button>
-        </div>
-      </header>
+      <PageHeader
+        title="Cartões"
+        description="Controle limites, compras parceladas, faturas e pagamentos."
+        actions={
+          <>
+            <button
+              type="button"
+              className="ghost write-action"
+              onClick={() => {
+                if (showCardForm) resetCardForm();
+                else openNewCard();
+              }}
+            >
+              {showCardForm ? "Fechar cadastro" : <><span className="button-plus">+</span> Novo cartão</>}
+            </button>
+            <button
+              type="button"
+              className={showPurchaseForm ? "ghost write-action" : "primary"}
+              onClick={() => setShowPurchaseForm((value) => !value)}
+              disabled={activeCards.length === 0}
+              title={!loading && activeCards.length === 0 ? "Cadastre um cartão ativo para registrar compras" : undefined}
+            >
+              {showPurchaseForm ? "Fechar compra" : <><span className="button-plus">+</span> Nova compra</>}
+            </button>
+          </>
+        }
+      />
 
       {showCardForm && (
-        <form className="panel card-form" onSubmit={createCard}>
-          <div className="form-heading">
-            <div>
+        <form className="panel form-panel" onSubmit={createCard}>
+          <div className="form-section">
+            <div className="form-section-heading">
               <h2>{editingCardId ? "Editar cartão" : "Novo cartão"}</h2>
               <p>
                 {editingCardId
@@ -511,95 +533,108 @@ export function CardsPage() {
                   : "Cadastre os dados usados para montar as faturas automaticamente."}
               </p>
             </div>
+            <div className="form-grid">
+              <label className="col-5">
+                Nome
+                <input
+                  value={cardForm.name}
+                  onChange={(event) => setCardForm({ ...cardForm, name: event.target.value })}
+                  placeholder="Ex.: Nubank PJ"
+                  required
+                />
+              </label>
+              <label className="col-4">
+                Bandeira (opcional)
+                <input
+                  value={cardForm.brand}
+                  onChange={(event) => setCardForm({ ...cardForm, brand: event.target.value })}
+                  placeholder="Ex.: Mastercard"
+                />
+              </label>
+              <label className="col-3">
+                Últimos 4 dígitos
+                <input
+                  value={cardForm.last_four}
+                  onChange={(event) =>
+                    setCardForm({
+                      ...cardForm,
+                      last_four: event.target.value.replace(/\D/g, "").slice(0, 4),
+                    })
+                  }
+                  placeholder="1234"
+                  inputMode="numeric"
+                />
+              </label>
+            </div>
           </div>
-          <div className="card-form-grid">
-            <label>
-              Nome
-              <input
-                value={cardForm.name}
-                onChange={(event) => setCardForm({ ...cardForm, name: event.target.value })}
-                placeholder="Ex.: Nubank PJ"
-                required
-              />
-            </label>
-            <label>
-              Bandeira
-              <input
-                value={cardForm.brand}
-                onChange={(event) => setCardForm({ ...cardForm, brand: event.target.value })}
-                placeholder="Ex.: Mastercard"
-              />
-            </label>
-            <label>
-              Últimos 4 dígitos
-              <input
-                value={cardForm.last_four}
-                onChange={(event) =>
-                  setCardForm({
-                    ...cardForm,
-                    last_four: event.target.value.replace(/\D/g, "").slice(0, 4),
-                  })
-                }
-                placeholder="1234"
-                inputMode="numeric"
-              />
-            </label>
-            <label>
-              Limite
-              <input
-                value={cardForm.credit_limit}
-                onChange={(event) => setCardForm({ ...cardForm, credit_limit: event.target.value })}
-                placeholder="0,00"
-                inputMode="decimal"
-                required
-              />
-            </label>
-            <label>
-              Dia do fechamento
-              <input
-                type="number"
-                min="1"
-                max="28"
-                value={cardForm.closing_day}
-                onChange={(event) => setCardForm({ ...cardForm, closing_day: event.target.value })}
-                required
-              />
-            </label>
-            <label>
-              Dia do vencimento
-              <input
-                type="number"
-                min="1"
-                max="28"
-                value={cardForm.due_day}
-                onChange={(event) => setCardForm({ ...cardForm, due_day: event.target.value })}
-                required
-              />
-            </label>
-            <label>
-              Conta padrão para pagamento
-              <select
-                value={cardForm.default_payment_account_id}
-                onChange={(event) =>
-                  setCardForm({
-                    ...cardForm,
-                    default_payment_account_id: event.target.value,
-                  })
-                }
-              >
-                <option value="">Sem conta padrão</option>
-                {accounts.map((account) => (
-                  <option key={account.id} value={account.id}>{account.name}</option>
-                ))}
-              </select>
-            </label>
+
+          <div className="form-section">
+            <div className="form-section-heading">
+              <h3>Limite e fatura</h3>
+              <p>Compras depois do fechamento entram na fatura seguinte.</p>
+            </div>
+            <div className="form-grid">
+              <label className="col-3">
+                Limite
+                <span className="input-group">
+                  <span aria-hidden="true">R$</span>
+                  <input
+                    value={cardForm.credit_limit}
+                    onChange={(event) => setCardForm({ ...cardForm, credit_limit: event.target.value })}
+                    placeholder="0,00"
+                    inputMode="decimal"
+                    required
+                  />
+                </span>
+              </label>
+              <label className="col-3">
+                Dia do fechamento
+                <input
+                  type="number"
+                  min="1"
+                  max="28"
+                  value={cardForm.closing_day}
+                  onChange={(event) => setCardForm({ ...cardForm, closing_day: event.target.value })}
+                  required
+                />
+              </label>
+              <label className="col-3">
+                Dia do vencimento
+                <input
+                  type="number"
+                  min="1"
+                  max="28"
+                  value={cardForm.due_day}
+                  onChange={(event) => setCardForm({ ...cardForm, due_day: event.target.value })}
+                  required
+                />
+              </label>
+              <label className="col-3">
+                Conta para pagamento
+                <select
+                  value={cardForm.default_payment_account_id}
+                  onChange={(event) =>
+                    setCardForm({
+                      ...cardForm,
+                      default_payment_account_id: event.target.value,
+                    })
+                  }
+                >
+                  <option value="">Sem conta padrão</option>
+                  {accounts.map((account) => (
+                    <option key={account.id} value={account.id}>{account.name}</option>
+                  ))}
+                </select>
+              </label>
+            </div>
           </div>
-          {error && <div className="form-alert error">{error}</div>}
+
+          {error && <Notice tone="error">{error}</Notice>}
           <div className="form-actions">
             <button type="button" className="ghost" onClick={resetCardForm}>
               Cancelar
             </button>
-            <button className="primary" disabled={saving}>
+            <button className="primary" disabled={saving} aria-busy={saving || undefined}>
               {saving
                 ? "Salvando..."
                 : editingCardId
@@ -611,231 +646,287 @@ export function CardsPage() {
       )}
 
       {showPurchaseForm && (
-        <form className="panel card-form" onSubmit={createPurchase}>
-          <div className="form-heading">
-            <div>
+        <form className="panel form-panel" onSubmit={createPurchase}>
+          <div className="form-section">
+            <div className="form-section-heading">
               <h2>Nova compra no cartão</h2>
               <p>O Valora distribui as parcelas nas próximas faturas automaticamente.</p>
             </div>
+            <div className="form-grid">
+              <label className="col-4">
+                Cartão
+                <select
+                  value={purchaseForm.card_id}
+                  onChange={(event) =>
+                    setPurchaseForm({ ...purchaseForm, card_id: event.target.value })
+                  }
+                  required
+                >
+                  <option value="" disabled>Selecione</option>
+                  {activeCards.map((card) => (
+                    <option key={card.id} value={card.id}>{card.name}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="col-8">
+                Descrição
+                <input
+                  value={purchaseForm.description}
+                  onChange={(event) =>
+                    setPurchaseForm({ ...purchaseForm, description: event.target.value })
+                  }
+                  placeholder="Ex.: Notebook para escritório"
+                  required
+                />
+              </label>
+              <label className="col-4">
+                Valor total
+                <span className="input-group">
+                  <span aria-hidden="true">R$</span>
+                  <input
+                    value={purchaseForm.total_amount}
+                    onChange={(event) =>
+                      setPurchaseForm({ ...purchaseForm, total_amount: event.target.value })
+                    }
+                    placeholder="0,00"
+                    inputMode="decimal"
+                    required
+                  />
+                </span>
+              </label>
+              <label className="col-4">
+                Data da compra
+                <DateInput
+                  value={purchaseForm.purchase_date}
+                  onChange={(event) =>
+                    setPurchaseForm({ ...purchaseForm, purchase_date: event.target.value })
+                  }
+                  required
+                />
+              </label>
+              <label className="col-4">
+                Parcelas
+                <input
+                  type="number"
+                  min="1"
+                  max="120"
+                  value={purchaseForm.installments}
+                  onChange={(event) =>
+                    setPurchaseForm({ ...purchaseForm, installments: event.target.value })
+                  }
+                  required
+                />
+              </label>
+            </div>
           </div>
-          <div className="card-form-grid purchase-grid">
-            <label>
-              Cartão
-              <select
-                value={purchaseForm.card_id}
-                onChange={(event) =>
-                  setPurchaseForm({ ...purchaseForm, card_id: event.target.value })
-                }
-                required
-              >
-                <option value="" disabled>Selecione</option>
-                {activeCards.map((card) => (
-                  <option key={card.id} value={card.id}>{card.name}</option>
-                ))}
-              </select>
-            </label>
-            <label className="wide">
-              Descrição
-              <input
-                value={purchaseForm.description}
-                onChange={(event) =>
-                  setPurchaseForm({ ...purchaseForm, description: event.target.value })
-                }
-                placeholder="Ex.: Notebook para escritório"
-                required
-              />
-            </label>
-            <label>
-              Valor total
-              <input
-                value={purchaseForm.total_amount}
-                onChange={(event) =>
-                  setPurchaseForm({ ...purchaseForm, total_amount: event.target.value })
-                }
-                placeholder="0,00"
-                inputMode="decimal"
-                required
-              />
-            </label>
-            <label>
-              Data da compra
-              <input
-                type="date"
-                value={purchaseForm.purchase_date}
-                onChange={(event) =>
-                  setPurchaseForm({ ...purchaseForm, purchase_date: event.target.value })
-                }
-                required
-              />
-            </label>
-            <label>
-              Parcelas
-              <input
-                type="number"
-                min="1"
-                max="120"
-                value={purchaseForm.installments}
-                onChange={(event) =>
-                  setPurchaseForm({ ...purchaseForm, installments: event.target.value })
-                }
-                required
-              />
-            </label>
-            <label>
-              Categoria
-              <select
-                value={purchaseForm.category_id}
-                onChange={(event) =>
-                  setPurchaseForm({ ...purchaseForm, category_id: event.target.value })
-                }
-              >
-                <option value="">Sem categoria</option>
-                {expenseCategories.map((category) => (
-                  <option key={category.id} value={category.id}>{category.name}</option>
-                ))}
-              </select>
-            </label>
-            <label>
-              Centro de custo
-              <select
-                value={purchaseForm.cost_center_id}
-                onChange={(event) =>
-                  setPurchaseForm({ ...purchaseForm, cost_center_id: event.target.value })
-                }
-              >
-                <option value="">Sem centro de custo</option>
-                {costCenters.map((center) => (
-                  <option key={center.id} value={center.id}>{center.name}</option>
-                ))}
-              </select>
-            </label>
-            <label>
-              Fornecedor
-              <select
-                value={purchaseForm.partner_id}
-                onChange={(event) =>
-                  setPurchaseForm({ ...purchaseForm, partner_id: event.target.value })
-                }
-              >
-                <option value="">Sem vínculo</option>
-                {suppliers.map((partner) => (
-                  <option key={partner.id} value={partner.id}>{partner.name}</option>
-                ))}
-              </select>
-            </label>
+
+          <div className="form-section">
+            <div className="form-section-heading">
+              <h3>Classificação</h3>
+              <p>Opcional. É o que separa o valor nos relatórios, orçamentos e na DRE.</p>
+            </div>
+            <div className="form-grid">
+              <label className="col-4">
+                Categoria
+                <select
+                  value={purchaseForm.category_id}
+                  onChange={(event) =>
+                    setPurchaseForm({ ...purchaseForm, category_id: event.target.value })
+                  }
+                >
+                  <option value="">Sem categoria</option>
+                  {expenseCategories.map((category) => (
+                    <option key={category.id} value={category.id}>{category.name}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="col-4">
+                Centro de custo
+                <select
+                  value={purchaseForm.cost_center_id}
+                  onChange={(event) =>
+                    setPurchaseForm({ ...purchaseForm, cost_center_id: event.target.value })
+                  }
+                >
+                  <option value="">Sem centro de custo</option>
+                  {costCenters.map((center) => (
+                    <option key={center.id} value={center.id}>{center.name}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="col-4">
+                Fornecedor
+                <select
+                  value={purchaseForm.partner_id}
+                  onChange={(event) =>
+                    setPurchaseForm({ ...purchaseForm, partner_id: event.target.value })
+                  }
+                >
+                  <option value="">Sem vínculo</option>
+                  {suppliers.map((partner) => (
+                    <option key={partner.id} value={partner.id}>{partner.name}</option>
+                  ))}
+                </select>
+              </label>
+            </div>
           </div>
-          {error && <div className="form-alert error">{error}</div>}
+
+          {error && <Notice tone="error">{error}</Notice>}
           <div className="form-actions">
             <button type="button" className="ghost" onClick={() => setShowPurchaseForm(false)}>
               Cancelar
             </button>
-            <button className="primary" disabled={saving}>
+            <button className="primary" disabled={saving} aria-busy={saving || undefined}>
               {saving ? "Gerando..." : "Registrar compra"}
             </button>
           </div>
         </form>
       )}
 
-      {!showCardForm && !showPurchaseForm && error && (
-        <div className="form-alert error page-alert">{error}</div>
-      )}
+      {!formOpen && !loadFailed && error && <Notice tone="error">{error}</Notice>}
 
       {loading ? (
-        <section className="panel empty-state">Carregando cartões...</section>
+        <LoadingState label="Carregando cartões" shape="page" />
+      ) : loadFailed ? (
+        <section className="panel table-panel">
+          <LoadErrorState title="Não foi possível carregar os cartões" message={error} onRetry={() => void load()} />
+        </section>
+      ) : cards.length === 0 ? (
+        <section className="panel table-panel">
+          <EmptyState
+            icon="card"
+            title="Nenhum cartão ainda"
+            action={!showCardForm && (
+              <button type="button" className="ghost write-action" onClick={openNewCard}>
+                Cadastrar primeiro cartão
+              </button>
+            )}
+          >
+            Com o cartão cadastrado, cada compra entra na fatura certa e você vê limite, parcelas e vencimentos.
+          </EmptyState>
+        </section>
       ) : (
         <>
-          <section className="card-grid">
-            {cards.map((card) => {
-              const open = openByCard.get(card.id) ?? 0;
-              const limit = Number(card.credit_limit);
-              const available = Math.max(0, limit - open);
-              const utilization = limit > 0 ? Math.min(100, (open / limit) * 100) : 0;
+          <MetricStrip label="Resumo dos cartões">
+            <Metric
+              label="Faturas em aberto"
+              value={money.format(statements.reduce((sum, statement) => sum + statement.total, 0))}
+              note={plural(statements.length, "fatura", "faturas")}
+            />
+            <Metric
+              label="Próxima fatura"
+              value={nextStatement ? money.format(nextStatement.total) : "—"}
+              note={
+                nextStatement
+                  ? `${cardNames.get(nextStatement.cardId) ?? "Cartão"}, vence em ${new Date(nextStatement.dueDate + "T12:00:00").toLocaleDateString("pt-BR")}`
+                  : "Nenhuma fatura em aberto"
+              }
+            />
+            <Metric
+              label="Limite disponível"
+              value={money.format(activeAvailable)}
+              note={`de ${money.format(activeLimit)} em ${plural(activeCards.length, "cartão ativo", "cartões ativos")}`}
+            />
+          </MetricStrip>
 
-              return (
-                <article className={card.active ? "credit-card-card" : "credit-card-card inactive"} key={card.id}>
-                  <div className="credit-card-top">
-                    <div>
-                      <small>{card.brand || "Cartão"}</small>
-                      <h2>{card.name}</h2>
-                    </div>
-                    <span className={card.active ? "status-badge active" : "status-badge"}>
-                      {card.active ? "Ativo" : "Inativo"}
-                    </span>
-                  </div>
-                  <div className="credit-card-number">
-                    •••• {card.last_four || "••••"}
-                  </div>
-                  <div className="credit-card-values">
-                    <div>
-                      <span>Em aberto</span>
-                      <strong>{money.format(open)}</strong>
-                    </div>
-                    <div>
-                      <span>Disponível</span>
-                      <strong>{money.format(available)}</strong>
-                    </div>
-                  </div>
-                  <div className="card-limit-track">
-                    <i style={{ width: utilization + "%" }} />
-                  </div>
-                  <div className="credit-card-footer">
-                    <span>Fecha dia {card.closing_day} · vence dia {card.due_day}</span>
-                    <div className="record-actions">
-                      <button className="table-action edit" onClick={() => editCard(card)}>
-                        Editar
-                      </button>
-                      <button className="table-action" onClick={() => void toggleCard(card)}>
-                        {card.active ? "Desativar" : "Reativar"}
-                      </button>
-                      <button
-                        className="table-action danger"
-                        onClick={() => requestDeleteCard(card)}
-                        disabled={deletingId === card.id}
-                      >
-                        {deletingId === card.id ? "Excluindo..." : "Excluir"}
-                      </button>
-                    </div>
-                  </div>
-                </article>
-              );
-            })}
-            {cards.length === 0 && (
-              <div className="panel empty-state">
-                <strong>Nenhum cartão cadastrado.</strong>
-                <span>Cadastre o primeiro cartão para começar a controlar faturas.</span>
-              </div>
-            )}
+          <section className="panel table-panel">
+            <PanelHeader title="Limites" description="Quanto de cada cartão já está comprometido com parcelas em aberto." />
+            <div className="table-scroll">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Cartão</th>
+                    <th>Uso do limite</th>
+                    <th className="num">Em aberto</th>
+                    <th className="num">Disponível</th>
+                    <th>Fatura</th>
+                    <th>Situação</th>
+                    <th><span className="visually-hidden">Ações</span></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {cards.map((card) => {
+                    const open = openByCard.get(card.id) ?? 0;
+                    const limit = Number(card.credit_limit);
+                    const available = Math.max(0, limit - open);
+                    const utilization = limit > 0 ? Math.min(100, (open / limit) * 100) : 0;
+                    const reached = limit > 0 && open >= limit;
+
+                    return (
+                      <tr key={card.id} className={card.active ? undefined : "is-muted"}>
+                        <td>
+                          <strong>{card.name}</strong>
+                          <small className="cell-subtitle">{card.brand || "Cartão"} •••• {card.last_four || "••••"}</small>
+                        </td>
+                        <td className="cell-meter">
+                          <Meter
+                            label={`Uso do limite de ${card.name}`}
+                            value={utilization}
+                            tone={reached ? "danger" : "neutral"}
+                          />
+                          <small className="cell-subtitle">
+                            {reached ? "Limite atingido" : `${Math.round(utilization)}%`} de {money.format(limit)}
+                          </small>
+                        </td>
+                        <td className="amount">{money.format(open)}</td>
+                        <td className="num">{money.format(available)}</td>
+                        <td>
+                          Vence dia {card.due_day}
+                          <small className="cell-subtitle">Fecha dia {card.closing_day}</small>
+                        </td>
+                        <td>
+                          <Badge tone={card.active ? "success" : "neutral"}>{card.active ? "Ativo" : "Inativo"}</Badge>
+                        </td>
+                        <td>
+                          <div className="record-actions">
+                            <button type="button" className="table-action" onClick={() => editCard(card)}>
+                              Editar
+                            </button>
+                            <button type="button" className="table-action" onClick={() => void toggleCard(card)}>
+                              {card.active ? "Desativar" : "Reativar"}
+                            </button>
+                            <button
+                              type="button"
+                              className="table-action danger"
+                              onClick={() => requestDeleteCard(card)}
+                              disabled={deletingId === card.id}
+                            >
+                              {deletingId === card.id ? "Excluindo..." : "Excluir"}
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
           </section>
 
-          <section className="panel table-panel card-statements">
-            <div className="panel-title report-panel-title">
-              <div>
-                <h2>Faturas em aberto</h2>
-                <p>Parcelas agrupadas pelo vencimento da fatura</p>
-              </div>
-            </div>
+          <section className="panel table-panel">
+            <PanelHeader title="Faturas em aberto" description="Parcelas agrupadas pelo vencimento da fatura." />
 
             {statements.length === 0 ? (
-              <div className="empty-state">
-                <strong>Nenhuma fatura em aberto.</strong>
-                <span>As compras futuras aparecerão aqui.</span>
-              </div>
+              <EmptyState icon="check" title="Nenhuma fatura em aberto">
+                As próximas compras no cartão aparecem aqui, agrupadas por vencimento.
+              </EmptyState>
             ) : (
               <div className="table-scroll">
-                <table className="card-statements-table">
+                <table>
                   <thead>
                     <tr>
                       <th>Cartão</th>
                       <th>Vencimento</th>
                       <th>Itens</th>
-                      <th className="right">Total</th>
+                      <th className="num">Total</th>
                       <th>Conta de pagamento</th>
-                      <th></th>
+                      <th><span className="visually-hidden">Ações</span></th>
                     </tr>
                   </thead>
                   <tbody>
                     {statements.map((statement) => {
                       const card = cardMap.get(statement.cardId);
+                      const cardName = cardNames.get(statement.cardId) ?? "Cartão";
                       const statementKey = statement.cardId + "|" + statement.dueDate;
                       const defaultAccount =
                         statementAccounts[statementKey] ||
@@ -845,22 +936,22 @@ export function CardsPage() {
 
                       return (
                         <tr key={statement.key}>
-                          <td><strong>{cardNames.get(statement.cardId) ?? "Cartão"}</strong></td>
-                          <td>
+                          <td><strong>{cardName}</strong></td>
+                          <td className="num-date">
                             {new Date(statement.dueDate + "T12:00:00").toLocaleDateString("pt-BR")}
                           </td>
                           <td>
-                            {statement.items.length} parcela(s)
+                            {plural(statement.items.length, "parcela", "parcelas")}
                             <small className="cell-subtitle">
                               {statement.items.slice(0, 2).map((item) => item.description).join(" · ")}
+                              {statement.items.length > 2 && ` e mais ${statement.items.length - 2}`}
                             </small>
                           </td>
-                          <td className="right amount expense">
-                            <strong>{money.format(statement.total)}</strong>
-                          </td>
+                          <td className="amount">{money.format(statement.total)}</td>
                           <td>
                             <select
-                              className="statement-account"
+                              className="cell-select"
+                              aria-label={`Conta para pagar a fatura de ${cardName}`}
                               value={defaultAccount}
                               onChange={(event) =>
                                 setStatementAccounts((current) => ({
@@ -877,7 +968,8 @@ export function CardsPage() {
                           </td>
                           <td className="right">
                             <button
-                              className="primary compact-primary"
+                              type="button"
+                              className="ghost write-action"
                               disabled={!defaultAccount}
                               onClick={() => void payStatement(statement.cardId, statement.dueDate)}
                             >

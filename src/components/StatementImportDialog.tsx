@@ -1,5 +1,7 @@
+// TSX · StatementImportDialog.tsx · read a bank file, review its rows, import them · React
 import { useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
-import { useDialogFocus } from "./useDialogFocus";
+import { InterfaceIcon } from "./InterfaceIcon";
+import { Badge, Dialog, Flow, flowMoney, Metric, MetricStrip, money, Notice, plural } from "./ui";
 import { supabase } from "../lib/supabase";
 import {
   parseStatementFile,
@@ -25,10 +27,6 @@ type Props = {
   onImported: () => Promise<void> | void;
 };
 
-const money = new Intl.NumberFormat("pt-BR", {
-  style: "currency",
-  currency: "BRL",
-});
 
 export function StatementImportDialog({
   open,
@@ -48,25 +46,6 @@ export function StatementImportDialog({
   const [importing, setImporting] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
-
-  useEffect(() => {
-    if (!open) return;
-
-    function handleEscape(event: KeyboardEvent) {
-      if (
-        event.key === "Escape" &&
-        !parsing &&
-        !checkingDuplicates &&
-        !importing
-      ) {
-        event.preventDefault();
-        onClose();
-      }
-    }
-
-    window.addEventListener("keydown", handleEscape);
-    return () => window.removeEventListener("keydown", handleEscape);
-  }, [open, parsing, checkingDuplicates, importing, onClose]);
 
   useEffect(() => {
     if (!open) return;
@@ -168,9 +147,6 @@ export function StatementImportDialog({
       { income: 0, expense: 0 },
     );
   }, [rows]);
-
-  const dialogRef = useDialogFocus(open);
-  if (!open) return null;
 
   async function handleFile(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
@@ -290,202 +266,171 @@ export function StatementImportDialog({
     setImporting(false);
   }
 
+  const reading = parsing || checkingDuplicates;
+  const finished = Boolean(success) && selectedCount === 0;
+  const selectableRows = rows.filter((row) => !row.duplicate);
+
   return (
-    <div className="statement-import-backdrop" role="presentation">
-      <section
-        className="statement-import-dialog"
-        role="dialog"
-        ref={dialogRef}
-        tabIndex={-1}
-        aria-modal="true"
-        aria-labelledby="statement-import-title"
-      >
-        <header className="statement-import-header">
-          <div>
-            <span>IMPORTAÇÃO DE EXTRATO</span>
-            <h2 id="statement-import-title">Importar movimentações bancárias</h2>
-            <p>
-              Revise os lançamentos antes de gravar. Itens já encontrados na mesma conta são ignorados.
-            </p>
-          </div>
-          <button
-            type="button"
-            className="statement-import-close"
-            onClick={onClose}
-            aria-label="Fechar importação"
+    <Dialog
+      open={open}
+      size="lg"
+      title="Importar extrato"
+      description="Revise os lançamentos antes de gravar. O que já existe na mesma conta não entra de novo."
+      busy={importing || reading}
+      closeOnBackdrop={rows.length === 0}
+      onClose={onClose}
+      note={
+        checkingDuplicates
+          ? "Verificando possíveis duplicados..."
+          : skipped > 0 && rows.length > 0
+            ? `${plural(skipped, "linha ignorada", "linhas ignoradas")} por falta de dados válidos.`
+            : undefined
+      }
+      actions={
+        finished ? (
+          <button type="button" className="primary" onClick={onClose}>Concluir</button>
+        ) : (
+          <>
+            <button type="button" className="ghost" onClick={onClose} disabled={importing}>
+              {success ? "Concluir" : "Cancelar"}
+            </button>
+            <button
+              type="button"
+              className="primary"
+              onClick={() => void importSelected()}
+              disabled={importing || reading || !accountId || selectedCount === 0}
+              aria-busy={importing || undefined}
+            >
+              {importing
+                ? "Importando..."
+                : selectedCount > 0
+                  ? `Importar ${plural(selectedCount, "lançamento", "lançamentos")}`
+                  : "Importar lançamentos"}
+            </button>
+          </>
+        )
+      }
+    >
+      <div className="form-grid">
+        <label className="col-5">
+          Conta ou caixa
+          <select
+            value={accountId}
+            onChange={(event) => setAccountId(event.target.value)}
             disabled={importing}
           >
-            ×
-          </button>
-        </header>
+            <option value="">Selecione</option>
+            {accounts.map((account) => (
+              <option key={account.id} value={account.id}>
+                {account.name}
+              </option>
+            ))}
+          </select>
+        </label>
 
-        <div className="statement-import-body">
-          <div className="statement-import-controls">
-            <label>
-              Conta ou caixa
-              <select
-                value={accountId}
-                onChange={(event) => setAccountId(event.target.value)}
-                disabled={importing}
-              >
-                <option value="">Selecione</option>
-                {accounts.map((account) => (
-                  <option key={account.id} value={account.id}>
-                    {account.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-
-            <div className="statement-file-picker">
-              <input
-                ref={inputRef}
-                type="file"
-                accept=".csv,.txt,.tsv,.xlsx,.xls,.xlsm,.xlsb,.ods,.ofx,.qfx"
-                onChange={handleFile}
-                disabled={parsing || importing}
-              />
-              <button
-                type="button"
-                className="ghost"
-                onClick={() => inputRef.current?.click()}
-                disabled={parsing || importing}
-              >
-                {parsing ? "Lendo arquivo..." : fileName ? "Trocar arquivo" : "Selecionar arquivo"}
-              </button>
-              <div>
-                <strong>{fileName || "CSV, Excel ou OFX"}</strong>
-                <small>
-                  {fileName
-                    ? `${fileFormat} • ${rows.length} lançamento${rows.length === 1 ? "" : "s"} encontrado${rows.length === 1 ? "" : "s"}`
-                    : "Aceita CSV, XLS/XLSX, ODS, OFX e QFX"}
-                </small>
-              </div>
+        <div className="field col-7">
+          <span className="field-label">Arquivo do banco</span>
+          <div className="file-field">
+            <InterfaceIcon name="document" />
+            <div>
+              <strong>{fileName || "CSV, Excel ou OFX"}</strong>
+              <small>
+                {fileName
+                  ? `${fileFormat} · ${plural(rows.length, "lançamento encontrado", "lançamentos encontrados")}`
+                  : "Aceita CSV, XLS, XLSX, ODS, OFX e QFX"}
+              </small>
             </div>
+            <input
+              ref={inputRef}
+              type="file"
+              className="visually-hidden"
+              tabIndex={-1}
+              aria-hidden="true"
+              accept=".csv,.txt,.tsv,.xlsx,.xls,.xlsm,.xlsb,.ods,.ofx,.qfx"
+              onChange={handleFile}
+              disabled={parsing || importing}
+            />
+            <button
+              type="button"
+              className="ghost"
+              data-autofocus
+              onClick={() => inputRef.current?.click()}
+              disabled={parsing || importing}
+              aria-busy={parsing || undefined}
+            >
+              {parsing ? "Lendo arquivo..." : fileName ? "Trocar arquivo" : "Selecionar arquivo"}
+            </button>
           </div>
-
-          {accounts.length === 0 && (
-            <div className="form-alert error">
-              Crie pelo menos uma conta ou caixa antes de importar um extrato.
-            </div>
-          )}
-
-          {error && <div className="form-alert error">{error}</div>}
-          {success && <div className="form-alert success">{success}</div>}
-
-          {rows.length > 0 && (
-            <>
-              <div className="statement-import-summary">
-                <div>
-                  <span>Selecionados</span>
-                  <strong>{selectedCount}</strong>
-                </div>
-                <div>
-                  <span>Entradas</span>
-                  <strong className="income">{money.format(totals.income)}</strong>
-                </div>
-                <div>
-                  <span>Saídas</span>
-                  <strong className="expense">{money.format(totals.expense)}</strong>
-                </div>
-                <div>
-                  <span>Duplicados</span>
-                  <strong>{checkingDuplicates ? "..." : duplicateCount}</strong>
-                </div>
-              </div>
-
-              <div className="statement-import-table-wrap">
-                <table className="statement-import-table">
-                  <thead>
-                    <tr>
-                      <th>
-                        <input
-                          type="checkbox"
-                          aria-label="Selecionar todos"
-                          checked={
-                            rows.some((row) => !row.duplicate) &&
-                            rows.filter((row) => !row.duplicate).every((row) => row.selected)
-                          }
-                          onChange={toggleAll}
-                        />
-                      </th>
-                      <th>Data</th>
-                      <th>Descrição</th>
-                      <th>Tipo</th>
-                      <th className="right">Valor</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {rows.map((row) => (
-                      <tr key={row.id} className={row.duplicate ? "duplicate" : ""}>
-                        <td>
-                          <input
-                            type="checkbox"
-                            checked={row.selected}
-                            disabled={row.duplicate || importing}
-                            onChange={() => toggleRow(row.id)}
-                            aria-label={`Selecionar ${row.description}`}
-                          />
-                        </td>
-                        <td>
-                          {new Date(row.date + "T12:00:00").toLocaleDateString("pt-BR")}
-                        </td>
-                        <td>
-                          <strong>{row.description}</strong>
-                          {row.duplicate && <small>Já existe nesta conta</small>}
-                        </td>
-                        <td>
-                          <span className={`pill ${row.type}`}>
-                            {row.type === "income" ? "Receita" : "Despesa"}
-                          </span>
-                        </td>
-                        <td className={`right amount ${row.type}`}>
-                          {row.type === "income" ? "+" : "−"} {money.format(row.amount)}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-
-              {(skipped > 0 || checkingDuplicates) && (
-                <p className="statement-import-note">
-                  {checkingDuplicates
-                    ? "Verificando possíveis duplicados..."
-                    : `${skipped} linha${skipped === 1 ? "" : "s"} ignorada${skipped === 1 ? "" : "s"} por falta de dados válidos.`}
-                </p>
-              )}
-            </>
-          )}
         </div>
+      </div>
 
-        <footer className="statement-import-actions">
-          <button
-            type="button"
-            className="ghost"
-            onClick={onClose}
-            disabled={importing}
-          >
-            {success ? "Concluir" : "Cancelar"}
-          </button>
-          <button
-            type="button"
-            className="primary"
-            onClick={() => void importSelected()}
-            disabled={
-              importing ||
-              parsing ||
-              checkingDuplicates ||
-              !accountId ||
-              selectedCount === 0
-            }
-          >
-            {importing
-              ? "Importando..."
-              : `Importar ${selectedCount || ""} lançamento${selectedCount === 1 ? "" : "s"}`.trim()}
-          </button>
-        </footer>
-      </section>
-    </div>
+      {accounts.length === 0 && (
+        <Notice tone="warning" title="Nenhuma conta cadastrada">
+          Crie pelo menos uma conta ou caixa antes de importar um extrato.
+        </Notice>
+      )}
+
+      {error && <Notice tone="error">{error}</Notice>}
+      {success && <Notice tone="success">{success}</Notice>}
+
+      {rows.length > 0 && (
+        <>
+          <MetricStrip label="Resumo da importação">
+            <Metric label="Selecionados" value={selectedCount} />
+            <Metric label="Entradas" value={money.format(totals.income)} />
+            <Metric label="Saídas" value={money.format(totals.expense)} />
+            <Metric label="Já existentes" value={checkingDuplicates ? "…" : duplicateCount} />
+          </MetricStrip>
+
+          <div className="table-scroll dialog-table">
+            <table>
+              <thead>
+                <tr>
+                  <th className="check-cell">
+                    <input
+                      type="checkbox"
+                      aria-label="Selecionar todos"
+                      checked={selectableRows.length > 0 && selectableRows.every((row) => row.selected)}
+                      disabled={selectableRows.length === 0 || importing}
+                      onChange={toggleAll}
+                    />
+                  </th>
+                  <th>Data</th>
+                  <th>Descrição</th>
+                  <th>Tipo</th>
+                  <th className="num">Valor</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((row) => (
+                  <tr key={row.id} className={row.duplicate ? "is-muted" : row.selected ? "is-selected" : undefined}>
+                    <td className="check-cell">
+                      <input
+                        type="checkbox"
+                        checked={row.selected}
+                        disabled={row.duplicate || importing}
+                        onChange={() => toggleRow(row.id)}
+                        aria-label={`Selecionar ${row.description}`}
+                      />
+                    </td>
+                    <td className="num-date">
+                      {new Date(row.date + "T12:00:00").toLocaleDateString("pt-BR")}
+                    </td>
+                    <td>
+                      <strong>{row.description}</strong>
+                      {row.duplicate && <> <Badge>Já existe nesta conta</Badge></>}
+                    </td>
+                    <td><Flow type={row.type} /></td>
+                    <td className={`amount ${row.type}`}>
+                      {flowMoney(row.type, row.amount)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+    </Dialog>
   );
 }
