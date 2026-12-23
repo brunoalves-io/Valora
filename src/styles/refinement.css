@@ -1,1 +1,177 @@
 /* Valora · operations: bank connections and reconciliation */
+
+/* --- 1. Bank connections ------------------------------------------------------------
+   One panel per institution, one line per account: name, balance, link and last movement
+   keep the same columns, so balances and links compare at a glance. */
+.bank-connection { container: bank / inline-size; }
+.bank-connection-header { display: flex; flex-wrap: wrap; align-items: center; gap: var(--valora-space-3) var(--valora-space-4); padding: var(--valora-space-5) var(--valora-space-6); }
+.bank-connection > .notice { margin: 0 var(--valora-space-6) var(--valora-space-5); }
+
+.bank-logo {
+  display: grid;
+  flex: none;
+  place-items: center;
+  overflow: hidden;
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: var(--valora-radius-md);
+  background-color: var(--valora-surface-sunken);
+  color: var(--valora-text);
+  font-size: var(--valora-text-section);
+  font-weight: var(--valora-weight-semibold);
+}
+.bank-logo > img { width: 100%; height: 100%; object-fit: contain; }
+.bank-logo > img:not([hidden]) + span { display: none; }
+
+.bank-institution { flex: 1 1 18rem; min-width: 0; }
+.bank-institution-title { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem var(--valora-space-3); }
+.bank-institution h2 { min-width: 0; font-size: var(--valora-text-section); line-height: 1.4; letter-spacing: -.01em; overflow-wrap: anywhere; }
+.bank-institution > p { margin-block-start: .125rem; color: var(--valora-muted); font-size: var(--valora-text-small); }
+/* Short facts in a row; the dot belongs to the fact that follows it. */
+:is(.bank-institution > p, .bank-account-copy > small) > span + span::before { content: "·"; margin-inline: .4375rem; }
+.bank-connection-actions { display: flex; flex-wrap: wrap; gap: var(--valora-space-2); }
+
+.bank-external-accounts > .empty-inline { padding: var(--valora-space-5) var(--valora-space-6); border-block-start: 1px solid var(--valora-border-subtle); }
+.bank-external-account {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--valora-space-3) var(--valora-space-8);
+  padding: var(--valora-space-4) var(--valora-space-6);
+  border-block-start: 1px solid var(--valora-border-subtle);
+}
+.bank-account-footer { display: contents; }
+:is(.bank-account-copy, .bank-account-balance, .bank-account-latest) { display: grid; align-content: start; min-width: 0; overflow-wrap: anywhere; }
+.bank-account-copy h3 { font-size: var(--valora-text-body); font-weight: var(--valora-weight-semibold); line-height: 1.45; }
+:is(.bank-account-copy, .bank-account-latest) > small, :is(.bank-account-balance, .bank-account-latest) > span { color: var(--valora-muted); font-size: var(--valora-text-small); }
+.bank-account-balance > strong { color: var(--valora-text-strong); font-size: var(--valora-text-lead); font-weight: var(--valora-weight-semibold); font-variant-numeric: tabular-nums; }
+.bank-account-balance > strong.is-negative { color: var(--valora-danger); }
+.bank-account-latest > strong { color: var(--valora-text); font-weight: var(--valora-weight-medium); }
+.bank-account-latest > small { font-variant-numeric: tabular-nums; }
+.bank-account-link { display: grid; align-content: start; gap: .375rem; min-width: 0; }
+.bank-link-status { display: flex; align-items: center; gap: .375rem; color: var(--valora-muted); font-size: var(--valora-text-small); font-weight: var(--valora-weight-medium); }
+.bank-link-status.linked { color: var(--valora-primary-ink); }
+.bank-link-status > svg { flex: none; width: 1rem; height: 1rem; }
+
+@container bank (min-width: 40rem) {
+  .bank-external-account { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container bank (min-width: 68rem) {
+  .bank-external-account { grid-template-columns: minmax(0, 1.2fr) minmax(11rem, .7fr) minmax(0, 1.1fr) minmax(0, 1.2fr); align-items: center; }
+  .bank-account-balance { text-align: end; }
+}
+
+/* --- 2. Reconciliation ----------------------------------------------------------------
+   Four numbered steps: account and source side by side, the loading action under both,
+   and the comparison below. The confirmation stays in sight while the list scrolls. */
+.reconciliation-header-actions { display: flex; flex-wrap: wrap; gap: var(--valora-space-2); }
+.reconciliation-header-actions > button { min-height: var(--valora-field-height); }
+
+.reconciliation-help > ol { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--valora-space-4) var(--valora-space-8); padding: 0; list-style: none; counter-reset: step; }
+.reconciliation-help li { display: grid; align-content: start; gap: .125rem; counter-increment: step; }
+.reconciliation-help strong { color: var(--valora-text-strong); }
+.reconciliation-help strong::before { content: counter(step) ". "; }
+.reconciliation-help span { color: var(--valora-muted); text-wrap: pretty; }
+
+.reconciliation-step { display: grid; grid-template-columns: 1.75rem minmax(0, 1fr); align-items: center; column-gap: var(--valora-space-3); min-width: 0; }
+.reconciliation-step > b { display: grid; grid-row: span 2; place-items: center; width: 1.75rem; height: 1.75rem; border-radius: 50%; background-color: var(--valora-surface-sunken); color: var(--valora-text); font-size: var(--valora-text-small); font-weight: var(--valora-weight-semibold); }
+.reconciliation-step > :is(strong, h2) { color: var(--valora-text-strong); font-size: var(--valora-text-body); font-weight: var(--valora-weight-semibold); line-height: 1.4; }
+.reconciliation-step > h2 { font-size: var(--valora-text-section); }
+.reconciliation-step > span { color: var(--valora-muted); font-size: var(--valora-text-small); overflow-wrap: anywhere; }
+
+.reconciliation-premium-setup { display: grid; grid-template-columns: minmax(17rem, 25rem) minmax(0, 1fr); gap: var(--valora-space-6) var(--valora-space-10); }
+:is(.reconciliation-account-column, .reconciliation-source-column) { display: grid; align-content: start; gap: var(--valora-space-4); min-width: 0; }
+.reconciliation-account-icon { display: grid; color: var(--valora-muted); }
+.reconciliation-account-icon > svg { width: 1.25rem; height: 1.25rem; }
+.reconciliation-account-select > select { font-weight: var(--valora-weight-medium); }
+
+.reconciliation-link-state { display: grid; grid-template-columns: 1.25rem minmax(0, 1fr); gap: var(--valora-space-2); }
+.reconciliation-link-state > span { display: grid; align-self: start; height: 1.3125rem; place-items: center; color: var(--valora-muted); }
+.reconciliation-link-state svg { width: 1.25rem; height: 1.25rem; }
+.reconciliation-link-state > div { display: grid; }
+.reconciliation-link-state strong { color: var(--valora-text); font-weight: var(--valora-weight-medium); }
+.reconciliation-link-state small { color: var(--valora-muted); font-size: var(--valora-text-small); text-wrap: pretty; }
+.reconciliation-link-state.connected > span { color: var(--valora-success); }
+
+.reconciliation-source-tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--valora-space-3); min-width: 0; margin: 0; padding: 0; border: 0; }
+.reconciliation-source-option {
+  display: grid;
+  grid-template-columns: 1.25rem minmax(0, 1fr) 1.25rem;
+  align-items: center;
+  gap: var(--valora-space-3);
+  min-height: 4.5rem;
+  padding: var(--valora-space-3) var(--valora-space-4);
+  border: 1px solid var(--valora-border-control);
+  border-radius: var(--valora-radius-md);
+  background-color: var(--valora-surface);
+  cursor: pointer;
+  transition: background-color var(--valora-duration-fast) var(--valora-ease), border-color var(--valora-duration-fast) var(--valora-ease);
+}
+.reconciliation-source-option:hover:not(:has(:disabled), .active) { border-color: var(--valora-muted); background-color: var(--valora-surface-hover); }
+.reconciliation-source-option.active { border-color: var(--valora-primary); background-color: var(--valora-surface-selected); box-shadow: inset 0 0 0 1px var(--valora-primary); }
+.reconciliation-source-option:has(:focus-visible) { outline: 2px solid var(--valora-focus-color); outline-offset: 2px; }
+.reconciliation-source-option:has(:disabled):not(.active) { border-color: var(--valora-border-strong); background-color: var(--valora-surface-soft); cursor: not-allowed; }
+.source-tab-icon { display: grid; color: var(--valora-muted); }
+.source-tab-icon > svg { width: 1.25rem; height: 1.25rem; }
+.reconciliation-source-option.active .source-tab-icon { color: var(--valora-primary-ink); }
+.reconciliation-source-option > span:nth-child(2) { display: grid; min-width: 0; }
+.reconciliation-source-option strong { color: var(--valora-text-strong); font-weight: var(--valora-weight-semibold); overflow-wrap: anywhere; }
+.reconciliation-source-option small { color: var(--valora-muted); font-size: var(--valora-text-small); overflow-wrap: anywhere; }
+.reconciliation-source-option > input { width: 1.25rem; height: 1.25rem; margin: 0; border: 1.5px solid var(--valora-muted); border-radius: 50%; background-color: var(--valora-surface); appearance: none; cursor: inherit; }
+.reconciliation-source-option > input:checked { border: 6px solid var(--valora-primary); }
+.reconciliation-source-option > input:focus-visible { outline: none; }
+.reconciliation-source-option > input:disabled:not(:checked) { border-color: var(--valora-border-control); background-color: var(--valora-surface-sunken); }
+
+.reconciliation-source-detail { display: flex; flex-wrap: wrap; grid-column: 1 / -1; align-items: center; gap: var(--valora-space-3) var(--valora-space-6); margin: 0 calc(var(--valora-space-6) * -1) calc(var(--valora-space-6) * -1); padding: var(--valora-space-4) var(--valora-space-6); border-block-start: 1px solid var(--valora-border); border-radius: 0 0 var(--valora-radius-lg) var(--valora-radius-lg); background-color: var(--valora-surface-soft); }
+.reconciliation-source-detail > .reconciliation-step { flex: 1 1 18rem; }
+.reconciliation-source-detail > .reconciliation-step > span { display: flex; align-items: center; gap: .375rem; }
+.source-detail-icon { display: grid; flex: none; }
+.source-detail-icon > svg { width: 1rem; height: 1rem; }
+.reconciliation-source-detail > button { flex: none; min-height: var(--valora-field-height); padding-inline: var(--valora-space-5); }
+
+.reconciliation-premium-empty { display: flex; align-items: center; gap: var(--valora-space-4); }
+.reconciliation-premium-empty > span { display: grid; flex: none; place-items: center; width: 2.75rem; height: 2.75rem; border-radius: var(--valora-radius-md); background-color: var(--valora-surface-sunken); color: var(--valora-muted); }
+.reconciliation-premium-empty svg { width: 1.5rem; height: 1.5rem; }
+.reconciliation-premium-empty strong { color: var(--valora-text-strong); font-size: var(--valora-text-lead); font-weight: var(--valora-weight-semibold); }
+.reconciliation-premium-empty p { max-width: 48rem; color: var(--valora-muted); text-wrap: pretty; }
+.reconciliation-premium-empty[data-state="error"] > span { background-color: var(--valora-danger-soft); color: var(--valora-danger); }
+.reconciliation-premium-empty:is([data-state="loading"], [data-state="account-loading"]) svg { animation: valora-pulse 1.4s ease-in-out infinite; }
+
+/* The automation acts on the list, so its state and settings live in the list's header. */
+.automation-button > svg:last-child { width: 1rem; height: 1rem; margin-inline-start: 0; transition: transform var(--valora-duration) var(--valora-ease); }
+.automation-button[aria-expanded="true"] > svg:last-child { transform: rotate(180deg); }
+.automation-body { display: grid; gap: var(--valora-space-3); padding: var(--valora-space-4) var(--valora-space-6); border-block: 1px solid var(--valora-border); background-color: var(--valora-surface-soft); }
+.automation-body > p { max-width: 48rem; color: var(--valora-muted); }
+.automation-facts { display: flex; flex-wrap: wrap; gap: var(--valora-space-2) var(--valora-space-6); font-size: var(--valora-text-small); }
+.automation-facts > div { display: flex; align-items: baseline; gap: .375rem; }
+.automation-facts dt { color: var(--valora-muted); }
+.automation-facts dd { order: -1; color: var(--valora-text-strong); font-size: var(--valora-text-body); font-weight: var(--valora-weight-semibold); font-variant-numeric: tabular-nums; }
+.automation-body .setting-row { min-height: 3.75rem; }
+.automation-body .setting-fields select { width: 6.5rem; }
+
+.reconciliation-situations, .reconciliation-filtered { flex-basis: 100%; color: var(--valora-muted); }
+.table-panel:has(> .reconciliation-list) { overflow: visible; }
+/* First lines meet: date, description, amount and badge sit on the line of the two selects. */
+.table-scroll .reconciliation-table td { padding-block-start: 1.0625rem; vertical-align: top; }
+.table-scroll .reconciliation-table td:is(.cell-category, .cell-decision) { padding-block-start: .625rem; }
+.table-scroll .reconciliation-table td:last-child { padding-block-start: 1rem; }
+.reconciliation-table .cell-movement { min-width: 12rem; overflow-wrap: anywhere; }
+.reconciliation-table .cell-movement > strong { font-weight: var(--valora-weight-medium); }
+.reconciliation-table .cell-subtitle > .flow { justify-content: flex-end; }
+.reconciliation-table .cell-category { width: 15rem; min-width: 12rem; }
+.reconciliation-table .cell-decision { width: 23rem; min-width: 14.5rem; }
+.reconciliation-table .cell-decision > .cell-muted { display: block; padding-block-start: .4375rem; }
+.reconciliation-table :is(.cell-category, .cell-decision) > .cell-subtitle { margin-block-start: .25rem; text-wrap: pretty; }
+.reconciliation-table .cell-category > .cell-subtitle { display: flex; flex-wrap: wrap; gap: 0 var(--valora-space-3); }
+.link-button { color: var(--valora-primary-ink); font-size: inherit; font-weight: var(--valora-weight-semibold); border-radius: .25rem; }
+.link-button:hover:not(:disabled) { text-decoration: underline; text-underline-offset: .1875rem; }
+.save-bar.reconciliation-confirm { margin: 0; border-block-start: 1px solid var(--valora-border); }
+
+@media (max-width: 1180px) {
+  .reconciliation-premium-setup { grid-template-columns: minmax(0, 1fr); }
+  .reconciliation-help > ol { grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); }
+}
+@media (max-width: 760px) { .reconciliation-source-tabs { grid-template-columns: minmax(0, 1fr); } }
+@media (forced-colors: active) {
+  .reconciliation-source-option > input { appearance: auto; }
+  .reconciliation-source-option:has(:focus-visible) { outline-color: Highlight; }
+}

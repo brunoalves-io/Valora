@@ -165,6 +165,7 @@ details.disclosure[open] > summary::before { transform: rotate(45deg) translate(
   .metrics:has(> :nth-child(5)) > .metric[data-lead] .metric-value { margin-block: .125rem 0; font-size: 1.75rem; line-height: 1.12; }
 }
 @container metrics (max-width: 46rem) {
+  .metrics:has(> :nth-child(4):last-child) > .metric { flex-basis: 40%; }
   .metric { flex-basis: 10.5rem; padding-inline: var(--valora-space-5); }
   .metric[data-lead] .metric-value { margin-block: .125rem 0; font-size: 1.75rem; line-height: 1.12; }
 }
@@ -185,6 +186,7 @@ details.disclosure[open] > summary::before { transform: rotate(45deg) translate(
 .toolbar label:has(> select) { display: flex; align-items: center; gap: var(--valora-space-3); color: var(--valora-muted); }
 .toolbar :is(label, .toolbar-group) > select { width: auto; min-width: 12rem; max-width: 20rem; }
 .search-field { width: 22rem; max-width: 100%; }
+@media (max-width: 1440px) { .search-field { width: 16rem; } }
 
 .segmented {
   display: inline-flex;
@@ -430,7 +432,7 @@ details.disclosure[open] > summary::before { transform: rotate(45deg) translate(
 .setting-fields .input-group { width: 8.5rem; min-height: var(--valora-control-height); }
 .setting-fields .input-group > input { min-height: var(--valora-control-height); }
 /* Long forms keep the main action and its result in sight. */
-.save-bar { position: sticky; inset-block-end: 0; z-index: 3; display: grid; gap: var(--valora-space-3); margin: 0 calc(var(--valora-space-6) * -1) calc(var(--valora-space-6) * -1); padding: var(--valora-space-4) var(--valora-space-6); border-block-start: 1px solid var(--valora-border); border-radius: 0 0 var(--valora-radius-lg) var(--valora-radius-lg); background-color: var(--valora-surface); }
+.save-bar { position: sticky; inset-block-end: 0; z-index: 3; display: grid; gap: var(--valora-space-3); margin: 0 calc(var(--valora-space-6) * -1) calc(var(--valora-space-6) * -1); padding: var(--valora-space-4) var(--valora-space-6); border-block-start: 1px solid var(--valora-border); border-radius: 0 0 var(--valora-radius-lg) var(--valora-radius-lg); background-color: var(--valora-surface); box-shadow: 0 -.625rem 1rem -.875rem rgb(15 27 45 / 22%); }
 /* Figures that add up, with the result last. */
 .sum-list { display: grid; justify-self: end; gap: var(--valora-space-1); width: min(100%, 20rem); font-variant-numeric: tabular-nums; }
 .sum-list--full { width: 100%; }
