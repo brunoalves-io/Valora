@@ -189,7 +189,7 @@ body::before {
 }
 
 /* --- 5. Dark glass surfaces ------------------------------------------------ */
-.executive-insights-panel, .monthly-ai-panel, .ai-panel, .account-total-card {
+.executive-insights-panel, .monthly-ai-panel, .account-total-card {
   border: 1px solid var(--glass-dark-stroke) !important;
   border-radius: var(--glass-radius) !important;
   background:
@@ -330,18 +330,12 @@ td button.primary:hover:not(:disabled) { background: rgb(29 122 85 / 10%); }
   backdrop-filter: none;
   box-shadow: var(--glass-shadow) !important;
 }
-.ai-message.user .ai-message-bubble, .ai-message-user .ai-message-bubble {
-  background: var(--glass-action);
-  color: #fff;
-  border-radius: 1.125rem 1.125rem .375rem 1.125rem;
-}
 .ai-composer textarea, .ai-chat textarea { border-radius: 1rem; }
 .ai-welcome-mark {
   border-radius: 1rem;
   background: linear-gradient(160deg, rgb(73 195 144 / 22%), rgb(96 170 255 / 16%));
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 90%), 0 8px 24px -8px rgb(29 122 85 / 35%);
 }
-.ai-operation-card { border-radius: var(--glass-radius-sm); }
 
 /* --- 14. Sign-in and onboarding -------------------------------------------- */
 .auth-hero, .onboarding-side {
@@ -463,7 +457,6 @@ td button.primary:hover:not(:disabled) { background: rgb(29 122 85 / 10%); }
   stroke-width: 2;
   stroke-linecap: round;
 }
-.button-icon svg { width: 1rem; height: 1rem; }
 
 /* --- 16. Fallbacks ----------------------------------------------------------- */
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
@@ -578,7 +571,7 @@ td button.primary:hover:not(:disabled) { background: rgb(29 122 85 / 10%); }
 /* Tables: actions never wrap into a second line; identifiers never break. */
 .workspace td .record-actions { flex-wrap: nowrap; white-space: nowrap; gap: .25rem; }
 .workspace td.nowrap { white-space: nowrap; }
-.workspace td .proposal-actions { flex-wrap: wrap; justify-content: flex-end; row-gap: .375rem; }
+.workspace td .proposal-actions { flex-wrap: wrap; row-gap: .375rem; }
 .workspace .proposal-convert input { width: 9.5rem; }
 .card-bill-hint { padding: 0; border: 0; background: none; color: var(--valora-muted); font-size: var(--valora-text-small); font-weight: 500; }
 
@@ -707,7 +700,6 @@ td button.primary:hover:not(:disabled) { background: rgb(29 122 85 / 10%); }
 }
 /* Proposals: the table fits the content column; actions wrap inside their cell. */
 .workspace .proposals-table { min-width: 56rem; }
-.workspace .proposals-table td:last-child { min-width: 15rem; }
 .workspace td .proposal-actions { justify-content: flex-start; column-gap: .25rem; }
 /* Every single-value select shows its chevron, even where a legacy rule resets `background`. */
 .workspace select:not([multiple]):not([size]) {
@@ -871,7 +863,6 @@ td button.primary:hover:not(:disabled) { background: rgb(29 122 85 / 10%); }
    band and the side rail: a tinted flow medallion and pills carry the state. */
 .ai-action-history-list, .ai-conversation-list { align-content: start; }
 .ai-action-history-item {
-  grid-template-columns: 2.25rem minmax(0, 1fr) auto;
   gap: .75rem;
   min-height: 3.5rem;
   padding: .625rem .75rem;
@@ -1207,7 +1198,7 @@ td button.primary:hover:not(:disabled) { background: rgb(29 122 85 / 10%); }
 /* Dark glass panels paint their fill as a ~95% opaque gradient; a matching solid
    background-color underneath changes nothing visually but lets contrast checks
    that only read background-color (verify-polish-checks.mjs) see the real surface. */
-.executive-insights-panel, .monthly-ai-panel, .ai-panel, .account-total-card { background-color: var(--valora-sidebar) !important; }
+.executive-insights-panel, .monthly-ai-panel, .account-total-card { background-color: var(--valora-sidebar) !important; }
 /* Reconciliation targets required at 44px by scripts/verify-icon-accessibility.mjs
    (system.css trims primary/ghost buttons and this select to 40px). */
 .workspace .reconciliation-header-actions > button,

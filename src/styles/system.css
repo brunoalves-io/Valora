@@ -7,13 +7,11 @@
    ========================================================================== */
 
 /* --- 1. Foundation ------------------------------------------------------- */
-html { background: var(--valora-bg); }
 body {
   font-family: var(--valora-font);
   font-size: var(--valora-text-body);
   line-height: var(--valora-leading);
   color: var(--valora-text);
-  background: var(--valora-bg);
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
   font-feature-settings: "kern" 1;
@@ -27,7 +25,6 @@ td, .amount, [class*="-amount"], [class*="-value"], [class*="-balance"],
 /* Calm workspace: flat background (no decorative glow) and a proportionate
    measure on 2560/3440 monitors instead of stretching grids indefinitely. */
 .workspace {
-  background: var(--valora-bg);
   padding: var(--valora-space-8) clamp(1.5rem, 2.6vw, 3rem) var(--valora-space-12);
 }
 .workspace > *, .workspace > .workspace-content { max-width: var(--valora-content-max); }
@@ -41,11 +38,6 @@ td, .amount, [class*="-amount"], [class*="-value"], [class*="-balance"],
 .page-header h1 {
   margin: 0 0 var(--valora-space-1);
   font-family: var(--valora-font-display);
-  font-size: var(--valora-text-title);
-  font-weight: var(--valora-weight-semibold);
-  line-height: var(--valora-leading-tight);
-  letter-spacing: -.02em;
-  color: var(--valora-text-strong);
 }
 .page-header p:not(.eyebrow) {
   max-width: 72ch;
@@ -80,10 +72,6 @@ td, .amount, [class*="-amount"], [class*="-value"], [class*="-balance"],
 
 /* Depth through tone, not decoration: dark executive surfaces become one solid
    navy step above the sidebar; light feature surfaces lose ornamental gradients. */
-.executive-insights-panel, .monthly-ai-panel, .ai-panel {
-  background: var(--valora-sidebar-raised);
-  border-color: #2a3b53;
-}
 :is(.executive-insights-panel, .monthly-ai-panel, .ai-panel) :is(h2, h3) { color: #f5f8fc; }
 :is(.executive-insights-panel, .monthly-ai-panel, .ai-panel) p { color: #bdc9d8; }
 .ai-messages, .ai-welcome-mark, .company-logo-preview, .onboarding-ready-note,
@@ -94,8 +82,8 @@ td, .amount, [class*="-amount"], [class*="-value"], [class*="-balance"],
 .reconciliation-source-tabs > button.active { background-image: none; background-color: var(--valora-surface); }
 
 /* Charts: flat, precise fills; the series colours are the semantic tokens. */
-.bar, .executive-bar.income, .monthly-history-bars i.income { background: var(--valora-brand-green); }
-.bar.negative, .executive-bar.expense, .monthly-history-bars i.expense { background: var(--valora-expense); }
+.executive-bar.income, .monthly-history-bars i.income { background: var(--valora-brand-green); }
+.executive-bar.expense, .monthly-history-bars i.expense { background: var(--valora-expense); }
 .monthly-history-bars i.expense { opacity: .9; }
 .panel { padding: var(--valora-space-6); }
 .panel.table-panel, .table-panel { padding: 0; overflow: hidden; border-radius: var(--valora-radius-lg); }
@@ -103,9 +91,7 @@ td, .amount, [class*="-amount"], [class*="-value"], [class*="-balance"],
 .panel-title h2, .panel h2, .panel > header h2 {
   font-family: var(--valora-font-display);
   font-size: var(--valora-text-section);
-  font-weight: var(--valora-weight-semibold);
   line-height: 1.35;
-  letter-spacing: -.01em;
   color: var(--valora-text-strong);
 }
 .panel h3 { font-size: var(--valora-text-body-lg); font-weight: var(--valora-weight-semibold); color: var(--valora-text-strong); }
@@ -113,7 +99,7 @@ td, .amount, [class*="-amount"], [class*="-value"], [class*="-balance"],
 
 /* KPI tiles: label → value → context, always in that order and weight. */
 .metrics, .compact-metrics { gap: var(--valora-space-4); }
-.metric-card { padding: var(--valora-space-5); min-width: 0; }
+.metric-card { min-width: 0; }
 .metric-card > span {
   display: block;
   color: var(--valora-muted);
@@ -125,10 +111,6 @@ td, .amount, [class*="-amount"], [class*="-value"], [class*="-balance"],
   display: block;
   margin: var(--valora-space-2) 0 var(--valora-space-1);
   font-family: var(--valora-font-display);
-  font-size: var(--valora-text-metric);
-  font-weight: var(--valora-weight-semibold);
-  line-height: 1.15;
-  letter-spacing: -.02em;
   color: var(--valora-text-strong);
   overflow-wrap: anywhere;
 }
@@ -159,14 +141,6 @@ button.primary, button.ghost, .confirm-dialog-cancel, .confirm-dialog-confirm,
     box-shadow var(--valora-duration-fast) var(--valora-ease),
     transform var(--valora-duration-fast) var(--valora-ease);
 }
-button.primary, .confirm-dialog-confirm--primary, .app-update-install {
-  border: 1px solid transparent;
-  background: var(--valora-action);
-  color: var(--valora-on-action);
-  box-shadow: var(--valora-shadow-xs), inset 0 1px 0 rgb(255 255 255 / 8%);
-}
-button.primary:hover:not(:disabled), .confirm-dialog-confirm--primary:hover:not(:disabled),
-.app-update-install:hover:not(:disabled) { background: var(--valora-action-hover); box-shadow: var(--valora-shadow-sm); }
 button.primary:active:not(:disabled), .confirm-dialog-confirm--primary:active:not(:disabled) { background: var(--valora-action-pressed); box-shadow: none; }
 button.ghost, .confirm-dialog-cancel, .help-drawer-close, .app-update-later {
   border: 1px solid var(--valora-border-control);
@@ -182,11 +156,6 @@ button.ghost:hover:not(:disabled), .confirm-dialog-cancel:hover:not(:disabled),
 }
 button.ghost:active:not(:disabled) { background: var(--valora-surface-sunken); box-shadow: none; }
 button.ghost.active { border-color: var(--valora-primary); background: var(--valora-surface-selected); color: var(--valora-primary-ink); }
-.confirm-dialog-confirm.confirm-dialog-confirm--danger {
-  border: 1px solid transparent;
-  background: var(--valora-danger);
-  color: #ffffff;
-}
 .confirm-dialog-confirm.confirm-dialog-confirm--danger:hover:not(:disabled) { background: var(--valora-danger-hover); }
 button:not(:disabled):active { transform: translateY(.5px); }
 button:disabled, button[aria-disabled="true"] { opacity: .5; cursor: not-allowed; box-shadow: none; }
@@ -199,7 +168,6 @@ button.table-action {
   min-height: var(--valora-control-height-sm);
   padding: var(--valora-space-1) var(--valora-space-3);
   border: 1px solid transparent;
-  border-radius: var(--valora-radius-sm);
   background: transparent;
   color: var(--valora-primary-ink);
   font-size: var(--valora-text-small);
@@ -218,16 +186,13 @@ button.table-action.danger:hover:not(:disabled), button.table-action.danger-acti
 /* --- 5. Forms ------------------------------------------------------------ */
 /* One field anatomy: label (13/600) · control (44px, 14px) · helper/error (13). */
 label { color: var(--valora-text); }
-.auth-card label, .company-form label, .transaction-form label, .simple-form label, [class*="-form"] label {
+.auth-card label, .transaction-form label, .simple-form label, [class*="-form"] label {
   font-size: var(--valora-text-small);
   font-weight: var(--valora-weight-semibold);
   color: var(--valora-text);
   gap: var(--valora-space-1);
 }
-.auth-card input, .company-form input,
-.workspace input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]),
-.workspace select, .workspace textarea,
-:is(.ai-transaction-dialog, .transaction-organizer-dialog, .statement-import-dialog, .categorization-rules-dialog) :is(input:not([type="checkbox"]):not([type="radio"]):not([type="file"]), select, textarea) {
+.auth-card input, .workspace input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]), .workspace select, .workspace textarea, :is(.ai-transaction-dialog, .transaction-organizer-dialog, .statement-import-dialog, .categorization-rules-dialog) :is(input:not([type="checkbox"]):not([type="radio"]):not([type="file"]), select, textarea) {
   min-height: var(--valora-control-height);
   padding: var(--valora-space-2) var(--valora-space-3);
   border: 1px solid var(--valora-border-strong);
@@ -241,7 +206,7 @@ label { color: var(--valora-text); }
 }
 .workspace textarea { min-height: 6rem; resize: vertical; }
 .workspace :is(input, select, textarea):hover:not(:disabled):not(:focus) { border-color: var(--valora-muted); }
-.workspace :is(input, select, textarea):focus, .auth-card input:focus, .company-form input:focus {
+.workspace :is(input, select, textarea):focus, .auth-card input:focus {
   border-color: var(--valora-primary);
   box-shadow: var(--valora-focus);
   outline: none;
@@ -327,7 +292,6 @@ td.right, th.right, .amount { text-align: right; white-space: nowrap; font-varia
   min-height: 1.5rem;
   padding: .125rem var(--valora-space-2);
   border: 1px solid transparent;
-  border-radius: var(--valora-radius-pill);
   font-size: var(--valora-text-caption);
   font-weight: var(--valora-weight-semibold);
   line-height: 1.3;
@@ -380,8 +344,6 @@ td.right, th.right, .amount { text-align: right; white-space: nowrap; font-varia
   min-height: 12rem;
   padding: var(--valora-space-8) var(--valora-space-6);
   border: 1px dashed var(--valora-border);
-  border-radius: var(--valora-radius-lg);
-  background: var(--valora-surface-soft);
   color: var(--valora-muted);
   text-align: center;
   font-size: var(--valora-text-body);
@@ -394,23 +356,12 @@ td.right, th.right, .amount { text-align: right; white-space: nowrap; font-varia
 /* --- 10. Modals ---------------------------------------------------------- */
 /* One overlay, one surface, one header/footer rhythm. Large dialogs scroll
    inside their body and never exceed the viewport. */
-.confirm-dialog-backdrop, .ai-transaction-backdrop, .transaction-organizer-backdrop,
-.statement-import-backdrop, .categorization-rules-backdrop, .app-update-backdrop,
-.command-palette-backdrop, .help-drawer-backdrop {
-  background: var(--valora-overlay);
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
-}
 .confirm-dialog, .ai-transaction-dialog, .transaction-organizer-dialog, .statement-import-dialog,
 .categorization-rules-dialog, .app-update-dialog, .command-palette, .help-drawer {
-  border: 1px solid var(--valora-border);
-  background: var(--valora-surface);
   color: var(--valora-text);
-  box-shadow: var(--valora-shadow-lg);
 }
 .confirm-dialog, .ai-transaction-dialog, .transaction-organizer-dialog, .statement-import-dialog,
 .categorization-rules-dialog, .app-update-dialog, .command-palette {
-  border-radius: var(--valora-radius-xl);
   max-height: calc(100dvh - 3rem);
 }
 :is(.ai-transaction-header, .transaction-organizer-header, .statement-import-header, .categorization-rules-header) {
@@ -435,8 +386,6 @@ td.right, th.right, .amount { text-align: right; white-space: nowrap; font-varia
 :is(.ai-transaction-actions, .transaction-organizer-actions, .statement-import-actions, .app-update-actions, .confirm-dialog-actions) {
   gap: var(--valora-space-2);
   padding: var(--valora-space-4) var(--valora-space-6);
-  border-top: 1px solid var(--valora-border);
-  background: var(--valora-surface-soft);
 }
 :is(.transaction-organizer-close, .statement-import-close, .categorization-rules-close) {
   display: inline-grid;
@@ -458,8 +407,7 @@ td.right, th.right, .amount { text-align: right; white-space: nowrap; font-varia
 }
 .confirm-dialog-copy p, .confirm-dialog-warning p { font-size: var(--valora-text-body); color: var(--valora-muted); }
 .confirm-dialog-kicker { font-size: var(--valora-text-small); letter-spacing: .01em; text-transform: none; }
-.command-palette-item { border-radius: var(--valora-radius-sm); }
-.command-palette-item.active { background: var(--valora-surface-selected); color: var(--valora-primary-ink); }
+.command-palette-item.active { color: var(--valora-primary-ink); }
 kbd {
   display: inline-block;
   min-width: 1.5em;
@@ -478,7 +426,6 @@ kbd {
 /* --- 11. Sidebar --------------------------------------------------------- */
 /* Groups read as groups: quieter section labels, tighter item rhythm inside
    a group, more air between groups. Active state = tint + accent bar + weight. */
-.sidebar { background: var(--valora-sidebar); border-right: 1px solid var(--valora-sidebar-border); }
 .nav-section { margin-bottom: var(--valora-space-5); }
 .nav-section:last-child { margin-bottom: var(--valora-space-2); }
 .nav-section-items { gap: 2px; }
@@ -493,36 +440,22 @@ kbd {
 .nav-item, .settings {
   position: relative;
   min-height: 2.5rem;
-  border-radius: var(--valora-radius-sm);
   color: var(--valora-sidebar-text);
-  transition: background-color var(--valora-duration-fast) var(--valora-ease), color var(--valora-duration-fast) var(--valora-ease);
 }
-.nav-item:hover:not(:disabled), .settings:hover { background: var(--valora-sidebar-hover); color: #ffffff; }
+.nav-item:hover:not(:disabled), .settings:hover { color: #ffffff; }
 .nav-item.active, .settings.active {
-  background: rgb(73 195 144 / 13%);
   color: #ffffff;
-  box-shadow: none;
 }
 .nav-item.active::before, .settings.active::before {
   content: "";
   position: absolute;
-  left: -.5rem;
-  top: .625rem;
-  bottom: .625rem;
-  width: 3px;
-  border-radius: 0 3px 3px 0;
-  background: var(--valora-brand-green);
 }
 .nav-item.active .nav-label, .settings.active .nav-label { font-weight: var(--valora-weight-semibold); }
 .nav-item.active .nav-icon, .settings.active .nav-icon { color: var(--valora-brand-green); }
 .nav-alert-badge { background: var(--valora-danger); color: #ffffff; border-radius: var(--valora-radius-pill); }
-.sidebar-command-trigger { background: rgb(255 255 255 / 4%); border-color: #34465f; }
-.sidebar-command-trigger:hover { background: rgb(255 255 255 / 7%); border-color: #4d607b; color: #ffffff; }
-.sidebar-command-trigger kbd, .sidebar-help-shortcut { border-color: #40526a; border-bottom-width: 1px; background: transparent; color: var(--valora-sidebar-text); }
-.company-switcher-trigger { background: rgb(255 255 255 / 4%); border-color: #34465f; }
-.company-switcher-trigger:hover, .company-switcher-trigger.open { background: rgb(255 255 255 / 7%); border-color: #5a6f8c; }
+.sidebar-command-trigger:hover { color: #ffffff; }
+.sidebar-command-trigger kbd, .sidebar-help-shortcut { border-bottom-width: 1px; color: var(--valora-sidebar-text); }
 .sidebar-collapsed .nav-item.active::before, .sidebar-collapsed .settings.active::before { left: -.5rem; }
-@media (max-width: 900px) { .nav-item.active::before, .settings.active::before { left: -.5rem; } }
 
 /* --- 12. Focus, motion, contrast modes ----------------------------------- */
 :is(button, a, input, select, textarea, summary, [tabindex]):focus-visible {
@@ -580,29 +513,22 @@ kbd {
 
 /* --- 15. Valora IA ------------------------------------------------------- */
 /* History lists stack from the top instead of distributing rows over the column. */
-.ai-conversation-list { align-content: start; grid-auto-rows: max-content; gap: 2px; }
+.ai-conversation-list { grid-auto-rows: max-content; gap: 2px; }
 .ai-conversation-open { border-radius: var(--valora-radius-sm); }
 /* An answer is text; an operation is a form awaiting a decision. Proposed
    operations get a warning rail, tinted header and explicit label so they can
    never be mistaken for a normal reply. Text labels carry the state, not colour. */
 .ai-operation-card {
   position: relative;
-  border: 1px solid var(--valora-border);
-  border-radius: var(--valora-radius-lg);
-  background: var(--valora-surface);
-  box-shadow: var(--valora-shadow-sm);
 }
 .ai-operation-card::before { content: ""; position: absolute; inset: 0 auto 0 0; width: 3px; background: var(--valora-border-strong); }
-.ai-operation-card.proposed { border-color: rgb(128 88 19 / 28%); }
 .ai-operation-card.proposed::before { background: #c58a1c; }
-.ai-operation-card.proposed .ai-operation-card-header { background: var(--valora-warning-soft); }
 .ai-operation-card.confirmed::before { background: var(--valora-brand-green); }
 .ai-operation-card.failed { border-color: rgb(168 47 65 / 24%); }
 .ai-operation-card.failed::before { background: var(--valora-danger); }
-.ai-operation-card.cancelled { opacity: 1; background: var(--valora-surface-soft); }
-.ai-operation-kicker { color: var(--valora-warning); font-size: var(--valora-text-small); font-weight: var(--valora-weight-semibold); letter-spacing: .01em; text-transform: none; }
+.ai-operation-card.cancelled { opacity: 1; }
+.ai-operation-kicker { text-transform: none; }
 .ai-operation-card.confirmed .ai-operation-kicker { color: var(--valora-primary-ink); }
-.ai-operation-card-header h3 { font-size: var(--valora-text-body-lg); color: var(--valora-text-strong); }
 .ai-operation-card-footer { border-top: 1px solid var(--valora-border); background: var(--valora-surface-soft); }
 
 /* Month labels: "dez de 26" → "Dez de 26" (capitalize would also raise "De"). */
@@ -611,8 +537,7 @@ kbd {
 
 /* --- 16. Icons ----------------------------------------------------------- */
 /* One stroke family (24px grid, 1.8 stroke) sized optically per context. */
-.button-icon { display: inline-grid; place-items: center; width: 1rem; height: 1rem; flex: 0 0 1rem; }
-.button-icon svg { width: 1rem; height: 1rem; }
+.button-icon { width: 1rem; height: 1rem; flex: 0 0 1rem; }
 .executive-radar-clear i svg, .executive-ai-box-head > span svg { width: 1.125rem; height: 1.125rem; }
 .ai-welcome-mark svg { width: 1.5rem; height: 1.5rem; }
 .onboarding-ready-note > div:first-child svg { width: 1.25rem; height: 1.25rem; }
@@ -620,10 +545,8 @@ kbd {
 
 /* --- 17. Authentication --------------------------------------------------- */
 /* The brand panel is one calm navy plane; the form card is the focus. */
-.auth-hero { background: var(--valora-sidebar); }
 .auth-hero .eyebrow { color: var(--valora-brand-green) !important; font-size: var(--valora-text-body); }
 .auth-hero h1 { letter-spacing: -.03em; }
-.auth-card { border: 1px solid var(--valora-border); border-radius: var(--valora-radius-xl); box-shadow: var(--valora-shadow-md); }
 .auth-card button.primary, .auth-submit { min-height: var(--valora-control-height); background: var(--valora-action); color: var(--valora-on-action); }
 
 /* Composite fields: the wrapper is the visible control, the inner input is bare. */
@@ -634,7 +557,6 @@ kbd {
   outline: none;
   background-color: transparent;
 }
-.workspace .reconciliation-account-select select { min-height: 2.5rem; }
 .workspace :is(.reconciliation-account-select, .reconciliation-search, .scenario-money-input) {
   border-color: var(--valora-border-strong);
   border-radius: var(--valora-radius-sm);
@@ -645,11 +567,10 @@ kbd {
 }
 
 /* --- 18. Dark cards (credit cards) --------------------------------------- */
-.credit-card-card { background: var(--valora-sidebar-raised); border-color: #2a3b53; }
 .credit-card-footer { display: grid; gap: var(--valora-space-2); align-items: center; }
 .credit-card-footer .record-actions { display: flex; flex-wrap: wrap; gap: var(--valora-space-1); }
 .credit-card-card button.table-action { color: #dbe5f1; }
-.credit-card-card button.table-action:hover:not(:disabled) { background: rgb(255 255 255 / 8%); border-color: rgb(255 255 255 / 12%); color: #ffffff; }
+.credit-card-card button.table-action:hover:not(:disabled) { border-color: rgb(255 255 255 / 12%); color: #ffffff; }
 .credit-card-card button.table-action.danger { color: #ff9cab; }
 .credit-card-card button.table-action.danger:hover:not(:disabled) { background: rgb(255 156 171 / 12%); color: #ffbdc6; }
 
@@ -659,12 +580,9 @@ kbd {
 td button.primary {
   min-height: var(--valora-control-height-sm);
   border: 1px solid rgb(29 122 85 / 35%);
-  background: var(--valora-surface);
-  color: var(--valora-primary-ink);
-  box-shadow: none;
   font-size: var(--valora-text-small);
 }
-td button.primary:hover:not(:disabled) { background: var(--valora-surface-selected); border-color: var(--valora-action); color: var(--valora-action-hover); box-shadow: none; }
+td button.primary:hover:not(:disabled) { border-color: var(--valora-action); color: var(--valora-action-hover); box-shadow: none; }
 
 /* ── 20 · Second pass: glyph icons, card actions, filters, dark headings ───── */
 /* Vector status marks replace text glyphs (✓ × ↘ !) and inherit their container colour. */
