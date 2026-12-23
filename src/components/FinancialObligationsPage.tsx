@@ -1,6 +1,7 @@
 // TSX · FinancialObligationsPage.tsx · payables and receivables share this screen · React
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useCompany } from "../contexts/CompanyContext";
+import { localDate, settledNow } from "../lib/dates";
 import { supabase } from "../lib/supabase";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { DateInput } from "./DateInput";
@@ -60,7 +61,7 @@ export function FinancialObligationsPage({ type }: { type: ObligationType }) {
   const [form, setForm] = useState({
     description: "",
     amount: "",
-    due_date: new Date().toISOString().slice(0, 10),
+    due_date: localDate(),
     status: "pending" as "pending" | "paid",
     account_id: "",
     category_id: "",
@@ -142,7 +143,7 @@ export function FinancialObligationsPage({ type }: { type: ObligationType }) {
     void load();
   }, [activeCompany?.id, type]);
 
-  const today = new Date().toISOString().slice(0, 10);
+  const today = localDate();
 
   const summary = useMemo(() => {
     const pending = items.filter((item) => item.status === "pending");
@@ -202,7 +203,7 @@ export function FinancialObligationsPage({ type }: { type: ObligationType }) {
       amount,
       due_date: form.due_date,
       status: form.status,
-      paid_at: form.status === "paid" ? new Date().toISOString() : null,
+      paid_at: form.status === "paid" ? settledNow() : null,
       account_id: form.account_id || null,
       category_id: form.category_id || null,
       cost_center_id: form.cost_center_id || null,
@@ -218,7 +219,7 @@ export function FinancialObligationsPage({ type }: { type: ObligationType }) {
     setForm({
       description: "",
       amount: "",
-      due_date: new Date().toISOString().slice(0, 10),
+      due_date: localDate(),
       status: "pending",
       account_id: accounts[0]?.id ?? "",
       category_id: "",
@@ -246,7 +247,7 @@ export function FinancialObligationsPage({ type }: { type: ObligationType }) {
       .from("transactions")
       .update({
         status: "paid",
-        paid_at: new Date().toISOString(),
+        paid_at: settledNow(),
         account_id: settlementAccountId,
       })
       .eq("id", item.id);

@@ -22,6 +22,7 @@ import {
   type OrganizerTransaction,
 } from "./TransactionOrganizerDialog";
 import { useCompany } from "../contexts/CompanyContext";
+import { localDate, settledNow } from "../lib/dates";
 import { supabase } from "../lib/supabase";
 import { getDeleteErrorMessage } from "../lib/deleteErrors";
 
@@ -83,7 +84,7 @@ export function TransactionsPage() {
     type: "expense" as "income" | "expense",
     description: "",
     amount: "",
-    due_date: new Date().toISOString().slice(0, 10),
+    due_date: localDate(),
     installments: "1",
     status: "pending" as "pending" | "paid",
     account_id: "",
@@ -267,7 +268,7 @@ export function TransactionsPage() {
       type: "expense",
       description: "",
       amount: "",
-      due_date: new Date().toISOString().slice(0, 10),
+      due_date: localDate(),
       installments: "1",
       status: "pending",
       account_id: accounts[0]?.id ?? "",
@@ -286,7 +287,7 @@ export function TransactionsPage() {
       type: "expense",
       description: "",
       amount: "",
-      due_date: new Date().toISOString().slice(0, 10),
+      due_date: localDate(),
       installments: "1",
       status: "pending",
       account_id: accounts[0]?.id ?? "",
@@ -402,7 +403,7 @@ export function TransactionsPage() {
           status: form.status,
           paid_at:
             form.status === "paid"
-              ? current?.paid_at ?? new Date().toISOString()
+              ? current?.paid_at ?? settledNow()
               : null,
           account_id: form.account_id || null,
           category_id: form.category_id || null,
@@ -445,7 +446,7 @@ export function TransactionsPage() {
         amount,
         due_date: form.due_date,
         status: form.status,
-        paid_at: form.status === "paid" ? new Date().toISOString() : null,
+        paid_at: form.status === "paid" ? settledNow() : null,
         account_id: form.account_id || null,
         category_id: form.category_id || null,
         cost_center_id: form.cost_center_id || null,

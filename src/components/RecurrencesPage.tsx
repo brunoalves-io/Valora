@@ -18,6 +18,7 @@ import {
   Segmented,
 } from "./ui";
 import { useCompany } from "../contexts/CompanyContext";
+import { localDate, localDateIn } from "../lib/dates";
 import { supabase } from "../lib/supabase";
 import { getDeleteErrorMessage } from "../lib/deleteErrors";
 
@@ -70,16 +71,6 @@ function parseMoney(value: string) {
   return Number(clean);
 }
 
-function todayIso() {
-  return new Date().toISOString().slice(0, 10);
-}
-
-function horizonIso(days = 90) {
-  const date = new Date();
-  date.setDate(date.getDate() + days);
-  return date.toISOString().slice(0, 10);
-}
-
 export function RecurrencesPage() {
   const { activeCompany } = useCompany();
   const [rules, setRules] = useState<RecurringRule[]>([]);
@@ -101,7 +92,7 @@ export function RecurrencesPage() {
     amount: "",
     frequency: "monthly" as Frequency,
     interval_count: "1",
-    start_date: todayIso(),
+    start_date: localDate(),
     end_date: "",
     account_id: "",
     category_id: "",
@@ -231,7 +222,7 @@ export function RecurrencesPage() {
       amount: "",
       frequency: "monthly",
       interval_count: "1",
-      start_date: todayIso(),
+      start_date: localDate(),
       end_date: "",
       account_id: "",
       category_id: "",
@@ -251,7 +242,7 @@ export function RecurrencesPage() {
       amount: "",
       frequency: "monthly",
       interval_count: "1",
-      start_date: todayIso(),
+      start_date: localDate(),
       end_date: "",
       account_id: "",
       category_id: "",
@@ -289,7 +280,7 @@ export function RecurrencesPage() {
 
     const { error: rpcError } = await supabase.rpc("materialize_recurring_transactions", {
       p_company_id: activeCompany.id,
-      p_through_date: horizonIso(90),
+      p_through_date: localDateIn(90),
     });
 
     if (rpcError) setError(rpcError.message);

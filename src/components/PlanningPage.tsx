@@ -2,6 +2,7 @@ import { MonthPicker } from "./MonthPicker";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { useCompany } from "../contexts/CompanyContext";
+import { startOfLocalDay } from "../lib/dates";
 import { supabase } from "../lib/supabase";
 import {
   Badge,
@@ -218,8 +219,8 @@ export function PlanningPage() {
         .select("id, type, amount, status, due_date, paid_at, category_id, cost_center_id, account_id")
         .eq("company_id", activeCompany.id)
         .eq("status", "paid")
-        .gte("paid_at", `${start}T00:00:00`)
-        .lt("paid_at", `${next}T00:00:00`),
+        .gte("paid_at", startOfLocalDay(start))
+        .lt("paid_at", startOfLocalDay(next)),
       supabase
         .from("transactions")
         .select("id, type, amount, status, due_date, paid_at, category_id, cost_center_id, account_id")

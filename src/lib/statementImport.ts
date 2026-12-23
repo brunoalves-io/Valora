@@ -1,4 +1,5 @@
 import * as XLSX from "@stackline/xlsx";
+import { localDate } from "./dates";
 
 export type StatementImportType = "income" | "expense";
 
@@ -127,7 +128,7 @@ function parseNumericValue(raw: unknown) {
 
 function toIsoDate(raw: unknown) {
   if (raw instanceof Date && !Number.isNaN(raw.getTime())) {
-    return raw.toISOString().slice(0, 10);
+    return localDate(raw);
   }
 
   if (typeof raw === "number" && raw > 20000 && raw < 80000) {
@@ -158,7 +159,7 @@ function toIsoDate(raw: unknown) {
 
   const parsed = new Date(text);
   if (!Number.isNaN(parsed.getTime())) {
-    return parsed.toISOString().slice(0, 10);
+    return localDate(parsed);
   }
 
   return null;

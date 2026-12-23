@@ -18,6 +18,7 @@ import {
   Segmented,
 } from "./ui";
 import { useCompany } from "../contexts/CompanyContext";
+import { localDate, localDateIn } from "../lib/dates";
 import { supabase } from "../lib/supabase";
 import { getDeleteErrorMessage } from "../lib/deleteErrors";
 
@@ -85,16 +86,6 @@ function formatProposalNumber(value: number) {
   return "#" + String(value).padStart(4, "0");
 }
 
-function todayIso() {
-  return new Date().toISOString().slice(0, 10);
-}
-
-function addDaysIso(days: number) {
-  const date = new Date();
-  date.setDate(date.getDate() + days);
-  return date.toISOString().slice(0, 10);
-}
-
 export function ProposalsPage() {
   const { activeCompany } = useCompany();
   const [proposals, setProposals] = useState<Proposal[]>([]);
@@ -113,8 +104,8 @@ export function ProposalsPage() {
   const [form, setForm] = useState({
     customer_id: "",
     title: "",
-    issue_date: todayIso(),
-    valid_until: addDaysIso(15),
+    issue_date: localDate(),
+    valid_until: localDateIn(15),
     discount: "0,00",
     notes: "",
   });
@@ -199,7 +190,7 @@ export function ProposalsPage() {
   );
 
   const summary = useMemo(() => {
-    const currentMonth = todayIso().slice(0, 7);
+    const currentMonth = localDate().slice(0, 7);
     return {
       total: proposals.length,
       open: proposals.filter((proposal) => ["draft", "sent"].includes(proposal.status)).length,
@@ -220,7 +211,7 @@ export function ProposalsPage() {
         proposal.status !== "approved" &&
         proposal.status !== "rejected" &&
         proposal.valid_until &&
-        proposal.valid_until < todayIso()
+        proposal.valid_until < localDate()
           ? "expired"
           : proposal.status;
 
@@ -265,8 +256,8 @@ export function ProposalsPage() {
     setForm({
       customer_id: activeCustomers[0]?.id ?? "",
       title: "",
-      issue_date: todayIso(),
-      valid_until: addDaysIso(15),
+      issue_date: localDate(),
+      valid_until: localDateIn(15),
       discount: "0,00",
       notes: "",
     });
@@ -283,8 +274,8 @@ export function ProposalsPage() {
     setForm({
       customer_id: activeCustomers[0]?.id ?? "",
       title: "",
-      issue_date: todayIso(),
-      valid_until: addDaysIso(15),
+      issue_date: localDate(),
+      valid_until: localDateIn(15),
       discount: "0,00",
       notes: "",
     });
@@ -582,7 +573,7 @@ export function ProposalsPage() {
 
   async function convertToReceivable(proposal: Proposal) {
     if (!supabase) return;
-    const dueDate = receivableDates[proposal.id] || todayIso();
+    const dueDate = receivableDates[proposal.id] || localDate();
     setError("");
 
     const { error: rpcError } = await supabase.rpc("convert_proposal_to_receivable", {
@@ -885,7 +876,7 @@ export function ProposalsPage() {
                     proposal.status !== "approved" &&
                     proposal.status !== "rejected" &&
                     proposal.valid_until &&
-                    proposal.valid_until < todayIso()
+                    proposal.valid_until < localDate()
                       ? "expired"
                       : proposal.status;
 
@@ -935,7 +926,7 @@ export function ProposalsPage() {
                                 className="cell-date write-action"
                                 aria-label={`Vencimento da conta a receber de ${proposal.title}`}
                                 title="Vencimento da conta a receber"
-                                value={receivableDates[proposal.id] || todayIso()}
+                                value={receivableDates[proposal.id] || localDate()}
                                 onChange={(event) =>
                                   setReceivableDates((current) => ({
                                     ...current,

@@ -22,6 +22,7 @@ import {
   Segmented,
 } from "./ui";
 import { useCompany } from "../contexts/CompanyContext";
+import { settledDate } from "../lib/dates";
 import { supabase } from "../lib/supabase";
 import {
   parseStatementFile,
@@ -138,7 +139,7 @@ function daysApart(a: string, b: string) {
 }
 
 function transactionDate(transaction: Transaction) {
-  return transaction.paid_at?.slice(0, 10) || transaction.due_date;
+  return settledDate(transaction.paid_at) || transaction.due_date;
 }
 
 function statementReference(row: StatementImportRow) {

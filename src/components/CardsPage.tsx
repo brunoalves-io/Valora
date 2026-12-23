@@ -17,6 +17,7 @@ import {
   plural,
 } from "./ui";
 import { useCompany } from "../contexts/CompanyContext";
+import { localDate } from "../lib/dates";
 import { supabase } from "../lib/supabase";
 import { getDeleteErrorMessage } from "../lib/deleteErrors";
 
@@ -63,10 +64,6 @@ function parseMoney(value: string) {
   return Number(clean);
 }
 
-function todayIso() {
-  return new Date().toISOString().slice(0, 10);
-}
-
 export function CardsPage() {
   const { activeCompany } = useCompany();
   const [cards, setCards] = useState<Card[]>([]);
@@ -99,7 +96,7 @@ export function CardsPage() {
     card_id: "",
     description: "",
     total_amount: "",
-    purchase_date: todayIso(),
+    purchase_date: localDate(),
     installments: "1",
     category_id: "",
     cost_center_id: "",
@@ -397,7 +394,7 @@ export function CardsPage() {
       card_id: activeCards[0]?.id ?? "",
       description: "",
       total_amount: "",
-      purchase_date: todayIso(),
+      purchase_date: localDate(),
       installments: "1",
       category_id: "",
       cost_center_id: "",

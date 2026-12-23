@@ -1,6 +1,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useCompany } from "../contexts/CompanyContext";
+import { settledDate } from "../lib/dates";
 import { supabase } from "../lib/supabase";
 import { CashFlowProjection } from "./CashFlowProjection";
 import { FinancialScenarios } from "./FinancialScenarios";
@@ -103,7 +104,7 @@ function localIso(date: Date) {
 }
 
 function dateForTransaction(item: Transaction, basis: ReportBasis) {
-  if (basis === "realized") return item.paid_at?.slice(0, 10) ?? null;
+  if (basis === "realized") return settledDate(item.paid_at);
   return item.due_date;
 }
 
