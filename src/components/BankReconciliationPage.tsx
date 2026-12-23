@@ -10,6 +10,7 @@ import {
   EmptyState,
   Flow,
   flowMoney,
+  Glass,
   LoadErrorState,
   LoadingState,
   Metric,
@@ -22,6 +23,8 @@ import {
   Segmented,
 } from "./ui";
 import { useCompany } from "../contexts/CompanyContext";
+import { settledDate } from "../lib/dates";
+import { readRows } from "../lib/readRows";
 import { supabase } from "../lib/supabase";
 import {
   parseStatementFile,
@@ -138,7 +141,7 @@ function daysApart(a: string, b: string) {
 }
 
 function transactionDate(transaction: Transaction) {
-  return transaction.paid_at?.slice(0, 10) || transaction.due_date;
+  return settledDate(transaction.paid_at) || transaction.due_date;
 }
 
 function statementReference(row: StatementImportRow) {
@@ -241,10 +244,18 @@ export function BankReconciliationPage() {
   const [showHelp, setShowHelp] = useState(false);
   const [showAutomation, setShowAutomation] = useState(false);
   const [accountsAttempt, setAccountsAttempt] = useState(0);
+  // Without the records of the account there is nothing to compare with, so nothing can be confirmed.
+  const [recordsError, setRecordsError] = useState("");
+  const [recordsAttempt, setRecordsAttempt] = useState(0);
   // After confirming, the outcome appears next to the button, not at the top of a long list.
   const [feedbackInBar, setFeedbackInBar] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
+
+  // The account on screen, for answers that arrive after it was changed.
+  const currentAccount = useRef("");
+  // An older read of the categories that answers after a newer one is dropped.
+  const latestCategorization = useRef(0);
 
   const canManage = activeRole !== "viewer";
   const canManageRules = activeRole === "owner" || activeRole === "admin";
@@ -252,29 +263,39 @@ export function BankReconciliationPage() {
   async function loadCategorizationData() {
     if (!supabase || !activeCompany) return;
 
+    const client = supabase;
     const companyId = activeCompany.id;
+    const read = ++latestCategorization.current;
     const [categoryResult, ruleResult, historyResult] = await Promise.all([
-      supabase
+      client
         .from("categories")
         .select("id, name, type, active")
         .eq("company_id", companyId)
         .eq("active", true)
         .order("name"),
-      supabase
+      client
         .from("bank_categorization_rules")
         .select("id, company_id, pattern, match_mode, transaction_type, category_id, priority, active, created_at, updated_at")
         .eq("company_id", companyId)
         .order("priority", { ascending: false })
         .order("updated_at", { ascending: false }),
-      supabase
-        .from("transactions")
-        .select("description, type, category_id")
-        .eq("company_id", companyId)
-        .eq("status", "paid")
-        .not("category_id", "is", null)
-        .order("paid_at", { ascending: false, nullsFirst: false })
-        .limit(5000),
+      // The latest entries are enough to learn from.
+      readRows<CategorizedHistoryItem>(
+        (from, to) =>
+          client
+            .from("transactions")
+            .select("description, type, category_id", { count: "exact" })
+            .eq("company_id", companyId)
+            .eq("status", "paid")
+            .not("category_id", "is", null)
+            .order("paid_at", { ascending: false, nullsFirst: false })
+            .order("id")
+            .range(from, to),
+        5000,
+      ),
     ]);
+
+    if (read !== latestCategorization.current) return;
 
     if (!categoryResult.error) {
       setCategories((categoryResult.data ?? []) as CategoryOption[]);
@@ -285,7 +306,7 @@ export function BankReconciliationPage() {
     }
 
     if (!historyResult.error) {
-      setCategorizedHistory((historyResult.data ?? []) as CategorizedHistoryItem[]);
+      setCategorizedHistory(historyResult.data);
     }
   }
 
@@ -369,6 +390,34 @@ export function BankReconciliationPage() {
     };
   }, [activeCompany?.id, accountsAttempt]);
 
+  /** All that is already recorded for an account. Cut short, the screen would offer to create what exists. */
+  function readAccountRecords(client: NonNullable<typeof supabase>, companyId: string, account: string) {
+    return Promise.all([
+      readRows<Transaction>((from, to) =>
+        client
+          .from("transactions")
+          .select("id, description, amount, type, status, due_date, paid_at, account_id, category_id", { count: "exact" })
+          .eq("company_id", companyId)
+          .eq("account_id", account)
+          .eq("status", "paid")
+          .order("due_date", { ascending: false })
+          .order("created_at", { ascending: false })
+          .order("id")
+          .range(from, to),
+      ),
+      readRows<Reconciliation>((from, to) =>
+        client
+          .from("bank_reconciliations")
+          .select("transaction_id, statement_reference, statement_date, statement_description, statement_amount, statement_type, reconciliation_mode, automation_score, automation_reason", { count: "exact" })
+          .eq("company_id", companyId)
+          .eq("account_id", account)
+          .order("statement_date", { ascending: false })
+          .order("id")
+          .range(from, to),
+      ),
+    ]);
+  }
+
   useEffect(() => {
     if (!supabase || !activeCompany || !accountId) {
       setTransactions([]);
@@ -384,23 +433,10 @@ export function BankReconciliationPage() {
     async function loadAccountData() {
       setLoadingAccount(true);
       setError("");
+      setRecordsError("");
 
-      const [transactionResult, reconciliationResult, linkedAccountResult] = await Promise.all([
-        client
-          .from("transactions")
-          .select("id, description, amount, type, status, due_date, paid_at, account_id, category_id")
-          .eq("company_id", companyId)
-          .eq("account_id", accountId)
-          .eq("status", "paid")
-          .order("due_date", { ascending: false })
-          .limit(2500),
-        client
-          .from("bank_reconciliations")
-          .select("transaction_id, statement_reference, statement_date, statement_description, statement_amount, statement_type, reconciliation_mode, automation_score, automation_reason")
-          .eq("company_id", companyId)
-          .eq("account_id", accountId)
-          .order("statement_date", { ascending: false })
-          .limit(2500),
+      const [[transactionResult, reconciliationResult], linkedAccountResult] = await Promise.all([
+        readAccountRecords(client, companyId, accountId),
         client
           .from("bank_connection_accounts")
           .select("id, name, provider_account_id")
@@ -411,19 +447,23 @@ export function BankReconciliationPage() {
 
       if (cancelled) return;
 
-      if (transactionResult.error) {
-        setError("Não foi possível carregar as movimentações desta conta.");
-        setLoadingAccount(false);
-        return;
-      }
-
-      setTransactions((transactionResult.data ?? []) as Transaction[]);
-
       if (linkedAccountResult.error) {
         setLinkedBankAccounts([]);
       } else {
         setLinkedBankAccounts((linkedAccountResult.data ?? []) as LinkedBankAccount[]);
       }
+
+      if (transactionResult.error) {
+        // What was read for the account seen before must not be compared with this one.
+        setTransactions([]);
+        setReconciliations([]);
+        setSchemaReady(null);
+        setRecordsError("Não foi possível carregar as movimentações desta conta.");
+        setLoadingAccount(false);
+        return;
+      }
+
+      setTransactions(transactionResult.data);
 
       if (reconciliationResult.error) {
         const missingTable =
@@ -434,11 +474,14 @@ export function BankReconciliationPage() {
           setSchemaReady(false);
           setReconciliations([]);
         } else {
-          setError("Não foi possível carregar o histórico de conciliações.");
+          // What is already reconciled would look new.
+          setReconciliations([]);
+          setSchemaReady(null);
+          setRecordsError("Não foi possível carregar o histórico de conciliações.");
         }
       } else {
         setSchemaReady(true);
-        setReconciliations((reconciliationResult.data ?? []) as Reconciliation[]);
+        setReconciliations(reconciliationResult.data);
       }
 
       setLoadingAccount(false);
@@ -449,9 +492,11 @@ export function BankReconciliationPage() {
     return () => {
       cancelled = true;
     };
-  }, [activeCompany?.id, accountId]);
+  }, [activeCompany?.id, accountId, recordsAttempt]);
 
   useEffect(() => {
+    currentAccount.current = accountId;
+    setLoadingOpenFinance(false);
     setParsed(null);
     setFileName("");
     setChoices({});
@@ -1024,6 +1069,8 @@ export function BankReconciliationPage() {
 
   async function loadOpenFinanceFeed() {
     if (!supabase || !activeCompany || !accountId || loadingOpenFinance) return;
+    const client = supabase;
+    const companyId = activeCompany.id;
 
     if (!linkedBankAccounts.length) {
       setError(
@@ -1043,6 +1090,7 @@ export function BankReconciliationPage() {
       .not("local_account_id", "is", null)
       .order("name");
 
+    if (accountId !== currentAccount.current) return;
     if (companyAccountError) {
       setError("Não foi possível analisar as contas próprias conectadas.");
       setLoadingOpenFinance(false);
@@ -1059,24 +1107,30 @@ export function BankReconciliationPage() {
       return;
     }
 
-    const { data, error: feedError } = await supabase
-      .from("bank_connection_transactions")
-      .select(
-        "id, external_account_id, provider_transaction_id, description, movement_type, status, amount, transaction_date",
-      )
-      .eq("company_id", activeCompany.id)
-      .in("external_account_id", companyExternalIds)
-      .eq("status", "POSTED")
-      .order("transaction_date", { ascending: false })
-      .limit(10000);
+    const { data: fullFeed, error: feedError } = await readRows<OpenFinanceTransaction>(
+      (from, to) =>
+        client
+          .from("bank_connection_transactions")
+          .select(
+            "id, external_account_id, provider_transaction_id, description, movement_type, status, amount, transaction_date",
+            { count: "exact" },
+          )
+          .eq("company_id", companyId)
+          .in("external_account_id", companyExternalIds)
+          .eq("status", "POSTED")
+          .order("transaction_date", { ascending: false })
+          .order("id")
+          .range(from, to),
+      10000,
+    );
 
+    if (accountId !== currentAccount.current) return;
     if (feedError) {
       setError("Não foi possível carregar as movimentações do Open Finance.");
       setLoadingOpenFinance(false);
       return;
     }
 
-    const fullFeed = (data ?? []) as OpenFinanceTransaction[];
     const selectedExternalIds = new Set(
       linkedBankAccounts.map((item) => item.id),
     );
@@ -1085,7 +1139,7 @@ export function BankReconciliationPage() {
     );
 
     setCompanyLinkedBankAccounts(companyAccounts);
-    setCompanyOpenFinanceFeed(fullFeed as CompanyBankMovement[]);
+    setCompanyOpenFinanceFeed(fullFeed);
     const rows: StatementImportRow[] = feed
       .filter(
         (item) =>
@@ -1164,31 +1218,16 @@ export function BankReconciliationPage() {
     const client = supabase;
     const companyId = activeCompany.id;
 
-    const [transactionResult, reconciliationResult] = await Promise.all([
-      client
-        .from("transactions")
-        .select("id, description, amount, type, status, due_date, paid_at, account_id, category_id")
-        .eq("company_id", companyId)
-        .eq("account_id", accountId)
-        .eq("status", "paid")
-        .order("due_date", { ascending: false })
-        .limit(2500),
-      client
-        .from("bank_reconciliations")
-        .select("transaction_id, statement_reference, statement_date, statement_description, statement_amount, statement_type, reconciliation_mode, automation_score, automation_reason")
-        .eq("company_id", companyId)
-        .eq("account_id", accountId)
-        .order("statement_date", { ascending: false })
-        .limit(2500),
-    ]);
+    const [transactionResult, reconciliationResult] = await readAccountRecords(client, companyId, accountId);
+    if (accountId !== currentAccount.current) return;
 
     if (!transactionResult.error) {
-      setTransactions((transactionResult.data ?? []) as Transaction[]);
+      setTransactions(transactionResult.data);
     }
 
     if (!reconciliationResult.error) {
       setSchemaReady(true);
-      setReconciliations((reconciliationResult.data ?? []) as Reconciliation[]);
+      setReconciliations(reconciliationResult.data);
     }
   }
 
@@ -1571,6 +1610,19 @@ export function BankReconciliationPage() {
             </li>
           </ol>
         </section>
+      )}
+
+      {recordsError && (
+        <Notice
+          tone="error"
+          action={
+            <button type="button" className="ghost" onClick={() => setRecordsAttempt((current) => current + 1)}>
+              Tentar novamente
+            </button>
+          }
+        >
+          {recordsError}
+        </Notice>
       )}
 
       {schemaReady === false && (
@@ -2252,6 +2304,7 @@ export function BankReconciliationPage() {
             )}
 
             <div className="save-bar reconciliation-confirm">
+              <Glass />
               {feedbackInBar && feedback}
               {hasTransactionConflict && (
                 <Notice tone="error" title="O mesmo lançamento foi escolhido em mais de uma linha">
@@ -2260,10 +2313,11 @@ export function BankReconciliationPage() {
               )}
               <div className="form-actions">
                 <p className="form-note" role="status">
-                  {outcome.length > 0
-                    ? `Ao confirmar: ${listOf(outcome)}.`
-                    : "Nada para confirmar agora."}
-                  {leftOut.length > 0 && ` Ficam de fora: ${listOf(leftOut)}.`}
+                  {recordsError ||
+                    (outcome.length > 0
+                      ? `Ao confirmar: ${listOf(outcome)}.`
+                      : "Nada para confirmar agora.")}
+                  {!recordsError && leftOut.length > 0 && ` Ficam de fora: ${listOf(leftOut)}.`}
                 </p>
                 <button
                   type="button"

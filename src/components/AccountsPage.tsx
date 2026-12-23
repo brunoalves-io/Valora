@@ -1,5 +1,5 @@
 // TSX · AccountsPage.tsx · where the money is: accounts, cash boxes and their balance · React
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { AccountStatementView } from "./AccountStatementView";
 import {
@@ -14,6 +14,7 @@ import {
   PageHeader,
 } from "./ui";
 import { useCompany } from "../contexts/CompanyContext";
+import { readRows } from "../lib/readRows";
 import { supabase } from "../lib/supabase";
 import { getDeleteErrorMessage } from "../lib/deleteErrors";
 
@@ -69,8 +70,14 @@ export function AccountsPage() {
     opening_balance: "0,00",
   });
 
+  // An older read that answers after a newer one is dropped.
+  const latestRead = useRef(0);
+
   async function load() {
     if (!supabase || !activeCompany) return;
+    const client = supabase;
+    const companyId = activeCompany.id;
+    const read = ++latestRead.current;
     setLoading(true);
     setError("");
 
@@ -81,18 +88,23 @@ export function AccountsPage() {
         .eq("company_id", activeCompany.id)
         .order("active", { ascending: false })
         .order("name"),
-      supabase
-        .from("transactions")
-        .select("id, description, amount, type, due_date, paid_at, account_id")
-        .eq("company_id", activeCompany.id)
-        .eq("status", "paid"),
+      readRows<Transaction>((from, to) =>
+        client
+          .from("transactions")
+          .select("id, description, amount, type, due_date, paid_at, account_id", { count: "exact" })
+          .eq("company_id", companyId)
+          .eq("status", "paid")
+          .order("id")
+          .range(from, to),
+      ),
     ]);
+    if (read !== latestRead.current) return;
 
     if (accountResult.error || txResult.error) {
       setError(accountResult.error?.message || txResult.error?.message || "Erro ao carregar contas.");
     } else {
       setAccounts((accountResult.data ?? []) as Account[]);
-      setTransactions((txResult.data ?? []) as Transaction[]);
+      setTransactions(txResult.data);
     }
     setLoading(false);
   }

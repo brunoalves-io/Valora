@@ -1,0 +1,41 @@
+// TypeScript · lib/dates.ts · calendar days as the person lives them, not as UTC counts them
+//
+// The database keeps instants in UTC. In São Paulo the UTC day turns at 21:00, so cutting the
+// text of an instant ("2027-01-01T01:00Z") gives tomorrow's date for anything done at night.
+
+/** "2026-12-31" for the day on this computer's calendar. */
+export function localDate(date: Date = new Date()) {
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${date.getFullYear()}-${month}-${day}`;
+}
+
+/** The local day a number of days from today. */
+export function localDateIn(days: number) {
+  const date = new Date();
+  date.setDate(date.getDate() + days);
+  return localDate(date);
+}
+
+/** The local day an entry was settled, or null while it is pending. */
+export function settledDate(paidAt: string | null) {
+  if (!paidAt) return null;
+  return paidAt.includes("T") ? localDate(new Date(paidAt)) : paidAt.slice(0, 10);
+}
+
+/**
+ * The instant to record for an entry settled now. At night it is held at the last moment that is
+ * still today in UTC, so the monthly closing, the alerts and Valora IA, which count days in UTC on
+ * the server, place the entry on the same day as the screens. During the day it is simply now.
+ */
+export function settledNow(now: Date = new Date()) {
+  const today = localDate(now);
+  const instant = now.toISOString();
+  if (instant.startsWith(today)) return instant;
+  return instant > today ? `${today}T23:59:59.999Z` : `${today}T00:00:00.000Z`;
+}
+
+/** The instant a local day begins, to compare with instants stored in the database. */
+export function startOfLocalDay(day: string) {
+  return new Date(`${day}T00:00:00`).toISOString();
+}

@@ -13,6 +13,7 @@ import {
   plural,
   Segmented,
 } from "./ui";
+import { settledDate } from "../lib/dates";
 
 type AccountKind = "cash" | "checking" | "savings" | "wallet" | "other";
 
@@ -51,7 +52,7 @@ const kindLabels: Record<AccountKind, string> = {
 };
 
 function transactionDate(transaction: StatementTransaction) {
-  return transaction.paid_at?.slice(0, 10) || transaction.due_date;
+  return settledDate(transaction.paid_at) || transaction.due_date;
 }
 
 function csvCell(value: string) {

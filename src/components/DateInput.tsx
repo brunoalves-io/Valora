@@ -10,6 +10,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { InterfaceIcon } from "./InterfaceIcon";
+import { Glass } from "./ui/Glass";
 
 /**
  * Same props as `<input type="date">`. The input itself is kept as is, so typing,
@@ -383,6 +384,7 @@ export function DateInput({ className, onClick, onKeyDown, ...props }: DateInput
         if (next && next !== inputRef.current && !popoverRef.current?.contains(next)) closePicker(false);
       }}
     >
+      <Glass />
       <div className="date-picker-header">
         <button
           type="button"

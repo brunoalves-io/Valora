@@ -1,6 +1,8 @@
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useCompany } from "../contexts/CompanyContext";
+import { settledDate } from "../lib/dates";
+import { readRows } from "../lib/readRows";
 import { supabase } from "../lib/supabase";
 import { CashFlowProjection } from "./CashFlowProjection";
 import { FinancialScenarios } from "./FinancialScenarios";
@@ -103,7 +105,7 @@ function localIso(date: Date) {
 }
 
 function dateForTransaction(item: Transaction, basis: ReportBasis) {
-  if (basis === "realized") return item.paid_at?.slice(0, 10) ?? null;
+  if (basis === "realized") return settledDate(item.paid_at);
   return item.due_date;
 }
 
@@ -234,22 +236,34 @@ export function ReportsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
+  // An older read that answers after a newer one is dropped.
+  const latestRead = useRef(0);
+
   async function load() {
     if (!supabase || !activeCompany) return;
+    const client = supabase;
+    const companyId = activeCompany.id;
+    const read = ++latestRead.current;
 
     setLoading(true);
     setError("");
 
     const [txResult, categoryResult, costCenterResult, accountResult, partnerResult] =
       await Promise.all([
-        supabase
-          .from("transactions")
-          .select(
-            "id, description, amount, type, status, due_date, paid_at, category_id, cost_center_id, account_id, partner_id",
-          )
-          .eq("company_id", activeCompany.id)
-          .neq("status", "cancelled")
-          .order("due_date", { ascending: true }),
+        readRows<Transaction>((from, to) =>
+          client
+            .from("transactions")
+            .select(
+              "id, description, amount, type, status, due_date, paid_at, category_id, cost_center_id, account_id, partner_id",
+              { count: "exact" },
+            )
+            .eq("company_id", companyId)
+            .neq("status", "cancelled")
+            .order("due_date", { ascending: true })
+            .order("created_at", { ascending: true })
+            .order("id")
+            .range(from, to),
+        ),
         supabase
           .from("categories")
           .select("*")
@@ -265,12 +279,17 @@ export function ReportsPage() {
           .select("id, name")
           .eq("company_id", activeCompany.id)
           .order("name"),
-        supabase
-          .from("business_partners")
-          .select("id, name")
-          .eq("company_id", activeCompany.id)
-          .order("name"),
+        readRows<NamedItem>((from, to) =>
+          client
+            .from("business_partners")
+            .select("id, name", { count: "exact" })
+            .eq("company_id", companyId)
+            .order("name")
+            .order("id")
+            .range(from, to),
+        ),
       ]);
+    if (read !== latestRead.current) return;
 
     const firstError =
       txResult.error ||
@@ -282,11 +301,11 @@ export function ReportsPage() {
     if (firstError) {
       setError(firstError.message);
     } else {
-      setTransactions((txResult.data ?? []) as Transaction[]);
+      setTransactions(txResult.data);
       setCategories((categoryResult.data ?? []) as Category[]);
       setCostCenters((costCenterResult.data ?? []) as NamedItem[]);
       setAccounts((accountResult.data ?? []) as NamedItem[]);
-      setPartners((partnerResult.data ?? []) as NamedItem[]);
+      setPartners(partnerResult.data);
     }
 
     setLoading(false);

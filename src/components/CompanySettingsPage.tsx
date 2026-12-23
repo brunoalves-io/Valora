@@ -4,7 +4,7 @@ import { useCompany } from "../contexts/CompanyContext";
 import { supabase } from "../lib/supabase";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { InterfaceIcon } from "./InterfaceIcon";
-import { Badge, LoadErrorState, LoadingState, Meter, Notice, PageHeader } from "./ui";
+import { Badge, Glass, LoadErrorState, LoadingState, Meter, Notice, PageHeader } from "./ui";
 
 type CompanySettings = {
   name: string;
@@ -698,6 +698,7 @@ export function CompanySettingsPage() {
 
         {(canEdit || error || message) && (
           <div className="save-bar">
+            <Glass />
             {error && <Notice tone="error">{error}</Notice>}
             {message && <Notice tone="success">{message}</Notice>}
             {canEdit && (

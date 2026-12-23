@@ -1,5 +1,5 @@
 // TSX · BusinessPartnersPage.tsx · customers and suppliers share this screen · React
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { InterfaceIcon } from "./InterfaceIcon";
 import {
@@ -15,6 +15,7 @@ import {
   plural,
 } from "./ui";
 import { useCompany } from "../contexts/CompanyContext";
+import { readRows } from "../lib/readRows";
 import { supabase } from "../lib/supabase";
 import { getDeleteErrorMessage } from "../lib/deleteErrors";
 
@@ -73,25 +74,40 @@ export function BusinessPartnersPage({ view }: { view: ViewKind }) {
   const singular = isCustomer ? "cliente" : "fornecedor";
   const transactionType = isCustomer ? "income" : "expense";
 
+  // An older read that answers after a newer one is dropped.
+  const latestRead = useRef(0);
+
   async function load() {
     if (!supabase || !activeCompany) return;
+    const client = supabase;
+    const companyId = activeCompany.id;
+    const read = ++latestRead.current;
     setLoading(true);
     setError("");
 
     const [partnerResult, txResult] = await Promise.all([
-      supabase
-        .from("business_partners")
-        .select("id, kind, name, document, email, phone, city, notes, active")
-        .eq("company_id", activeCompany.id)
-        .order("active", { ascending: false })
-        .order("name"),
-      supabase
-        .from("transactions")
-        .select("id, partner_id, amount, status, type")
-        .eq("company_id", activeCompany.id)
-        .eq("type", transactionType)
-        .neq("status", "cancelled"),
+      readRows<Partner>((from, to) =>
+        client
+          .from("business_partners")
+          .select("id, kind, name, document, email, phone, city, notes, active", { count: "exact" })
+          .eq("company_id", companyId)
+          .order("active", { ascending: false })
+          .order("name")
+          .order("id")
+          .range(from, to),
+      ),
+      readRows<Transaction>((from, to) =>
+        client
+          .from("transactions")
+          .select("id, partner_id, amount, status, type", { count: "exact" })
+          .eq("company_id", companyId)
+          .eq("type", transactionType)
+          .neq("status", "cancelled")
+          .order("id")
+          .range(from, to),
+      ),
     ]);
+    if (read !== latestRead.current) return;
 
     if (partnerResult.error || txResult.error) {
       setError(
@@ -100,8 +116,8 @@ export function BusinessPartnersPage({ view }: { view: ViewKind }) {
           "Erro ao carregar dados.",
       );
     } else {
-      setPartners((partnerResult.data ?? []) as Partner[]);
-      setTransactions((txResult.data ?? []) as Transaction[]);
+      setPartners(partnerResult.data);
+      setTransactions(txResult.data);
     }
 
     setLoading(false);

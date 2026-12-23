@@ -1,5 +1,6 @@
 // TypeScript · ui/useModal.ts · focus, Escape, backdrop and scroll rules shared by every modal · React
-import { useEffect, useRef, type MouseEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, type MouseEvent } from "react";
+import { lens } from "../../lib/liquidGlass";
 import { useDialogFocus } from "../useDialogFocus";
 
 type ModalOptions = {
@@ -35,18 +36,22 @@ function lockScroll() {
   };
 }
 
+/** An open list answers the first Escape and the first outside click; the dialog waits for the next. */
+const listIsOpen = () => CSS.supports("selector(:open)") && document.querySelector("select:open") !== null;
+
 export function useModal({ open, busy = false, closeOnBackdrop = true, onClose }: ModalOptions) {
   const dialogRef = useDialogFocus(open);
   const current = useRef({ busy, closeOnBackdrop, onClose });
   current.current = { busy, closeOnBackdrop, onClose };
 
   useEffect(() => (open ? lockScroll() : undefined), [open]);
+  useLayoutEffect(() => (open ? lens(dialogRef.current) : undefined), [open, dialogRef]);
 
   useEffect(() => {
     if (!open) return;
 
     function handleKeyDown(event: KeyboardEvent) {
-      if (event.key !== "Escape" || event.defaultPrevented) return;
+      if (event.key !== "Escape" || event.defaultPrevented || listIsOpen()) return;
       // Only the dialog on top answers: a confirmation never closes the window behind it.
       const dialogs = document.querySelectorAll('[aria-modal="true"]');
       if (dialogs[dialogs.length - 1] !== dialogRef.current) return;
@@ -60,7 +65,9 @@ export function useModal({ open, busy = false, closeOnBackdrop = true, onClose }
   }, [open, dialogRef]);
 
   function onBackdropMouseDown(event: MouseEvent<HTMLElement>) {
-    if (event.target !== event.currentTarget) return;
+    if (event.target !== event.currentTarget || listIsOpen()) return;
+    // The second half of the double click that opened the dialog is not a wish to close it.
+    if (event.detail > 1) return;
     if (current.current.busy || !current.current.closeOnBackdrop) return;
     current.current.onClose?.();
   }

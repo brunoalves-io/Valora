@@ -1,7 +1,9 @@
 import { MonthPicker } from "./MonthPicker";
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { useCompany } from "../contexts/CompanyContext";
+import { startOfLocalDay } from "../lib/dates";
+import { readRows } from "../lib/readRows";
 import { supabase } from "../lib/supabase";
 import {
   Badge,
@@ -167,8 +169,14 @@ export function PlanningPage() {
     });
   }
 
+  // An older read that answers after a newer one is dropped.
+  const latestRead = useRef(0);
+
   async function load() {
     if (!supabase || !activeCompany) return;
+    const client = supabase;
+    const companyId = activeCompany.id;
+    const read = ++latestRead.current;
 
     setLoading(true);
     setError("");
@@ -213,31 +221,44 @@ export function PlanningPage() {
         .eq("period_start", start)
         .eq("active", true)
         .order("kind"),
-      supabase
-        .from("transactions")
-        .select("id, type, amount, status, due_date, paid_at, category_id, cost_center_id, account_id")
-        .eq("company_id", activeCompany.id)
-        .eq("status", "paid")
-        .gte("paid_at", `${start}T00:00:00`)
-        .lt("paid_at", `${next}T00:00:00`),
-      supabase
-        .from("transactions")
-        .select("id, type, amount, status, due_date, paid_at, category_id, cost_center_id, account_id")
-        .eq("company_id", activeCompany.id)
-        .eq("status", "pending")
-        .gte("due_date", start)
-        .lte("due_date", end),
+      readRows<Transaction>((from, to) =>
+        client
+          .from("transactions")
+          .select("id, type, amount, status, due_date, paid_at, category_id, cost_center_id, account_id", { count: "exact" })
+          .eq("company_id", companyId)
+          .eq("status", "paid")
+          .gte("paid_at", startOfLocalDay(start))
+          .lt("paid_at", startOfLocalDay(next))
+          .order("id")
+          .range(from, to),
+      ),
+      readRows<Transaction>((from, to) =>
+        client
+          .from("transactions")
+          .select("id, type, amount, status, due_date, paid_at, category_id, cost_center_id, account_id", { count: "exact" })
+          .eq("company_id", companyId)
+          .eq("status", "pending")
+          .gte("due_date", start)
+          .lte("due_date", end)
+          .order("id")
+          .range(from, to),
+      ),
       supabase
         .from("financial_accounts")
         .select("id, opening_balance, active")
         .eq("company_id", activeCompany.id)
         .eq("active", true),
-      supabase
-        .from("transactions")
-        .select("id, type, amount, status, due_date, paid_at, category_id, cost_center_id, account_id")
-        .eq("company_id", activeCompany.id)
-        .eq("status", "paid"),
+      readRows<Transaction>((from, to) =>
+        client
+          .from("transactions")
+          .select("id, type, amount, status, due_date, paid_at, category_id, cost_center_id, account_id", { count: "exact" })
+          .eq("company_id", companyId)
+          .eq("status", "paid")
+          .order("id")
+          .range(from, to),
+      ),
     ]);
+    if (read !== latestRead.current) return;
 
     const firstError = [
       categoryResult.error,
@@ -257,12 +278,9 @@ export function PlanningPage() {
       setCostCenters((costCenterResult.data ?? []) as CostCenter[]);
       setBudgets((budgetResult.data ?? []) as Budget[]);
       setGoals((goalResult.data ?? []) as Goal[]);
-      setMonthTransactions([
-        ...((paidMonthResult.data ?? []) as Transaction[]),
-        ...((pendingMonthResult.data ?? []) as Transaction[]),
-      ]);
+      setMonthTransactions([...paidMonthResult.data, ...pendingMonthResult.data]);
       setAccounts((accountResult.data ?? []) as Account[]);
-      setPaidTransactions((allPaidResult.data ?? []) as Transaction[]);
+      setPaidTransactions(allPaidResult.data);
     }
 
     setLoading(false);

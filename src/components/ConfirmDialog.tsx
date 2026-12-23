@@ -1,4 +1,5 @@
 // TSX · ConfirmDialog.tsx · short decision before an action that matters · React
+import type { ReactNode } from "react";
 import { StatusIcon } from "./StatusIcon";
 import { useModal } from "./ui/useModal";
 
@@ -13,6 +14,8 @@ type ConfirmDialogProps = {
   busyLabel?: string;
   busy?: boolean;
   tone?: "danger" | "primary";
+  /** What the action touches (value, account, date), to check at a glance before confirming. */
+  children?: ReactNode;
   onConfirm: () => void;
   onCancel: () => void;
 };
@@ -28,6 +31,7 @@ export function ConfirmDialog({
   busyLabel = "Processando...",
   busy = false,
   tone = "danger",
+  children,
   onConfirm,
   onCancel,
 }: ConfirmDialogProps) {
@@ -46,7 +50,7 @@ export function ConfirmDialog({
         aria-modal="true"
         aria-busy={busy || undefined}
         aria-labelledby="confirm-dialog-title"
-        aria-describedby="confirm-dialog-description"
+        aria-describedby={"confirm-dialog-description" + (children ? " confirm-dialog-details" : "")}
       >
         <div className="confirm-dialog-content">
           <div className={"confirm-dialog-icon confirm-dialog-icon--" + tone} aria-hidden="true">
@@ -57,6 +61,8 @@ export function ConfirmDialog({
             <p id="confirm-dialog-description">{description}</p>
           </div>
         </div>
+
+        {children && <div id="confirm-dialog-details" className="confirm-dialog-details">{children}</div>}
 
         {warning && (
           <div className={"confirm-dialog-warning confirm-dialog-warning--" + tone + (showWarningIcon ? "" : " confirm-dialog-warning--no-icon")}>

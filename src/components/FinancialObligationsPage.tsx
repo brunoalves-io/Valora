@@ -1,7 +1,10 @@
 // TSX · FinancialObligationsPage.tsx · payables and receivables share this screen · React
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useCompany } from "../contexts/CompanyContext";
+import { localDate, settledNow } from "../lib/dates";
+import { readRows } from "../lib/readRows";
 import { supabase } from "../lib/supabase";
+import { ConfirmDialog } from "./ConfirmDialog";
 import { DateInput } from "./DateInput";
 import {
   Badge,
@@ -50,6 +53,8 @@ export function FinancialObligationsPage({ type }: { type: ObligationType }) {
   const [partners, setPartners] = useState<Partner[]>([]);
   const [filter, setFilter] = useState<StatusFilter>("pending");
   const [settlementAccounts, setSettlementAccounts] = useState<Record<string, string>>({});
+  const [pendingSettlement, setPendingSettlement] = useState<Transaction | null>(null);
+  const [settling, setSettling] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [showForm, setShowForm] = useState(false);
@@ -57,7 +62,7 @@ export function FinancialObligationsPage({ type }: { type: ObligationType }) {
   const [form, setForm] = useState({
     description: "",
     amount: "",
-    due_date: new Date().toISOString().slice(0, 10),
+    due_date: localDate(),
     status: "pending" as "pending" | "paid",
     account_id: "",
     category_id: "",
@@ -71,19 +76,30 @@ export function FinancialObligationsPage({ type }: { type: ObligationType }) {
   const paidLabel = isExpense ? "Pago" : "Recebido";
   const actionLabel = isExpense ? "Marcar como pago" : "Marcar como recebido";
 
+  // An older read that answers after a newer one is dropped.
+  const latestRead = useRef(0);
+
   async function load() {
     if (!supabase || !activeCompany) return;
+    const client = supabase;
+    const companyId = activeCompany.id;
+    const read = ++latestRead.current;
     setLoading(true);
     setError("");
 
     const [txResult, accountResult, categoryResult, costCenterResult, partnerResult] = await Promise.all([
-      supabase
-        .from("transactions")
-        .select("id, description, amount, status, due_date, account_id, partner_id, credit_card_id")
-        .eq("company_id", activeCompany.id)
-        .eq("type", type)
-        .neq("status", "cancelled")
-        .order("due_date", { ascending: true }),
+      readRows<Transaction>((from, to) =>
+        client
+          .from("transactions")
+          .select("id, description, amount, status, due_date, account_id, partner_id, credit_card_id", { count: "exact" })
+          .eq("company_id", companyId)
+          .eq("type", type)
+          .neq("status", "cancelled")
+          .order("due_date", { ascending: true })
+          .order("created_at", { ascending: true })
+          .order("id")
+          .range(from, to),
+      ),
       supabase
         .from("financial_accounts")
         .select("id, name")
@@ -102,12 +118,17 @@ export function FinancialObligationsPage({ type }: { type: ObligationType }) {
         .eq("company_id", activeCompany.id)
         .eq("active", true)
         .order("name"),
-      supabase
-        .from("business_partners")
-        .select("id, name, kind, active")
-        .eq("company_id", activeCompany.id)
-        .order("name"),
+      readRows<Partner>((from, to) =>
+        client
+          .from("business_partners")
+          .select("id, name, kind, active", { count: "exact" })
+          .eq("company_id", companyId)
+          .order("name")
+          .order("id")
+          .range(from, to),
+      ),
     ]);
+    if (read !== latestRead.current) return;
 
     const firstError =
       txResult.error ||
@@ -119,7 +140,7 @@ export function FinancialObligationsPage({ type }: { type: ObligationType }) {
     if (firstError) {
       setError(firstError.message);
     } else {
-      setItems((txResult.data ?? []) as Transaction[]);
+      setItems(txResult.data);
       const loadedAccounts = (accountResult.data ?? []) as Account[];
       setAccounts(loadedAccounts);
       setForm((current) => ({
@@ -128,16 +149,18 @@ export function FinancialObligationsPage({ type }: { type: ObligationType }) {
       }));
       setCategories((categoryResult.data ?? []) as Category[]);
       setCostCenters((costCenterResult.data ?? []) as CostCenter[]);
-      setPartners((partnerResult.data ?? []) as Partner[]);
+      setPartners(partnerResult.data);
     }
     setLoading(false);
   }
 
   useEffect(() => {
+    // Payables and receivables share this component: a question about one never carries over to the other.
+    setPendingSettlement(null);
     void load();
   }, [activeCompany?.id, type]);
 
-  const today = new Date().toISOString().slice(0, 10);
+  const today = localDate();
 
   const summary = useMemo(() => {
     const pending = items.filter((item) => item.status === "pending");
@@ -197,7 +220,7 @@ export function FinancialObligationsPage({ type }: { type: ObligationType }) {
       amount,
       due_date: form.due_date,
       status: form.status,
-      paid_at: form.status === "paid" ? new Date().toISOString() : null,
+      paid_at: form.status === "paid" ? settledNow() : null,
       account_id: form.account_id || null,
       category_id: form.category_id || null,
       cost_center_id: form.cost_center_id || null,
@@ -213,7 +236,7 @@ export function FinancialObligationsPage({ type }: { type: ObligationType }) {
     setForm({
       description: "",
       amount: "",
-      due_date: new Date().toISOString().slice(0, 10),
+      due_date: localDate(),
       status: "pending",
       account_id: accounts[0]?.id ?? "",
       category_id: "",
@@ -226,7 +249,7 @@ export function FinancialObligationsPage({ type }: { type: ObligationType }) {
   }
 
   async function markAsPaid(item: Transaction) {
-    if (!supabase) return;
+    if (!supabase || settling) return;
 
     const settlementAccountId = item.account_id || settlementAccounts[item.id];
     if (!settlementAccountId) {
@@ -234,14 +257,20 @@ export function FinancialObligationsPage({ type }: { type: ObligationType }) {
       return;
     }
 
+    setSettling(true);
+    setError("");
+
     const { error: updateError } = await supabase
       .from("transactions")
       .update({
         status: "paid",
-        paid_at: new Date().toISOString(),
+        paid_at: settledNow(),
         account_id: settlementAccountId,
       })
       .eq("id", item.id);
+
+    setSettling(false);
+    setPendingSettlement(null);
 
     if (updateError) {
       setError(updateError.message);
@@ -250,6 +279,7 @@ export function FinancialObligationsPage({ type }: { type: ObligationType }) {
     await load();
   }
 
+  const pendingAccountId = pendingSettlement && (pendingSettlement.account_id || settlementAccounts[pendingSettlement.id]);
   const loadFailed = Boolean(error) && !loading && !showForm && items.length === 0;
   const emptyCopy: Record<StatusFilter, { title: string; text: string }> = {
     pending: {
@@ -483,7 +513,7 @@ export function FinancialObligationsPage({ type }: { type: ObligationType }) {
                               className="table-action"
                               disabled={!item.account_id && !settlementAccounts[item.id]}
                               title={!item.account_id && !settlementAccounts[item.id] ? "Escolha a conta para dar baixa" : undefined}
-                              onClick={() => void markAsPaid(item)}
+                              onClick={() => setPendingSettlement(item)}
                             >
                               {actionLabel}
                             </button>
@@ -498,6 +528,33 @@ export function FinancialObligationsPage({ type }: { type: ObligationType }) {
           </div>
         )}
       </section>
+
+      <ConfirmDialog
+        open={Boolean(pendingSettlement)}
+        tone="primary"
+        title={`${actionLabel}?`}
+        description={
+          pendingSettlement
+            ? `“${pendingSettlement.description}” passa a constar como ${isExpense ? "pago e o valor sai do" : "recebido e o valor entra no"} saldo da conta.`
+            : ""
+        }
+        confirmLabel={actionLabel}
+        busyLabel="Registrando..."
+        busy={settling}
+        onCancel={() => { if (!settling) setPendingSettlement(null); }}
+        onConfirm={() => { if (pendingSettlement) void markAsPaid(pendingSettlement); }}
+      >
+        {pendingSettlement && (
+          <dl className="fact-list">
+            <div><dt>Valor</dt><dd><strong>{money.format(Number(pendingSettlement.amount))}</strong></dd></div>
+            <div><dt>Conta</dt><dd>{accounts.find((account) => account.id === pendingAccountId)?.name ?? "Conta inativa"}</dd></div>
+            <div><dt>Vencimento</dt><dd>{new Date(pendingSettlement.due_date + "T12:00:00").toLocaleDateString("pt-BR")}</dd></div>
+            {pendingSettlement.partner_id && (
+              <div><dt>{isExpense ? "Fornecedor" : "Cliente"}</dt><dd>{partnerNames.get(pendingSettlement.partner_id) ?? "—"}</dd></div>
+            )}
+          </dl>
+        )}
+      </ConfirmDialog>
     </>
   );
 }

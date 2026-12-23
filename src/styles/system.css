@@ -6,7 +6,7 @@
 /* --- 1. Workspace ------------------------------------------------------------ */
 .workspace {
   min-width: 0;
-  padding: var(--valora-space-8) clamp(1.25rem, 2.6vw, 3rem) var(--valora-space-12);
+  padding: var(--valora-space-6) clamp(1.5rem, 2.6vw, 3rem) var(--valora-space-12);
 }
 .workspace-content {
   display: grid;
@@ -18,7 +18,8 @@
 }
 /* Read-only people do not see actions that change data (the server refuses them as well).
    .read-action marks a consultation that stays; .write-action marks a change that goes. */
-.role-viewer :is(.page-header-actions .primary, .table-action, .form-actions, .write-action):not(.read-action) { display: none; }
+.role-viewer :is(.page-header-actions .primary, .table-action, .form-actions, .write-action):not(.read-action),
+.role-viewer .page-header-actions:not(:has(> .read-action, > :not(.glass, .primary, .table-action, .form-actions, .write-action))) { display: none; }
 /* The main reading and what supports it: every such row in the app shares this column line. */
 .main-aside { display: grid; grid-template-columns: minmax(0, 1.9fr) minmax(20rem, 1fr); gap: var(--valora-space-5); }
 .stack { display: grid; gap: var(--valora-space-5); min-width: 0; }
@@ -30,12 +31,42 @@
 
 /* --- 2. Page header ------------------------------------------------------------ */
 .page-header {
+  position: relative;
+  z-index: 20;
   display: flex;
   flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
   gap: var(--valora-space-4) var(--valora-space-8);
   margin-block-end: var(--valora-space-1);
+  isolation: isolate;
+  pointer-events: none;
+}
+.page-header :is(h1, p, button, .page-header-actions) { pointer-events: auto; }
+/* The bar: always the same height, so nothing below it moves when it appears. */
+.page-header > .glass {
+  display: none;
+  --lens-rim: 12;
+  --lens-depth: 30;
+  --lens-frost: 12;
+  inset: -.625rem -.625rem auto -1.25rem;
+  height: var(--valora-bar);
+  border-radius: var(--valora-radius-pill);
+  opacity: 0;
+}
+/* What passes above the bar loses its edges instead of being cut by the window. */
+.page-header::before {
+  content: "";
+  display: none;
+  position: fixed;
+  inset: 0 0 auto var(--sidebar-width);
+  z-index: -2;
+  height: calc(var(--valora-dock) + var(--valora-bar) / 2);
+  background-color: rgb(243 245 248 / 45%);
+  backdrop-filter: blur(6px);
+  mask: linear-gradient(#000 40%, transparent) intersect, linear-gradient(90deg, transparent, #000 1.5rem);
+  opacity: 0;
+  pointer-events: none;
 }
 .page-header h1 {
   font-family: var(--valora-font-display);
@@ -43,12 +74,66 @@
   line-height: 1.2;
   letter-spacing: -.02em;
   overflow-wrap: break-word;
+  transform-origin: 0 0;
 }
 /* The title keeps a readable width; when the actions no longer fit beside it, they go below. */
-.page-header-copy { flex: 1 1 20rem; min-width: 0; }
+.page-header-copy { flex: 1 1 16rem; min-width: 0; }
 .page-header-copy > p { max-width: 44rem; margin-block-start: var(--valora-space-1); color: var(--valora-muted); text-wrap: pretty; }
-button.page-back { margin: 0 0 var(--valora-space-1) -.625rem; min-height: 1.75rem; padding-inline: .375rem .625rem; }
-.page-header-actions { display: flex; flex: 0 1 auto; flex-wrap: wrap; align-items: center; gap: var(--valora-space-2); }
+/* One capsule of glass holds the actions of the screen; the main one is the only tinted piece in it. */
+.page-header-actions {
+  position: relative;
+  display: flex;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .25rem;
+  min-height: 3rem;
+  margin-block: -.25rem;
+  padding: .25rem;
+  border-radius: 1.5rem;
+  isolation: isolate;
+}
+.page-header-actions > .glass { --lens-rim: 11; --lens-depth: 22; --lens-frost: 8; }
+.page-header-actions :is(button.ghost, .month-picker-trigger) { border-color: transparent; border-radius: var(--valora-radius-pill); background-color: transparent; }
+.page-header-actions :is(button.ghost, .month-picker-trigger):hover:not(:disabled) { border-color: transparent; background-color: rgb(15 27 45 / 7%); }
+.page-header-actions button.ghost:active:not(:disabled) { background-color: rgb(15 27 45 / 11%); }
+/* A single main action is its own capsule, and a status is not a control. */
+.page-header-actions:not(:has(> :not(.glass, button.primary), > button.primary ~ button.primary)) > .glass,
+.page-header-actions:has(> :is(.badge, .completeness)) > .glass { display: none; }
+.page-header:has(> .page-header-copy > .page-back) > .page-header-copy { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: var(--valora-space-3); }
+.page-header-copy > .page-back { grid-row: 1 / span 2; }
+.page-header-copy > .page-back ~ * { grid-column: 2; }
+button.page-back {
+  display: grid;
+  place-items: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: 50%;
+  background-color: rgb(255 255 255 / 62%);
+  box-shadow: 0 0 0 .5px rgb(15 27 45 / 11%), 0 1px 3px rgb(15 27 45 / 9%), inset 0 1px 0 #ffffff;
+  color: var(--valora-text-strong);
+  transition: background-color var(--valora-duration-fast) var(--valora-ease);
+}
+button.page-back:hover { background-color: #ffffff; }
+button.page-back svg { width: 1.25rem; height: 1.25rem; margin-inline-start: -.125rem; }
+
+/* Where title and actions share a line, the header stays in reach: it condenses into the bar, driven by the
+   page itself, one step of scroll at a time. Without that room it scrolls away with the page. */
+.shell { --bar: on; }
+@media (max-width: 1179px) { .shell:not(.sidebar-collapsed) { --bar: off; } }
+@media (max-width: 959px), (max-height: 560px) { .shell { --bar: off; } }
+@supports (animation-timeline: scroll()) {
+  @container style(--bar: on) {
+    .page-header { position: sticky; inset-block-start: calc(var(--valora-dock) + .625rem); }
+    .page-header > .glass, .page-header::before { display: block; animation: valora-bar-in linear both; animation-timeline: scroll(root); animation-range: 4px 52px; }
+    .page-header h1 { animation: valora-title-condense linear both; animation-timeline: scroll(root); animation-range: 0 60px; }
+    .page-header-copy > p { animation: valora-note-out linear both; animation-timeline: scroll(root); animation-range: 0 32px; }
+    .page-header-actions > .glass { animation: valora-bar-in linear reverse both; animation-timeline: scroll(root); animation-range: 4px 52px; }
+  }
+}
+@keyframes valora-bar-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes valora-title-condense { to { transform: translateY(.5625rem) scale(.643); } }
+@keyframes valora-note-out { to { opacity: 0; visibility: hidden; } }
 
 /* --- 3. Panels ------------------------------------------------------------------- */
 .panel {
@@ -178,6 +263,9 @@ details.disclosure[open] > summary::before { transform: rotate(45deg) translate(
 .toolbar label:has(> .date-input) { display: flex; align-items: center; gap: var(--valora-space-2); color: var(--valora-muted); }
 .toolbar .date-input { width: 9.5rem; }
 .toolbar-count { margin-inline-start: auto; color: var(--valora-muted); font-size: var(--valora-text-small); font-variant-numeric: tabular-nums; }
+.list-more { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--valora-space-3); padding: var(--valora-space-5) var(--valora-space-6); border-block-start: 1px solid var(--valora-border-subtle); }
+.list-more > .notice { flex: 1 0 100%; }
+.list-more > p { margin: 0; color: var(--valora-muted); font-size: var(--valora-text-small); }
 .toolbar :is(input, select, .input-group), .compact-field { min-height: var(--valora-control-height); padding-block: .375rem; }
 .toolbar .input-group { padding-block: 0; }
 .toolbar .input-group > :is(input, select) { min-height: var(--valora-control-height); }
@@ -186,14 +274,18 @@ details.disclosure[open] > summary::before { transform: rotate(45deg) translate(
 .search-field { width: 22rem; max-width: 100%; }
 @media (max-width: 1440px) { .search-field { width: 16rem; } }
 
+/* The white piece slides to the choice, so the eye follows the change instead of looking for it. */
 .segmented {
+  position: relative;
   display: inline-flex;
   flex-wrap: wrap;
   gap: 2px;
   max-width: 100%;
   padding: 3px;
-  border-radius: var(--valora-radius-md);
-  background-color: #e9ecf1;
+  border-radius: 1.5625rem;
+  background-color: #e7ebf0;
+  isolation: isolate;
+  anchor-scope: --choice;
 }
 .segmented > :is(button, a) {
   display: inline-flex;
@@ -202,8 +294,8 @@ details.disclosure[open] > summary::before { transform: rotate(45deg) translate(
   justify-content: center;
   gap: var(--valora-space-2);
   min-height: 2.125rem;
-  padding: 0 var(--valora-space-3);
-  border-radius: .4375rem;
+  padding: 0 .875rem;
+  border-radius: 1.375rem;
   color: var(--valora-muted);
   font-size: var(--valora-text-body);
   font-weight: var(--valora-weight-medium);
@@ -212,10 +304,23 @@ details.disclosure[open] > summary::before { transform: rotate(45deg) translate(
 }
 .segmented > button:hover:not(:disabled, [aria-pressed="true"], [aria-selected="true"]) { background-color: rgb(15 27 45 / 5%); color: var(--valora-text-strong); }
 .segmented > button:is([aria-pressed="true"], [aria-selected="true"]) {
-  background-color: var(--valora-surface);
+  anchor-name: --choice;
   color: var(--valora-text-strong);
   font-weight: var(--valora-weight-semibold);
-  box-shadow: 0 1px 2px rgb(15 27 45 / 12%), 0 0 0 .5px rgb(15 27 45 / 8%);
+}
+.segmented:has(> :is([aria-pressed="true"], [aria-selected="true"]))::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: anchor(--choice top) anchor(--choice right) anchor(--choice bottom) anchor(--choice left);
+  border-radius: 1.375rem;
+  background-color: var(--valora-surface);
+  box-shadow: 0 0 0 .5px rgb(15 27 45 / 9%), 0 1px 2px rgb(15 27 45 / 10%), 0 3px 8px rgb(15 27 45 / 9%);
+  transition: inset 260ms var(--valora-ease-out);
+}
+@supports not (anchor-name: --choice) {
+  .segmented::before { display: none; }
+  .segmented > button:is([aria-pressed="true"], [aria-selected="true"]) { background-color: var(--valora-surface); }
 }
 .segmented > button:disabled { opacity: .5; }
 .segmented-count {
@@ -232,6 +337,8 @@ details.disclosure[open] > summary::before { transform: rotate(45deg) translate(
 /* --- 6. Tables --------------------------------------------------------------------------- */
 /* Positioned, so hidden column names stay inside the scroller instead of widening the page. */
 .table-scroll { position: relative; overflow-x: auto; }
+.panel > .table-scroll:last-child { border-end-start-radius: calc(var(--valora-radius-lg) - 1px); border-end-end-radius: calc(var(--valora-radius-lg) - 1px); }
+.panel > .table-scroll:first-child { border-start-start-radius: calc(var(--valora-radius-lg) - 1px); border-start-end-radius: calc(var(--valora-radius-lg) - 1px); }
 /* Wider than its panel: a shade at the edge tells that the table goes on. It leaves when there is nothing more. */
 @media (max-width: 1359px) {
   .table-scroll {
@@ -325,7 +432,11 @@ details.disclosure[open] > summary::before { transform: rotate(45deg) translate(
 @media (min-width: 1360px) {
   .table-panel:has(> .table-scroll--sticky) { overflow: visible; }
   .table-scroll--sticky { overflow: visible; }
-  .table-scroll--sticky th { position: sticky; inset-block-start: 0; z-index: 2; }
+  .table-scroll--sticky th { container-type: scroll-state; position: sticky; inset-block-start: var(--valora-bar-clear); z-index: 2; }
+  /* Held under the glass bar, the names also cover the gap between the two, so no row shows there cut in half. */
+  @container scroll-state(stuck: top) {
+    .table-scroll--sticky th::before { content: ""; position: absolute; inset: calc(var(--valora-dock) + var(--valora-bar) - var(--valora-bar-clear)) 0 100%; background-color: var(--valora-surface); }
+  }
   .table-panel > .table-scroll--sticky:first-child tr:first-child > th:first-child { border-start-start-radius: var(--valora-radius-lg); }
   .table-panel > .table-scroll--sticky:first-child tr:first-child > th:last-child { border-start-end-radius: var(--valora-radius-lg); }
   .table-scroll--sticky tbody tr:last-child > td:first-child { border-end-start-radius: var(--valora-radius-lg); }
@@ -445,8 +556,26 @@ details.disclosure[open] > summary::before { transform: rotate(45deg) translate(
 .setting-fields > label:has(input, select) { display: flex; align-items: center; gap: var(--valora-space-3); color: var(--valora-muted); }
 .setting-fields .input-group { width: 8.5rem; min-height: var(--valora-control-height); }
 .setting-fields .input-group > input { min-height: var(--valora-control-height); }
-/* Long forms keep the main action and its result in sight. */
-.save-bar { position: sticky; inset-block-end: 0; z-index: 3; display: grid; gap: var(--valora-space-3); margin: 0 calc(var(--valora-space-6) * -1) calc(var(--valora-space-6) * -1); padding: var(--valora-space-4) var(--valora-space-6); border-block-start: 1px solid var(--valora-border); border-radius: 0 0 var(--valora-radius-lg) var(--valora-radius-lg); background-color: var(--valora-surface); box-shadow: 0 -.625rem 1rem -.875rem rgb(15 27 45 / 22%); }
+/* Long forms keep the main action and its result in sight, on a bar that floats over the fields. */
+.save-bar {
+  --glass-tint: var(--glass-reading);
+  --lens-rim: 14;
+  --lens-depth: 30;
+  --lens-frost: 10;
+  position: sticky;
+  inset-block-end: var(--valora-dock);
+  z-index: 3;
+  display: grid;
+  gap: var(--valora-space-3);
+  margin: 0 calc(var(--valora-space-3) * -1) calc(var(--valora-space-3) * -1);
+  padding: .5rem;
+  border-radius: 1.75rem;
+  isolation: isolate;
+}
+/* Fields passing under the bar fade out before the edge of the window. */
+.save-bar::before { content: ""; position: absolute; inset: 50% 0 calc(var(--valora-dock) * -1); z-index: -2; background: linear-gradient(to top, var(--valora-surface) 45%, rgb(255 255 255 / 0)); pointer-events: none; }
+.save-bar > .notice { border-radius: 1.25rem; }
+.save-bar .form-note { padding-inline-start: var(--valora-space-3); }
 /* Figures that add up, with the result last. */
 .sum-list { display: grid; justify-self: end; gap: var(--valora-space-1); width: min(100%, 20rem); font-variant-numeric: tabular-nums; }
 .sum-list--full { width: 100%; }
@@ -529,16 +658,19 @@ details.disclosure[open] > summary::before { transform: rotate(45deg) translate(
 .month-picker-icon svg { width: 1.125rem; height: 1.125rem; }
 
 .month-picker-popover, .date-picker {
+  --glass-tint: var(--glass-reading);
+  --lens-rim: 14;
+  --lens-depth: 28;
+  --lens-frost: 18;
   padding: var(--valora-space-3);
-  border: 1px solid var(--valora-border);
-  border-radius: var(--valora-radius-lg);
-  background-color: var(--valora-surface);
+  border: 0;
+  border-radius: var(--valora-radius-xl);
+  background: none;
   color: var(--valora-text);
   font-family: var(--valora-font);
   font-size: var(--valora-text-body);
   line-height: 1.4;
-  box-shadow: var(--valora-shadow-md);
-  animation: valora-pop-in var(--valora-duration) var(--valora-ease-out) both;
+  isolation: isolate;
 }
 .month-picker-popover { position: absolute; inset-block-start: calc(100% + .375rem); width: 17.5rem; transform-origin: top right; }
 .month-picker-popover[data-align="end"] { inset-inline-end: 0; }
@@ -546,7 +678,6 @@ details.disclosure[open] > summary::before { transform: rotate(45deg) translate(
 .month-picker-popover[data-side="top"] { inset-block: auto calc(100% + .375rem); transform-origin: bottom right; }
 .date-picker { position: fixed; inset: auto; z-index: 1000; width: 19rem; max-width: calc(100vw - 1rem); height: auto; margin: 0; overflow: visible; text-align: start; transform-origin: top left; }
 .date-picker[data-side="top"] { transform-origin: bottom left; }
-@keyframes valora-pop-in { from { opacity: 0; transform: translateY(-.25rem) scale(.985); } }
 
 :is(.month-picker-header, .date-picker-header) { display: flex; align-items: center; justify-content: space-between; gap: var(--valora-space-1); padding-block-end: var(--valora-space-2); }
 .month-picker-header strong, .date-picker-title { color: var(--valora-text-strong); font-size: .9375rem; font-weight: var(--valora-weight-semibold); font-variant-numeric: tabular-nums; }
@@ -749,18 +880,21 @@ details.disclosure[open] > summary::before { transform: rotate(45deg) translate(
 .chart-under > .is-selected { background-color: rgb(29 122 85 / 8%); }
 .chart:has(.chart-line) .chart-under > i:not(.is-selected) { border-radius: 0; background: linear-gradient(#8492a5, #8492a5) center / 1px 100% no-repeat; }
 .chart-tooltip {
+  /* Figures over coloured bars: only a trace of what is behind. */
+  --glass-tint: color-mix(in srgb, var(--glass-solid) 91%, transparent);
+  --lens-rim: 10;
+  --lens-depth: 20;
+  --lens-frost: 10;
   position: absolute;
   inset-block-start: 0;
   left: var(--chart-x);
   z-index: 4;
   min-width: 13.5rem;
   margin-inline-start: calc(var(--chart-band) / 2 + .5rem);
-  padding: var(--valora-space-3);
-  border: 1px solid var(--valora-border);
-  border-radius: var(--valora-radius-sm);
-  background-color: var(--valora-surface);
-  box-shadow: var(--valora-shadow-md);
+  padding: var(--valora-space-3) var(--valora-space-4);
+  border-radius: var(--valora-radius-md);
   font-size: var(--valora-text-small);
+  isolation: isolate;
   pointer-events: none;
 }
 .chart-tooltip[data-side="start"] { margin-inline-start: calc(var(--chart-band) / -2 - .5rem); transform: translateX(-100%); }

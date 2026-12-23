@@ -1,5 +1,5 @@
 // TSX · CardsPage.tsx · credit cards, purchases and statements · React
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { DateInput } from "./DateInput";
 import {
@@ -17,6 +17,8 @@ import {
   plural,
 } from "./ui";
 import { useCompany } from "../contexts/CompanyContext";
+import { localDate } from "../lib/dates";
+import { readRows } from "../lib/readRows";
 import { supabase } from "../lib/supabase";
 import { getDeleteErrorMessage } from "../lib/deleteErrors";
 
@@ -43,6 +45,14 @@ type CardTransaction = {
   installment_total: number | null;
 };
 
+type Statement = {
+  key: string;
+  cardId: string;
+  dueDate: string;
+  total: number;
+  items: CardTransaction[];
+};
+
 type Named = { id: string; name: string };
 type Partner = { id: string; name: string; kind: "customer" | "supplier" | "both"; active: boolean };
 type Category = { id: string; name: string; type: "income" | "expense" | "both"; active?: boolean };
@@ -53,10 +63,6 @@ function parseMoney(value: string) {
   if (!clean) return 0;
   if (clean.includes(",")) return Number(clean.replace(/\./g, "").replace(",", "."));
   return Number(clean);
-}
-
-function todayIso() {
-  return new Date().toISOString().slice(0, 10);
 }
 
 export function CardsPage() {
@@ -74,6 +80,8 @@ export function CardsPage() {
   const [editingCardId, setEditingCardId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<Card | null>(null);
+  const [pendingPayment, setPendingPayment] = useState<Statement | null>(null);
+  const [paying, setPaying] = useState(false);
   const [error, setError] = useState("");
   const [statementAccounts, setStatementAccounts] = useState<Record<string, string>>({});
   const [cardForm, setCardForm] = useState({
@@ -89,15 +97,21 @@ export function CardsPage() {
     card_id: "",
     description: "",
     total_amount: "",
-    purchase_date: todayIso(),
+    purchase_date: localDate(),
     installments: "1",
     category_id: "",
     cost_center_id: "",
     partner_id: "",
   });
 
+  // An older read that answers after a newer one is dropped.
+  const latestRead = useRef(0);
+
   async function load() {
     if (!supabase || !activeCompany) return;
+    const client = supabase;
+    const companyId = activeCompany.id;
+    const read = ++latestRead.current;
     setLoading(true);
     setError("");
 
@@ -109,13 +123,18 @@ export function CardsPage() {
           .eq("company_id", activeCompany.id)
           .order("active", { ascending: false })
           .order("name"),
-        supabase
-          .from("transactions")
-          .select("id, description, amount, due_date, status, credit_card_id, installment_number, installment_total")
-          .eq("company_id", activeCompany.id)
-          .not("credit_card_id", "is", null)
-          .neq("status", "cancelled")
-          .order("due_date", { ascending: true }),
+        readRows<CardTransaction>((from, to) =>
+          client
+            .from("transactions")
+            .select("id, description, amount, due_date, status, credit_card_id, installment_number, installment_total", { count: "exact" })
+            .eq("company_id", companyId)
+            .not("credit_card_id", "is", null)
+            .neq("status", "cancelled")
+            .order("due_date", { ascending: true })
+            .order("created_at", { ascending: true })
+            .order("id")
+            .range(from, to),
+        ),
         supabase
           .from("financial_accounts")
           .select("id, name")
@@ -134,12 +153,17 @@ export function CardsPage() {
           .eq("company_id", activeCompany.id)
           .eq("active", true)
           .order("name"),
-        supabase
-          .from("business_partners")
-          .select("id, name, kind, active")
-          .eq("company_id", activeCompany.id)
-          .order("name"),
+        readRows<Partner>((from, to) =>
+          client
+            .from("business_partners")
+            .select("id, name, kind, active", { count: "exact" })
+            .eq("company_id", companyId)
+            .order("name")
+            .order("id")
+            .range(from, to),
+        ),
       ]);
+    if (read !== latestRead.current) return;
 
     const firstError =
       cardResult.error ||
@@ -155,11 +179,11 @@ export function CardsPage() {
       const loadedCards = (cardResult.data ?? []) as Card[];
       const loadedAccounts = (accountResult.data ?? []) as Named[];
       setCards(loadedCards);
-      setTransactions((txResult.data ?? []) as CardTransaction[]);
+      setTransactions(txResult.data);
       setAccounts(loadedAccounts);
       setCategories((categoryResult.data ?? []) as Category[]);
       setCostCenters((costCenterResult.data ?? []) as Named[]);
-      setPartners((partnerResult.data ?? []) as Partner[]);
+      setPartners(partnerResult.data);
 
       setPurchaseForm((current) => ({
         ...current,
@@ -201,16 +225,7 @@ export function CardsPage() {
   }, [transactions]);
 
   const statements = useMemo(() => {
-    const map = new Map<
-      string,
-      {
-        key: string;
-        cardId: string;
-        dueDate: string;
-        total: number;
-        items: CardTransaction[];
-      }
-    >();
+    const map = new Map<string, Statement>();
 
     for (const item of transactions) {
       if (!item.credit_card_id || item.status !== "pending") continue;
@@ -396,7 +411,7 @@ export function CardsPage() {
       card_id: activeCards[0]?.id ?? "",
       description: "",
       total_amount: "",
-      purchase_date: todayIso(),
+      purchase_date: localDate(),
       installments: "1",
       category_id: "",
       cost_center_id: "",
@@ -407,21 +422,27 @@ export function CardsPage() {
     await load();
   }
 
-  async function payStatement(cardId: string, dueDate: string) {
-    if (!supabase) return;
-
-    const card = cardMap.get(cardId);
-    const accountId =
+  /** The account a statement is paid from: the one picked on its row, the card's default, or the first one. */
+  function paymentAccountId(cardId: string, dueDate: string) {
+    return (
       statementAccounts[cardId + "|" + dueDate] ||
-      card?.default_payment_account_id ||
+      cardMap.get(cardId)?.default_payment_account_id ||
       accounts[0]?.id ||
-      "";
+      ""
+    );
+  }
+
+  async function payStatement(cardId: string, dueDate: string) {
+    if (!supabase || paying) return;
+
+    const accountId = paymentAccountId(cardId, dueDate);
 
     if (!accountId) {
       setError("Selecione uma conta para pagar a fatura.");
       return;
     }
 
+    setPaying(true);
     setError("");
 
     const { error: rpcError } = await supabase.rpc("pay_card_statement", {
@@ -429,6 +450,9 @@ export function CardsPage() {
       p_due_date: dueDate,
       p_account_id: accountId,
     });
+
+    setPaying(false);
+    setPendingPayment(null);
 
     if (rpcError) {
       setError(rpcError.message);
@@ -870,7 +894,7 @@ export function CardsPage() {
                         </td>
                         <td className="amount">{money.format(open)}</td>
                         <td className="num">{money.format(available)}</td>
-                        <td>
+                        <td className="num-date">
                           Vence dia {card.due_day}
                           <small className="cell-subtitle">Fecha dia {card.closing_day}</small>
                         </td>
@@ -925,14 +949,9 @@ export function CardsPage() {
                   </thead>
                   <tbody>
                     {statements.map((statement) => {
-                      const card = cardMap.get(statement.cardId);
                       const cardName = cardNames.get(statement.cardId) ?? "Cartão";
                       const statementKey = statement.cardId + "|" + statement.dueDate;
-                      const defaultAccount =
-                        statementAccounts[statementKey] ||
-                        card?.default_payment_account_id ||
-                        accounts[0]?.id ||
-                        "";
+                      const defaultAccount = paymentAccountId(statement.cardId, statement.dueDate);
 
                       return (
                         <tr key={statement.key}>
@@ -971,7 +990,7 @@ export function CardsPage() {
                               type="button"
                               className="ghost write-action"
                               disabled={!defaultAccount}
-                              onClick={() => void payStatement(statement.cardId, statement.dueDate)}
+                              onClick={() => setPendingPayment(statement)}
                             >
                               Pagar fatura
                             </button>
@@ -996,6 +1015,37 @@ export function CardsPage() {
         onCancel={() => { if (!deletingId) setPendingDelete(null); }}
         onConfirm={() => void confirmDeleteCard()}
       />
+      <ConfirmDialog
+        open={Boolean(pendingPayment)}
+        tone="primary"
+        title="Pagar esta fatura?"
+        description={
+          pendingPayment
+            ? `A fatura de “${cardNames.get(pendingPayment.cardId) ?? "Cartão"}” passa a constar como paga e o valor sai do saldo da conta.`
+            : ""
+        }
+        showWarningIcon={false}
+        warning="O Valora só registra o pagamento. Nenhum dinheiro é movimentado no banco."
+        confirmLabel="Pagar fatura"
+        busyLabel="Registrando..."
+        busy={paying}
+        onCancel={() => { if (!paying) setPendingPayment(null); }}
+        onConfirm={() => { if (pendingPayment) void payStatement(pendingPayment.cardId, pendingPayment.dueDate); }}
+      >
+        {pendingPayment && (
+          <dl className="fact-list">
+            <div><dt>Total</dt><dd><strong>{money.format(pendingPayment.total)}</strong></dd></div>
+            <div>
+              <dt>Conta de pagamento</dt>
+              <dd>
+                {accounts.find((account) => account.id === paymentAccountId(pendingPayment.cardId, pendingPayment.dueDate))?.name ?? "Conta inativa"}
+              </dd>
+            </div>
+            <div><dt>Vencimento</dt><dd>{new Date(pendingPayment.dueDate + "T12:00:00").toLocaleDateString("pt-BR")}</dd></div>
+            <div><dt>Itens</dt><dd>{plural(pendingPayment.items.length, "parcela", "parcelas")}</dd></div>
+          </dl>
+        )}
+      </ConfirmDialog>
     </>
   );
 }

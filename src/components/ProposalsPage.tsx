@@ -1,5 +1,5 @@
 // TSX · ProposalsPage.tsx · quotes, approvals and conversion into receivables · React
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { DateInput } from "./DateInput";
 import { InterfaceIcon } from "./InterfaceIcon";
@@ -18,6 +18,8 @@ import {
   Segmented,
 } from "./ui";
 import { useCompany } from "../contexts/CompanyContext";
+import { localDate, localDateIn } from "../lib/dates";
+import { readRows } from "../lib/readRows";
 import { supabase } from "../lib/supabase";
 import { getDeleteErrorMessage } from "../lib/deleteErrors";
 
@@ -85,16 +87,6 @@ function formatProposalNumber(value: number) {
   return "#" + String(value).padStart(4, "0");
 }
 
-function todayIso() {
-  return new Date().toISOString().slice(0, 10);
-}
-
-function addDaysIso(days: number) {
-  const date = new Date();
-  date.setDate(date.getDate() + days);
-  return date.toISOString().slice(0, 10);
-}
-
 export function ProposalsPage() {
   const { activeCompany } = useCompany();
   const [proposals, setProposals] = useState<Proposal[]>([]);
@@ -113,8 +105,8 @@ export function ProposalsPage() {
   const [form, setForm] = useState({
     customer_id: "",
     title: "",
-    issue_date: todayIso(),
-    valid_until: addDaysIso(15),
+    issue_date: localDate(),
+    valid_until: localDateIn(15),
     discount: "0,00",
     notes: "",
   });
@@ -122,25 +114,41 @@ export function ProposalsPage() {
     { description: "", quantity: "1", unit_price: "" },
   ]);
 
+  // An older read that answers after a newer one is dropped.
+  const latestRead = useRef(0);
+
   async function load() {
     if (!supabase || !activeCompany) return;
+    const client = supabase;
+    const companyId = activeCompany.id;
+    const read = ++latestRead.current;
     setLoading(true);
     setError("");
 
     const [proposalResult, customerResult] = await Promise.all([
-      supabase
-        .from("proposals")
-        .select(
-          "id, customer_id, proposal_number, title, status, issue_date, valid_until, notes, subtotal, discount, total, converted_transaction_id",
-        )
-        .eq("company_id", activeCompany.id)
-        .order("proposal_number", { ascending: false }),
-      supabase
-        .from("business_partners")
-        .select("id, name, active, kind")
-        .eq("company_id", activeCompany.id)
-        .order("name"),
+      readRows<Proposal>((from, to) =>
+        client
+          .from("proposals")
+          .select(
+            "id, customer_id, proposal_number, title, status, issue_date, valid_until, notes, subtotal, discount, total, converted_transaction_id",
+            { count: "exact" },
+          )
+          .eq("company_id", companyId)
+          .order("proposal_number", { ascending: false })
+          .order("id")
+          .range(from, to),
+      ),
+      readRows<Customer>((from, to) =>
+        client
+          .from("business_partners")
+          .select("id, name, active, kind", { count: "exact" })
+          .eq("company_id", companyId)
+          .order("name")
+          .order("id")
+          .range(from, to),
+      ),
     ]);
+    if (read !== latestRead.current) return;
 
     if (proposalResult.error || customerResult.error) {
       setError(
@@ -149,8 +157,8 @@ export function ProposalsPage() {
           "Erro ao carregar propostas.",
       );
     } else {
-      setProposals((proposalResult.data ?? []) as Proposal[]);
-      const loadedCustomers = (customerResult.data ?? []) as Customer[];
+      setProposals(proposalResult.data);
+      const loadedCustomers = customerResult.data;
       setCustomers(loadedCustomers);
       setForm((current) => ({
         ...current,
@@ -199,7 +207,7 @@ export function ProposalsPage() {
   );
 
   const summary = useMemo(() => {
-    const currentMonth = todayIso().slice(0, 7);
+    const currentMonth = localDate().slice(0, 7);
     return {
       total: proposals.length,
       open: proposals.filter((proposal) => ["draft", "sent"].includes(proposal.status)).length,
@@ -220,7 +228,7 @@ export function ProposalsPage() {
         proposal.status !== "approved" &&
         proposal.status !== "rejected" &&
         proposal.valid_until &&
-        proposal.valid_until < todayIso()
+        proposal.valid_until < localDate()
           ? "expired"
           : proposal.status;
 
@@ -265,8 +273,8 @@ export function ProposalsPage() {
     setForm({
       customer_id: activeCustomers[0]?.id ?? "",
       title: "",
-      issue_date: todayIso(),
-      valid_until: addDaysIso(15),
+      issue_date: localDate(),
+      valid_until: localDateIn(15),
       discount: "0,00",
       notes: "",
     });
@@ -283,8 +291,8 @@ export function ProposalsPage() {
     setForm({
       customer_id: activeCustomers[0]?.id ?? "",
       title: "",
-      issue_date: todayIso(),
-      valid_until: addDaysIso(15),
+      issue_date: localDate(),
+      valid_until: localDateIn(15),
       discount: "0,00",
       notes: "",
     });
@@ -582,7 +590,7 @@ export function ProposalsPage() {
 
   async function convertToReceivable(proposal: Proposal) {
     if (!supabase) return;
-    const dueDate = receivableDates[proposal.id] || todayIso();
+    const dueDate = receivableDates[proposal.id] || localDate();
     setError("");
 
     const { error: rpcError } = await supabase.rpc("convert_proposal_to_receivable", {
@@ -885,7 +893,7 @@ export function ProposalsPage() {
                     proposal.status !== "approved" &&
                     proposal.status !== "rejected" &&
                     proposal.valid_until &&
-                    proposal.valid_until < todayIso()
+                    proposal.valid_until < localDate()
                       ? "expired"
                       : proposal.status;
 
@@ -935,7 +943,7 @@ export function ProposalsPage() {
                                 className="cell-date write-action"
                                 aria-label={`Vencimento da conta a receber de ${proposal.title}`}
                                 title="Vencimento da conta a receber"
-                                value={receivableDates[proposal.id] || todayIso()}
+                                value={receivableDates[proposal.id] || localDate()}
                                 onChange={(event) =>
                                   setReceivableDates((current) => ({
                                     ...current,

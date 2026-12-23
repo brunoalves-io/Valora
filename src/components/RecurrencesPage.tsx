@@ -1,5 +1,5 @@
 // TSX · RecurrencesPage.tsx · rules that create the next 90 days of entries · React
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { DateInput } from "./DateInput";
 import { InterfaceIcon } from "./InterfaceIcon";
@@ -18,6 +18,8 @@ import {
   Segmented,
 } from "./ui";
 import { useCompany } from "../contexts/CompanyContext";
+import { localDate, localDateIn } from "../lib/dates";
+import { readRows } from "../lib/readRows";
 import { supabase } from "../lib/supabase";
 import { getDeleteErrorMessage } from "../lib/deleteErrors";
 
@@ -70,16 +72,6 @@ function parseMoney(value: string) {
   return Number(clean);
 }
 
-function todayIso() {
-  return new Date().toISOString().slice(0, 10);
-}
-
-function horizonIso(days = 90) {
-  const date = new Date();
-  date.setDate(date.getDate() + days);
-  return date.toISOString().slice(0, 10);
-}
-
 export function RecurrencesPage() {
   const { activeCompany } = useCompany();
   const [rules, setRules] = useState<RecurringRule[]>([]);
@@ -101,7 +93,7 @@ export function RecurrencesPage() {
     amount: "",
     frequency: "monthly" as Frequency,
     interval_count: "1",
-    start_date: todayIso(),
+    start_date: localDate(),
     end_date: "",
     account_id: "",
     category_id: "",
@@ -109,8 +101,14 @@ export function RecurrencesPage() {
     partner_id: "",
   });
 
+  // An older read that answers after a newer one is dropped.
+  const latestRead = useRef(0);
+
   async function load() {
     if (!supabase || !activeCompany) return;
+    const client = supabase;
+    const companyId = activeCompany.id;
+    const read = ++latestRead.current;
     setLoading(true);
     setError("");
 
@@ -142,12 +140,17 @@ export function RecurrencesPage() {
           .eq("company_id", activeCompany.id)
           .eq("active", true)
           .order("name"),
-        supabase
-          .from("business_partners")
-          .select("id, name, kind, active")
-          .eq("company_id", activeCompany.id)
-          .order("name"),
+        readRows<Partner>((from, to) =>
+          client
+            .from("business_partners")
+            .select("id, name, kind, active", { count: "exact" })
+            .eq("company_id", companyId)
+            .order("name")
+            .order("id")
+            .range(from, to),
+        ),
       ]);
+    if (read !== latestRead.current) return;
 
     const firstError =
       ruleResult.error ||
@@ -163,7 +166,7 @@ export function RecurrencesPage() {
       setAccounts((accountResult.data ?? []) as Named[]);
       setCategories((categoryResult.data ?? []) as Category[]);
       setCostCenters((costCenterResult.data ?? []) as Named[]);
-      setPartners((partnerResult.data ?? []) as Partner[]);
+      setPartners(partnerResult.data);
     }
 
     setLoading(false);
@@ -231,7 +234,7 @@ export function RecurrencesPage() {
       amount: "",
       frequency: "monthly",
       interval_count: "1",
-      start_date: todayIso(),
+      start_date: localDate(),
       end_date: "",
       account_id: "",
       category_id: "",
@@ -251,7 +254,7 @@ export function RecurrencesPage() {
       amount: "",
       frequency: "monthly",
       interval_count: "1",
-      start_date: todayIso(),
+      start_date: localDate(),
       end_date: "",
       account_id: "",
       category_id: "",
@@ -289,7 +292,7 @@ export function RecurrencesPage() {
 
     const { error: rpcError } = await supabase.rpc("materialize_recurring_transactions", {
       p_company_id: activeCompany.id,
-      p_through_date: horizonIso(90),
+      p_through_date: localDateIn(90),
     });
 
     if (rpcError) setError(rpcError.message);
