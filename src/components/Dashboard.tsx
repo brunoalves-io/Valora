@@ -494,7 +494,7 @@ export function Dashboard({
       />
 
       {loading ? (
-        <section className="panel"><LoadingState label="Montando a visão executiva" shape="page" rows={7} /></section>
+        <LoadingState label="Montando a visão executiva" shape="page" rows={7} />
       ) : loadFailed ? (
         <section className="panel">
           <LoadErrorState

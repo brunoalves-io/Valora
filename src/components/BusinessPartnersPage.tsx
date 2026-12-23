@@ -500,7 +500,6 @@ export function BusinessPartnersPage({ view }: { view: ViewKind }) {
                 <tr>
                   <th>Nome</th>
                   <th>Contato</th>
-                  <th>Documento</th>
                   <th>Situação</th>
                   <th className="num">{isCustomer ? "A receber" : "A pagar"}</th>
                   <th className="num">{isCustomer ? "Recebido" : "Pago"}</th>
@@ -518,7 +517,11 @@ export function BusinessPartnersPage({ view }: { view: ViewKind }) {
                     <tr key={partner.id} className={partner.active ? undefined : "is-muted"}>
                       <td>
                         <strong>{partner.name}</strong>
-                        {partner.city && <small className="cell-subtitle">{partner.city}</small>}
+                        {(partner.document || partner.city) && (
+                          <small className="cell-subtitle">
+                            {[partner.document, partner.city].filter(Boolean).join(" · ")}
+                          </small>
+                        )}
                       </td>
                       <td>
                         {partner.email || partner.phone || "—"}
@@ -526,7 +529,6 @@ export function BusinessPartnersPage({ view }: { view: ViewKind }) {
                           <small className="cell-subtitle">{partner.phone}</small>
                         )}
                       </td>
-                      <td className="num-date cell-muted">{partner.document || "—"}</td>
                       <td>
                         <Badge tone={partner.active ? "success" : "neutral"}>
                           {partner.active ? "Ativo" : "Inativo"}

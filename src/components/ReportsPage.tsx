@@ -760,7 +760,7 @@ export function ReportsPage() {
       ) : view === "scenarios" ? (
         <FinancialScenarios />
       ) : loading ? (
-        <section className="panel"><LoadingState label="Montando o relatório" shape="page" rows={6} /></section>
+        <LoadingState label="Montando o relatório" shape="page" rows={6} />
       ) : loadFailed ? (
         <section className="panel">
           <LoadErrorState

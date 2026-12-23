@@ -911,7 +911,7 @@ export function ProposalsPage() {
                       </td>
                       <td className="amount">{money.format(Number(proposal.total))}</td>
                       <td>
-                        <div className="record-actions">
+                        <div className="record-actions record-actions--wrap">
                           {proposal.status === "draft" && actualStatus !== "expired" && (
                             <button type="button" className="table-action" onClick={() => void setStatus(proposal, "sent")}>
                               Marcar enviada

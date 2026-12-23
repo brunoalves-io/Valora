@@ -674,7 +674,6 @@ export function RecurrencesPage() {
                 <tr>
                   <th>Descrição</th>
                   <th>Tipo</th>
-                  <th>Frequência</th>
                   <th>Próximo lançamento</th>
                   <th>Classificação</th>
                   <th>Situação</th>
@@ -694,21 +693,15 @@ export function RecurrencesPage() {
                       )}
                     </td>
                     <td><Flow type={rule.type} /></td>
-                    <td>
-                      {frequencyLabels[rule.frequency]}
-                      {rule.interval_count > 1 && (
-                        <small className="cell-subtitle">
-                          a cada {rule.interval_count} {frequencyUnits[rule.frequency][1]}
-                        </small>
-                      )}
-                    </td>
                     <td className="num-date">
                       {new Date(rule.next_due_date + "T12:00:00").toLocaleDateString("pt-BR")}
-                      {rule.end_date && (
-                        <small className="cell-subtitle">
-                          até {new Date(rule.end_date + "T12:00:00").toLocaleDateString("pt-BR")}
-                        </small>
-                      )}
+                      <small className="cell-subtitle">
+                        {rule.interval_count > 1
+                          ? `A cada ${rule.interval_count} ${frequencyUnits[rule.frequency][1]}`
+                          : frequencyLabels[rule.frequency]}
+                        {rule.end_date &&
+                          `, até ${new Date(rule.end_date + "T12:00:00").toLocaleDateString("pt-BR")}`}
+                      </small>
                     </td>
                     <td className="cell-muted">
                       {rule.category_id ? categoryNames.get(rule.category_id) ?? "—" : "—"}

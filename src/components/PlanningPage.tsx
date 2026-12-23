@@ -775,7 +775,7 @@ export function PlanningPage() {
       )}
 
       {loading ? (
-        <section className="panel"><LoadingState label="Montando o planejamento" shape="page" rows={5} /></section>
+        <LoadingState label="Montando o planejamento" shape="page" rows={5} />
       ) : loadFailed ? (
         <section className="panel">
           <LoadErrorState

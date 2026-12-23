@@ -522,9 +522,7 @@ export function MonthlyClosingPage() {
     return (
       <>
         {header}
-        <section className="panel">
-          <LoadingState label="Preparando o fechamento mensal" shape="page" rows={8} />
-        </section>
+        <LoadingState label="Preparando o fechamento mensal" shape="page" rows={8} />
       </>
     );
   }

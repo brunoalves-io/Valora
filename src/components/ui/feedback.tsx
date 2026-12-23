@@ -121,11 +121,13 @@ export function LoadErrorState({
   message: string;
   onRetry: () => void;
 }) {
+  const detail = describeError(message);
+
   return (
     <div className="empty-state empty-state--error" role="alert">
       <span className="empty-state-icon"><StatusIcon kind="attention" /></span>
       <strong>{title}</strong>
-      <p>{describeError(message)}</p>
+      <p>{detail.replace(/\.$/, "") === title ? "Verifique sua internet e tente de novo em instantes." : detail}</p>
       <div className="empty-state-action">
         <button type="button" className="ghost" onClick={onRetry}>
           <InterfaceIcon name="sync" /> Tentar novamente

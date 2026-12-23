@@ -252,6 +252,10 @@ details.disclosure[open] > summary::before { transform: rotate(45deg) translate(
   white-space: nowrap;
 }
 .table-scroll td { height: 3.25rem; color: var(--valora-text); }
+.table-scroll button { white-space: nowrap; }
+/* The name identifies the row: on narrower windows the other columns give way first. */
+.table-scroll--sticky td:first-child:has(> strong:first-child) { min-width: 13rem; }
+@media (max-width: 1440px) { .table-scroll :is(th, td):not(:first-child, :last-child) { padding-inline: .625rem; } }
 .table-scroll td:has(> .record-actions) { padding-block: .25rem; }
 .table-scroll tbody tr:last-child td { border-block-end: 0; }
 .table-scroll tbody tr { transition: background-color var(--valora-duration-fast) var(--valora-ease); }
@@ -274,7 +278,6 @@ details.disclosure[open] > summary::before { transform: rotate(45deg) translate(
 .cell-child > svg { width: 1rem; height: 1rem; margin-block-start: .125rem; color: var(--valora-muted-soft); }
 .cell-wide { width: 42%; }
 .cell-meter { width: 22%; min-width: 11rem; }
-@media (max-width: 1440px) { .table-scroll .planning-table :is(th, td):not(:first-child, :last-child) { padding-inline: .625rem; } }
 .cell-meter > .meter { margin-block-start: .125rem; }
 .cell-meter > div:has(> .badge) { display: flex; align-items: center; justify-content: space-between; gap: var(--valora-space-3); margin-block-end: .375rem; }
 .cell-meter strong { color: var(--valora-text-strong); font-weight: var(--valora-weight-semibold); font-variant-numeric: tabular-nums; }
@@ -301,6 +304,8 @@ details.disclosure[open] > summary::before { transform: rotate(45deg) translate(
 /* Row actions wait in the text colour of the row; only the pointer or the keyboard brings them forward. */
 .record-actions { display: flex; align-items: center; justify-content: flex-end; gap: .125rem; }
 .record-actions > :last-child { margin-inline-end: -.625rem; }
+/* Only where a row offers many steps: the ones that move it forward stay together on the first line. */
+.record-actions--wrap { flex-wrap: wrap; min-width: 18.5rem; row-gap: 0; }
 .table-scroll tr:is(:hover, :focus-within) button.table-action:not(:disabled) { color: var(--valora-text); }
 .table-scroll tr button.table-action.danger:is(:hover, :focus-visible):not(:disabled) { color: var(--valora-danger); }
 
