@@ -10,7 +10,7 @@ import {
 import { useCompany } from "../contexts/CompanyContext";
 import { readRows } from "../lib/readRows";
 import { supabase } from "../lib/supabase";
-import { Badge, Glass, LoadErrorState, LoadingState, Notice, PageHeader, Segmented, plural, type BadgeTone } from "./ui";
+import { Badge, LoadErrorState, LoadingState, Notice, PageHeader, Segmented, plural, type BadgeTone } from "./ui";
 
 type Conversation = {
   id: string;
@@ -918,7 +918,6 @@ export function ValoraAIPage() {
               )}
 
               <form className="ai-composer" onSubmit={submit}>
-                <Glass />
                 <textarea
                   aria-label="Mensagem para Valora IA"
                   aria-describedby="ai-composer-help"

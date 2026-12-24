@@ -19,9 +19,9 @@ permissão faz parte desta camada.
    secundárias (borda) ou discretas (texto).
 4. **Cor confirma, não informa sozinha.** Todo estado tem palavra, e quase sempre
    símbolo: "Atenção", "Estourado", seta de entrada ou saída, sinal + ou −.
-5. **Só o que flutua é de vidro e tem sombra de verdade.** Menu, barra do topo,
-   janelas, calendários e listas suspensas. O que se lê e compara (painéis,
-   tabelas, valores, campos) fica em superfície sólida, apoiada no fundo.
+5. **Só o que flutua tem sombra de verdade.** Barra do topo, janelas, calendários
+   e listas suspensas passam na frente da página. O que se lê e compara (painéis,
+   tabelas, valores, campos) fica apoiado no fundo. Toda superfície é sólida.
 6. **Só afirmar o que há dados para afirmar.** Sem lançamentos, metas ou
    orçamentos, a tela não diz que está tudo em ordem: diz por onde começar.
 
@@ -30,14 +30,12 @@ permissão faz parte desta camada.
 | Arquivo | Papel |
 | --- | --- |
 | `src/styles.css` | base: reset, utilitários, valores monetários |
-| `src/styles/design-system.css` | tokens, foco, botões, campos, mensagens, estados, diálogos, movimento |
+| `src/styles/design-system.css` | tokens, foco, botões, campos, mensagens, estados, o que flutua, diálogos, movimento |
 | `src/styles/navigation.css` | estrutura da janela, menu lateral, menu da empresa, busca Ctrl+K, ajuda |
 | `src/styles/refinement.css` | Conexões bancárias e Conciliação bancária |
 | `src/styles/system.css` | padrões de tela: painéis, faixa de métricas, tabelas, filtros, formulários, medidores, gráficos |
 | `src/styles/screens.css` | composição de telas específicas, Valora IA e telas de entrada |
-| `src/styles/glass.css` | vidro: a luz do fundo, o material e o que entra no lugar dele |
 | `src/components/ui/` | os mesmos padrões como componentes React |
-| `src/lib/liquidGlass.ts` | a lente que curva a imagem na borda do vidro |
 | `src/lib/dates.ts` | dias no calendário de quem usa |
 | `src/lib/readRows.ts` | leitura de listas longas até o fim |
 
@@ -55,14 +53,13 @@ não redefine a aparência delas.
 - **Espaço (px):** 4 · 8 · 12 · 16 · 20 · 24 · 32 · 40 · 48.
 - **Alturas (px):** 40 para botões, 44 para campos, 52 para linhas de tabela, 60
   para a barra do topo (`--valora-bar`).
-- **Cantos (px):** 4 · 10 campos · 12 · 16 painéis · 20 menu e janelas · pílula
-  para botões. Um canto dentro do outro é concêntrico: o raio de fora é o de
-  dentro mais o espaço entre eles.
-- **Sombras:** `xs` painéis, `md` menus, `lg` diálogos, `--glass-shadow` vidro.
-- **Vidro:** `--glass-clear` menu, `--glass-regular` barra do topo,
-  `--glass-reading` listas, busca e ajuda, `--glass-frame` moldura das janelas,
-  `--glass-solid` quando não há vidro. Do mais transparente ao que se lê melhor.
-- **Folga da janela:** 10 px (`--valora-dock`) entre o vidro e a borda.
+- **Cantos (px):** 4 · 10 campos · 12 · 16 painéis e listas · 20 menu lateral,
+  calendários e janelas · 28 barra de salvar, que cresce com um aviso · pílula para
+  botões e barra do topo. Um canto dentro do outro é concêntrico: o raio de fora é o
+  de dentro mais o espaço entre eles.
+- **Sombras:** `xs` painéis e menu lateral; `md` barras, listas, calendários e dica
+  dos gráficos; `lg` janelas, busca e ajuda.
+- **Folga da janela:** 10 px (`--valora-dock`) entre as barras, ou o menu, e a borda.
 - **Largura do conteúdo:** 110 rem; 124 rem em monitores grandes. Em ultrawide o
   conteúdo fica centralizado em vez de esticar.
 - **Movimento:** 110 e 170 ms; `prefers-reduced-motion` desliga.
@@ -70,50 +67,48 @@ não redefine a aparência delas.
   (`border`, `-subtle`, `-strong`, `-control`), textos (`text-strong`, `text`,
   `muted`, `muted-soft`), ação (`primary`) e significado (`success`, `warning`,
   `danger`, `info`, `income`, `expense`), sempre com o prefixo `--valora-`. Todo
-  texto tem contraste mínimo de 4,5:1.
+  texto tem contraste mínimo de 4,5:1. O fundo da página e os botões têm cor chapada,
+  sem gradiente nem brilho.
 
-## Vidro
+## O que flutua
 
-`<Glass />` é uma placa: entra como primeiro filho de uma superfície com
-`position` e `isolation: isolate`, que continua sem fundo próprio.
+Tudo que passa na frente da página é a mesma folha sólida: fundo
+`--valora-surface`, linha de 1 px em `--valora-border-strong` e sombra. A receita
+aparece uma vez, na seção 6 de `design-system.css`, e serve à barra do topo, à
+barra de salvar, ao menu da empresa, aos calendários, à dica dos gráficos, às
+janelas, à busca, à ajuda e ao atalho "Ir para o conteúdo". A lista de um campo de
+escolha repete os valores, porque o navegador a desenha à parte. O que é parte de um
+painel e só fica preso enquanto ele rola não é folha: os nomes das colunas de uma lista
+longa e o campo de mensagem da Valora IA usam o fundo do painel, sem sombra.
 
-```tsx
-<div className="save-bar"><Glass />…</div>
-```
-
-O tom vem de `--glass-tint`. A lente vem de `--lens-rim` (largura da borda que
-curva), `--lens-depth` (quanto curva) e `--lens-frost` (quanto embaça o meio),
-números sem unidade definidos no CSS da superfície.
-
-- **Texto sobre vidro** precisa de 4,5:1 com o pior fundo que possa passar atrás.
-  O que se lê com calma usa `--glass-reading`.
-- **Nada acima do vidro pode esmaecer.** Um pai com `opacity` menor que 1,
-  `filter`, `mask`, `clip-path` ou outro `backdrop-filter` deixa o vidro sem ver o
-  que está atrás. Quem abre anima só `transform`, e o conteúdo aparece por
-  dentro; o fundo escuro das janelas muda de cor, não de opacidade.
-- **Janelas** são uma folha sólida em uma moldura de vidro (`--frame`). A lente
-  delas vem de `useModal`, sem `<Glass />`. Só a busca e a ajuda, que não mostram
-  valores, são vidro por inteiro.
-- **Peso.** O navegador reenvia o mapa da lente à placa de vídeo a cada quadro. Por
-  isso ele é só quatro cantos e uma fatia de cada lado, que o filtro estica: poucos
-  KB em qualquer tamanho. Uma imagem do tamanho do menu custava 7 ms por quadro e
-  derrubava a rolagem de 180 para 90 quadros por segundo.
-- **Sem vidro, a mesma superfície fica sólida:** efeitos de transparência
-  desligados no Windows, alto contraste, cores forçadas ou um navegador sem o
-  recurso. Os casos estão no fim de `glass.css`.
+- **Uma superfície nova que flutua** entra na lista de seletores dessa regra. Ela
+  não ganha fundo, borda ou sombra próprios.
+- **O menu lateral e o cartão de entrada não flutuam:** nada passa por trás deles.
+  Usam a linha e a sombra dos painéis.
+- **A linha é uma borda de verdade,** não uma sombra fina: é ela que continua
+  aparecendo com o alto contraste do Windows.
 - **O foco não para embaixo de uma barra.** No alto, a página reserva a altura da
   barra com `scroll-padding`, em `styles.css`, e os botões presos dentro dessa faixa (os
   da barra e os dois primeiros do menu lateral) descontam a reserva. Embaixo, quem
   reserva são os próprios campos e botões, com `scroll-margin`. Sem isso, a página
   andaria quando o foco fosse para o menu ou para uma barra.
+- **O que uma barra esconde não recebe clique,** nem na faixa lisa entre ela e a borda
+  da janela.
+
+**Por que não é vidro.** O vidro já entrou duas vezes (1.0.44 e 1.0.47) e saiu nas
+duas. Ele pedia um fundo colorido só para ter o que refletir, deixava números e
+botões da página aparecerem embaçados sob o título e não dizia nada sobre os
+dados. Uma linha e uma sombra já mostram o que está na frente.
 
 ### Barra do topo
 
-`PageHeader` vira a barra de vidro conforme a página rola. Um único interruptor
-decide isso, `--bar`, em `system.css`: ele desliga onde título e ações não cabem
-em uma linha (menos de 1180 px com o menu aberto, 960 px com ele recolhido) e em
-janelas de até 560 px de altura. Aí o cabeçalho rola junto com a página. Nenhuma
-tela precisa saber disso.
+`PageHeader` vira uma barra conforme a página rola: a frase de apoio sai e a barra
+fica inteira antes de o conteúdo passar por trás dela. Um único interruptor decide
+isso, `--bar`, em `system.css`: ele desliga onde título e ações não cabem em uma
+linha (menos de 1180 px com o menu aberto, 960 px com ele recolhido) e em janelas
+de até 560 px de altura. Aí o cabeçalho rola junto com a página. Nenhuma tela
+precisa saber disso. Quando há um aviso acima do título (sem internet, somente
+leitura), a barra espera o aviso passar: `--bar-wait` guarda a altura dele.
 
 O que um botão da barra abre na própria tela, como um cadastro, aparece embaixo do
 título. Com a página rolada, isso ficaria fora da vista: quem abre também leva a
@@ -149,7 +144,6 @@ Importados de `"./ui"`.
 | Qualquer janela | `Dialog` |
 | Confirmação | `ConfirmDialog` |
 | Data e mês | `DateInput`, `MonthPicker` |
-| Superfície que flutua | `Glass` |
 | Entrada no aplicativo | `EntryLayout` |
 
 ### Valores na tela
@@ -257,8 +251,7 @@ dados na tela, eles ficam e o erro aparece em um `Notice`.
 - Os scripts `scripts/verify-*.mjs` e `scripts/test-reconciliation-guidance.mjs`.
 - Olhar a tela em 1000, 1280, 1920, 2560 e 3440 px de largura, no topo e rolada,
   e nos estados carregando, vazio, erro e somente leitura.
-- Se houver vidro novo, olhar também com os efeitos de transparência do Windows
-  desligados, e medir a rolagem no próprio aplicativo: ela precisa acompanhar a taxa
-  do monitor.
+- Olhar com o alto contraste do Windows ligado: o que flutua continua com contorno e
+  o item aberto continua marcado.
 - Percorrer com Tab: todo controle tem foco visível e nome, e nenhum fica embaixo de
   uma barra.

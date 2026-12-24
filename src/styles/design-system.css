@@ -1,5 +1,5 @@
 /* Valora · design system
-   1 tokens · 2 focus · 3 buttons · 4 fields · 5 messages · 6 dialogs · 7 motion and contrast modes
+   1 tokens · 2 focus · 3 buttons · 4 fields · 5 messages · 6 what floats, and dialogs · 7 motion and contrast modes
    One definition per control. Screens only place these pieces; they never restyle them. */
 
 /* --- 1. Tokens ------------------------------------------------------------- */
@@ -96,17 +96,7 @@
   --valora-shadow-lg: 0 2px 6px rgb(15 27 45 / 8%), 0 28px 64px rgb(15 27 45 / 24%);
   --valora-overlay: rgb(16 26 43 / 34%);
 
-  /* Glass: the more there is to read on it, the less it lets through */
-  --glass-clear: rgb(255 255 255 / 50%);
-  --glass-regular: rgb(255 255 255 / 66%);
-  --glass-reading: rgb(255 255 255 / 80%);
-  --glass-frame: rgb(255 255 255 / 34%);
-  --glass-solid: #ffffff;
-  --glass-tint: var(--glass-regular);
-  --glass-edge: linear-gradient(135deg, rgb(255 255 255), rgb(255 255 255 / 40%) 28%, rgb(255 255 255 / 22%) 62%, rgb(255 255 255 / 90%));
-  --glass-shadow: 0 0 0 .5px rgb(15 27 45 / 11%), 0 1px 2px rgb(15 27 45 / 6%), 0 10px 32px rgb(15 27 45 / 12%);
-
-  /* Chrome that floats keeps the same distance from the window, and content scrolls under it */
+  /* The menu and the bars keep the same distance from the window, and content scrolls under the bars */
   --valora-dock: .625rem;
   --valora-bar: 3.75rem;
   --valora-bar-clear: calc(var(--valora-dock) + var(--valora-bar) + .375rem);
@@ -166,12 +156,6 @@
   --valora-income: #83dfb4;
   --valora-expense: #ff9cab;
   --valora-focus-color: #49c390;
-  --glass-clear: rgb(23 37 58 / 62%);
-  --glass-regular: rgb(23 37 58 / 74%);
-  --glass-reading: rgb(23 37 58 / 86%);
-  --glass-frame: rgb(255 255 255 / 14%);
-  --glass-solid: #17253a;
-  --glass-edge: linear-gradient(135deg, rgb(255 255 255 / 45%), rgb(255 255 255 / 10%) 30%, rgb(255 255 255 / 6%) 62%, rgb(255 255 255 / 32%));
   color-scheme: dark;
 }
 
@@ -207,12 +191,6 @@ button.primary, button.ghost,
 }
 :is(button.primary, button.ghost, .confirm-dialog-cancel, .confirm-dialog-confirm):active:not(:disabled) { scale: .975; }
 
-/* Tinted glass: colour deep enough for white text, light on the upper edge and at the rim. */
-:is(button.primary, .confirm-dialog-confirm):not(:disabled) {
-  background-image: linear-gradient(180deg, rgb(255 255 255 / 15%), rgb(255 255 255 / 3%) 34%, rgb(255 255 255 / 0) 60%, rgb(255 255 255 / 7%));
-  background-origin: border-box;
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 34%), inset 0 0 0 1px rgb(255 255 255 / 9%), 0 1px 2px rgb(15 27 45 / 18%), 0 4px 12px rgb(15 27 45 / 10%);
-}
 button.primary, .confirm-dialog-confirm--primary {
   background-color: var(--valora-primary);
   color: var(--valora-on-primary);
@@ -377,13 +355,11 @@ button.icon-button:disabled { opacity: .45; }
     padding: .375rem;
     overflow-y: auto;
     overscroll-behavior: contain;
-    border: 0;
+    border: 1px solid var(--valora-border-strong);
     border-radius: var(--valora-radius-lg);
-    background-color: var(--glass-reading);
-    -webkit-backdrop-filter: blur(18px) saturate(1.4);
-    backdrop-filter: blur(18px) saturate(1.4);
-    box-shadow: inset 0 0 0 1px rgb(255 255 255 / 70%), var(--glass-shadow);
-    animation: valora-dialog-in var(--valora-duration) var(--valora-ease-out);
+    background-color: var(--valora-surface);
+    box-shadow: var(--valora-shadow-md);
+    animation: valora-pop-in var(--valora-duration) var(--valora-ease-out);
   }
   select option {
     align-items: center;
@@ -572,9 +548,23 @@ input.switch:disabled { opacity: .55; }
 .loading-metrics > i { position: relative; width: 58%; height: 1.5rem; margin: 3rem var(--valora-space-6) 2rem; }
 .loading-metrics > i::before { content: ""; position: absolute; inset-block-start: -1.5rem; width: 64%; height: .75rem; border-radius: inherit; background: inherit; }
 
-/* --- 6. Dialogs ---------------------------------------------------------------
-   One window: header, scrolling body, footer. Same backdrop, close button and
-   button order for forms, confirmations and the update notice. */
+/* --- 6. What floats, and dialogs --------------------------------------------------
+   Whatever passes in front of the page is the same solid sheet: nothing shows through it, a line
+   marks its edge and a shadow says it is in front. (The list of a field, above, repeats this.) */
+.page-header::after, .save-bar::after, .skip-link,
+.company-menu, .month-picker-popover, .date-picker, .chart-tooltip,
+.dialog, .confirm-dialog, .command-palette, .help-drawer {
+  border: 1px solid var(--valora-border-strong);
+  background-color: var(--valora-surface);
+  color: var(--valora-text);
+  box-shadow: var(--valora-shadow-md);
+}
+.dialog, .confirm-dialog, .command-palette, .help-drawer { border-radius: var(--valora-radius-xl); box-shadow: var(--valora-shadow-lg); }
+/* A small one grows from the control that opened it. */
+.company-menu, .month-picker-popover, .date-picker { animation: valora-pop-in var(--valora-duration) var(--valora-ease-out) both; }
+
+/* Dialogs: header, scrolling body, footer. Same backdrop, close button and button order for forms,
+   confirmations and the update notice. */
 .dialog-backdrop, .confirm-dialog-backdrop {
   position: fixed;
   inset: 0;
@@ -586,40 +576,16 @@ input.switch:disabled { opacity: .55; }
   animation: valora-overlay-in var(--valora-duration) var(--valora-ease) both;
 }
 .confirm-dialog-backdrop { z-index: 120; }
-/* A window is a solid sheet in a frame of glass: what is read never sits on the glass itself.
-   No parent of glass may fade: it would see nothing behind it. The overlay changes colour instead. */
-.dialog, .confirm-dialog, .entry-card {
-  --frame: .5625rem;
-  --lens-rim: 9;
-  --lens-depth: 26;
-  --lens-frost: 6;
-  border: var(--frame) solid transparent;
-  border-radius: calc(var(--valora-radius-xl) + var(--frame));
-  background: linear-gradient(var(--glass-frame), var(--glass-frame)) border-box, var(--valora-surface) padding-box;
-  -webkit-backdrop-filter: blur(10px) saturate(1.4);
-  backdrop-filter: var(--glass-filter, blur(10px) saturate(1.4));
-  color: var(--valora-text);
-  box-shadow: 0 0 0 .5px rgb(15 27 45 / 16%), var(--valora-shadow-lg);
-  outline: 1px solid rgb(255 255 255 / 62%);
-  outline-offset: -1px;
-}
 .dialog, .confirm-dialog {
   display: flex;
   flex-direction: column;
-  width: min(100%, var(--size, 42rem) + 2 * var(--frame));
+  width: min(100%, var(--size, 42rem));
   max-height: 100%;
   overflow: hidden;
   animation: valora-dialog-in 200ms var(--valora-ease-out) both;
 }
 .dialog--sm { --size: 30rem; }
 .dialog--lg { --size: 60rem; }
-/* The two windows made of glass from edge to edge: a search and a guide, never figures. */
-.command-palette, .help-drawer {
-  background-color: var(--glass-reading);
-  -webkit-backdrop-filter: blur(20px) saturate(1.4);
-  backdrop-filter: var(--glass-filter, blur(20px) saturate(1.4));
-  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 60%), 0 0 0 .5px rgb(15 27 45 / 16%), var(--valora-shadow-lg);
-}
 
 .dialog-header {
   display: flex;
@@ -718,7 +684,6 @@ input.switch:disabled { opacity: .55; }
   padding: var(--valora-space-3) var(--valora-space-6) var(--valora-space-6);
 }
 @media (max-height: 420px), (max-width: 420px) {
-  .dialog, .confirm-dialog { --frame: .25rem; --lens-rim: 4; }
   .confirm-dialog-content { gap: var(--valora-space-3); padding: var(--valora-space-3) var(--valora-space-4) var(--valora-space-2); }
   .confirm-dialog-details { margin: 0 var(--valora-space-4) var(--valora-space-2); }
   .confirm-dialog-warning { margin-inline: var(--valora-space-4); padding: var(--valora-space-2) var(--valora-space-3); }
@@ -734,6 +699,7 @@ input.switch:disabled { opacity: .55; }
 @keyframes valora-overlay-in { from { background-color: transparent; } }
 @keyframes valora-shimmer { from { background-position: 100% 0; } to { background-position: -50% 0; } }
 @keyframes valora-dialog-in { from { opacity: 0; transform: translateY(.5rem) scale(.985); } }
+@keyframes valora-pop-in { from { opacity: 0; transform: translateY(-.25rem) scale(.985); } }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
@@ -746,11 +712,12 @@ input.switch:disabled { opacity: .55; }
 }
 @media (forced-colors: active) {
   button, .badge, .notice, .panel, .metrics, .segmented { border: 1px solid ButtonText; }
-  .segmented button[aria-pressed="true"], .nav-item[aria-current] { outline: 2px solid Highlight; outline-offset: -2px; }
+  .segmented button[aria-pressed="true"], :is(.nav-item, .settings)[aria-current], .command-palette-item.active, .ai-conversation-item.active { outline: 2px solid Highlight; outline-offset: -2px; }
+  /* That mark is drawn like the focus ring. The ones the keyboard reaches get a thicker line with the focus. */
+  :is(.segmented button[aria-pressed="true"], :is(.nav-item, .settings)[aria-current]):focus-visible { outline-width: 5px; outline-offset: -5px; }
   .meter-value { background: Highlight !important; }
   .button-plus { forced-color-adjust: none; background: ButtonText; }
   @supports (appearance: base-select) {
-    ::picker(select) { border: 1px solid CanvasText; }
     select option:is(:hover, :focus-visible):not(:disabled) { outline: 2px solid Highlight; outline-offset: -2px; }
     select option::checkmark { forced-color-adjust: none; background: CanvasText; }
   }
