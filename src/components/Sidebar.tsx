@@ -134,8 +134,21 @@ export function Sidebar<Page extends string>({
     setClosedGroups((current) => (current.includes(activeGroup) ? current.filter((label) => label !== activeGroup) : current));
   }, [page, activeGroup]);
 
+  // Not scrollIntoView: it also moves where Tab starts, so the first Tab would skip "Ir para o conteúdo".
   useEffect(() => {
-    navRef.current?.querySelector(".nav-item.active")?.scrollIntoView({ block: "nearest" });
+    const nav = navRef.current;
+    const item = nav?.querySelector(".nav-item.active");
+    if (!nav || !item) return;
+
+    const view = nav.getBoundingClientRect();
+    const target = item.getBoundingClientRect();
+    const padding = parseFloat(getComputedStyle(nav).scrollPaddingBlockStart) || 0;
+    const margin = parseFloat(getComputedStyle(item).scrollMarginBlockStart) || 0;
+    const above = target.top - margin - (view.top + padding);
+    const below = target.bottom - (view.bottom - padding);
+
+    if (above < 0) nav.scrollTop += above;
+    else if (below > 0) nav.scrollTop += below;
   }, [page, activeGroupOpen]);
 
   function setGroupOpen(label: string, open: boolean) {
