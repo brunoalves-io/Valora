@@ -22,6 +22,8 @@ permissão faz parte desta camada.
 5. **Só o que flutua é de vidro e tem sombra de verdade.** Menu, barra do topo,
    janelas, calendários e listas suspensas. O que se lê e compara (painéis,
    tabelas, valores, campos) fica em superfície sólida, apoiada no fundo.
+6. **Só afirmar o que há dados para afirmar.** Sem lançamentos, metas ou
+   orçamentos, a tela não diz que está tudo em ordem: diz por onde começar.
 
 ## Onde fica cada coisa
 

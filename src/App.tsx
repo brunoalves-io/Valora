@@ -137,10 +137,12 @@ VITE_SUPABASE_PUBLISHABLE_KEY=...`}</pre>
 
 function CurrentPage({
   page,
+  unreadAlerts,
   onNavigate,
   onAlertsChanged,
 }: {
   page: Page;
+  unreadAlerts: number;
   onNavigate: (page: Page) => void;
   onAlertsChanged: () => void;
 }) {
@@ -193,7 +195,7 @@ function CurrentPage({
     case "settings":
       return <CompanySettingsPage />;
     default:
-      return <Dashboard onNavigate={(target) => onNavigate(target)} />;
+      return <Dashboard unreadAlerts={unreadAlerts} onNavigate={(target) => onNavigate(target)} />;
   }
 }
 
@@ -367,6 +369,7 @@ function Workspace() {
           <RecurringSyncGate>
             <CurrentPage
               page={page}
+              unreadAlerts={unreadAlerts}
               onNavigate={navigate}
               onAlertsChanged={() => void refreshAlertCount()}
             />
