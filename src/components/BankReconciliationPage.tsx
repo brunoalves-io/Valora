@@ -1532,7 +1532,10 @@ export function BankReconciliationPage() {
             <button
               type="button"
               className="ghost"
-              onClick={() => setShowHelp((current) => !current)}
+              onClick={() => {
+                setShowHelp(!showHelp);
+                if (!showHelp) window.scrollTo({ top: 0, behavior: "smooth" });
+              }}
               aria-expanded={showHelp}
               aria-controls={showHelp ? "reconciliation-help" : undefined}
             >

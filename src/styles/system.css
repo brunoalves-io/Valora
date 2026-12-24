@@ -129,6 +129,9 @@ button.page-back svg { width: 1.25rem; height: 1.25rem; margin-inline-start: -.1
     .page-header h1 { animation: valora-title-condense linear both; animation-timeline: scroll(root); animation-range: 0 60px; }
     .page-header-copy > p { animation: valora-note-out linear both; animation-timeline: scroll(root); animation-range: 0 32px; }
     .page-header-actions > .glass { animation: valora-bar-in linear reverse both; animation-timeline: scroll(root); animation-range: 4px 52px; }
+    /* The page keeps room for the bar, but its own buttons are already in sight: without this, the focus
+       coming back to one of them would move the page up. */
+    .page-header button { scroll-margin-block-start: calc((var(--valora-bar-clear) + .5rem) * -1); }
   }
 }
 @keyframes valora-bar-in { from { opacity: 0; } to { opacity: 1; } }
@@ -433,6 +436,7 @@ details.disclosure[open] > summary::before { transform: rotate(45deg) translate(
   .table-panel:has(> .table-scroll--sticky) { overflow: visible; }
   .table-scroll--sticky { overflow: visible; }
   .table-scroll--sticky th { container-type: scroll-state; position: sticky; inset-block-start: var(--valora-bar-clear); z-index: 2; }
+  .table-scroll--sticky tbody :is(input, select, button, summary, a) { scroll-margin-block-start: 2.75rem; }
   /* Held under the glass bar, the names also cover the gap between the two, so no row shows there cut in half. */
   @container scroll-state(stuck: top) {
     .table-scroll--sticky th::before { content: ""; position: absolute; inset: calc(var(--valora-dock) + var(--valora-bar) - var(--valora-bar-clear)) 0 100%; background-color: var(--valora-surface); }
@@ -574,6 +578,10 @@ details.disclosure[open] > summary::before { transform: rotate(45deg) translate(
 }
 /* Fields passing under the bar fade out before the edge of the window. */
 .save-bar::before { content: ""; position: absolute; inset: 50% 0 calc(var(--valora-dock) * -1); z-index: -2; background: linear-gradient(to top, var(--valora-surface) 45%, rgb(255 255 255 / 0)); pointer-events: none; }
+/* What Tab reaches stops above the bar, never under it; a message makes the bar taller. The room belongs to
+   the fields, not to the page: there, the page would also move when the focus goes to the menu or to the bar. */
+:has(> .save-bar) > :not(.save-bar) :is(input, select, textarea, button, summary) { scroll-margin-block-end: calc(var(--valora-bar-clear) + .5rem); }
+:has(> .save-bar > .notice) > :not(.save-bar) :is(input, select, textarea, button, summary) { scroll-margin-block-end: 10rem; }
 .save-bar > .notice { border-radius: 1.25rem; }
 .save-bar .form-note { padding-inline-start: var(--valora-space-3); }
 /* Figures that add up, with the result last. */

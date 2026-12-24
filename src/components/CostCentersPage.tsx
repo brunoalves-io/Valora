@@ -59,6 +59,7 @@ export function CostCentersPage() {
     setForm({ name: "", description: "" });
     setError("");
     setShowForm(true);
+    window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
   function editCostCenter(item: CostCenter) {

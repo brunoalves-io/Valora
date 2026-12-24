@@ -50,6 +50,9 @@
   isolation: isolate;
 }
 .sidebar :focus-visible { outline-offset: -2px; }
+/* The page keeps room at the top for the bar. These two are pinned inside that room: without this, focus on
+   them would move the page up. */
+:is(.sidebar-collapse-toggle, .company-switcher-trigger) { scroll-margin-block-start: calc((var(--valora-bar-clear) + .5rem) * -1); }
 @media (max-height: 1120px) { .sidebar { --nav-row: 1.875rem; } }
 @media (min-height: 1300px) { .sidebar { --nav-row: 2.25rem; } }
 
@@ -279,6 +282,8 @@
 .company-menu-plus svg { width: 20px; height: 20px; }
 .company-create-inline { display: grid; gap: .75rem; padding: .625rem; }
 .company-create-inline label { color: var(--valora-text); }
+/* In a long list the field comes into view together with its buttons. */
+.company-create-inline input { scroll-margin-block-end: 4.5rem; }
 .company-menu-error { color: var(--valora-danger); }
 .company-create-actions { display: flex; justify-content: flex-end; gap: .5rem; }
 :is(.company-create-cancel, .company-create-confirm) { min-height: 2.25rem; padding: 0 1rem; border-radius: var(--valora-radius-pill); font-weight: var(--valora-weight-semibold); }

@@ -310,7 +310,10 @@ export function FinancialObligationsPage({ type }: { type: ObligationType }) {
           <button
             type="button"
             className={showForm ? "ghost write-action" : "primary"}
-            onClick={() => setShowForm((value) => !value)}
+            onClick={() => {
+              setShowForm(!showForm);
+              if (!showForm) window.scrollTo({ top: 0, behavior: "smooth" });
+            }}
           >
             {showForm ? "Fechar" : <><span className="button-plus">+</span> Nova {itemLabel}</>}
           </button>

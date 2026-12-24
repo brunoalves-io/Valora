@@ -101,6 +101,11 @@ números sem unidade definidos no CSS da superfície.
 - **Sem vidro, a mesma superfície fica sólida:** efeitos de transparência
   desligados no Windows, alto contraste, cores forçadas ou um navegador sem o
   recurso. Os casos estão no fim de `glass.css`.
+- **O foco não para embaixo de uma barra.** No alto, a página reserva a altura da
+  barra com `scroll-padding`, em `styles.css`, e os botões presos dentro dessa faixa (os
+  da barra e os dois primeiros do menu lateral) descontam a reserva. Embaixo, quem
+  reserva são os próprios campos e botões, com `scroll-margin`. Sem isso, a página
+  andaria quando o foco fosse para o menu ou para uma barra.
 
 ### Barra do topo
 
@@ -109,6 +114,10 @@ decide isso, `--bar`, em `system.css`: ele desliga onde título e ações não c
 em uma linha (menos de 1180 px com o menu aberto, 960 px com ele recolhido) e em
 janelas de até 560 px de altura. Aí o cabeçalho rola junto com a página. Nenhuma
 tela precisa saber disso.
+
+O que um botão da barra abre na própria tela, como um cadastro, aparece embaixo do
+título. Com a página rolada, isso ficaria fora da vista: quem abre também leva a
+página para o alto com `window.scrollTo`, como faz quem edita uma linha.
 
 ### Menu
 
@@ -251,4 +260,5 @@ dados na tela, eles ficam e o erro aparece em um `Notice`.
 - Se houver vidro novo, olhar também com os efeitos de transparência do Windows
   desligados, e medir a rolagem no próprio aplicativo: ela precisa acompanhar a taxa
   do monitor.
-- Percorrer com Tab: todo controle tem foco visível e nome.
+- Percorrer com Tab: todo controle tem foco visível e nome, e nenhum fica embaixo de
+  uma barra.

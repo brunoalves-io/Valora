@@ -130,6 +130,7 @@ export function CategoriesPage() {
     setForm({ name: "", type: "expense", parent_id: "", dre_group: "operating_expense" });
     setError("");
     setShowForm(true);
+    window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
   function editCategory(category: Category) {

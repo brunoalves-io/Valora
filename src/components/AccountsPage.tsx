@@ -145,6 +145,7 @@ export function AccountsPage() {
     setForm({ name: "", kind: "checking", opening_balance: "0,00" });
     setError("");
     setShowForm(true);
+    window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
   function editAccount(account: Account) {

@@ -302,7 +302,10 @@ export function AlertsPage({
                 type="button"
                 className="ghost write-action"
                 aria-expanded={showSettings}
-                onClick={() => setShowSettings((value) => !value)}
+                onClick={() => {
+                  setShowSettings(!showSettings);
+                  if (!showSettings) window.scrollTo({ top: 0, behavior: "smooth" });
+                }}
               >
                 <InterfaceIcon name="rules" />
                 {showSettings ? "Fechar regras" : "Configurar regras"}

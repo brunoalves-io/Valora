@@ -141,6 +141,18 @@ function friendlyAIError(message: string, code?: string) {
   return message;
 }
 
+/** The message field covers the foot of the conversation: with its real height and the room above it, the CSS stops a focused button in sight. */
+function measureDock(dock: HTMLDivElement) {
+  const conversation = dock.parentElement as HTMLElement;
+  const observer = new ResizeObserver(() => {
+    conversation.style.setProperty("--ai-dock", `${dock.offsetHeight}px`);
+    conversation.style.setProperty("--ai-room", `${conversation.clientHeight - dock.offsetHeight}px`);
+  });
+  observer.observe(dock);
+  observer.observe(conversation);
+  return () => observer.disconnect();
+}
+
 export function ValoraAIPage() {
   const { activeCompany, activeRole } = useCompany();
   const [conversations, setConversations] = useState<Conversation[]>([]);
@@ -766,12 +778,11 @@ export function ValoraAIPage() {
             </div>
           )}
 
-          <div className="ai-scroll">
+          <div className="ai-scroll" role="group" tabIndex={0} aria-label="Conversa com Valora IA">
             <div
               className="ai-messages"
               role="log"
-              tabIndex={0}
-              aria-label="Conversa com Valora IA"
+              aria-label="Mensagens"
               aria-live="polite"
               aria-busy={loadingMessages}
             >
@@ -886,7 +897,7 @@ export function ValoraAIPage() {
               </div>
             </div>
 
-            <div className="ai-dock">
+            <div className="ai-dock" ref={measureDock}>
               {error && (
                 <Notice
                   tone="error"

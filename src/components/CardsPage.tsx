@@ -281,8 +281,10 @@ export function CardsPage() {
       due_day: "5",
       default_payment_account_id: accounts[0]?.id ?? "",
     });
+    setShowPurchaseForm(false);
     setError("");
     setShowCardForm(true);
+    window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
   function editCard(card: Card) {
@@ -536,7 +538,10 @@ export function CardsPage() {
             <button
               type="button"
               className={showPurchaseForm ? "ghost write-action" : "primary"}
-              onClick={() => setShowPurchaseForm((value) => !value)}
+              onClick={() => {
+                setShowPurchaseForm(!showPurchaseForm);
+                if (!showPurchaseForm) window.scrollTo({ top: 0, behavior: "smooth" });
+              }}
               disabled={activeCards.length === 0}
               title={!loading && activeCards.length === 0 ? "Cadastre um cartão ativo para registrar compras" : undefined}
             >
@@ -545,129 +550,6 @@ export function CardsPage() {
           </>
         }
       />
-
-      {showCardForm && (
-        <form className="panel form-panel" onSubmit={createCard}>
-          <div className="form-section">
-            <div className="form-section-heading">
-              <h2>{editingCardId ? "Editar cartão" : "Novo cartão"}</h2>
-              <p>
-                {editingCardId
-                  ? "Atualize os dados do cartão sem alterar as compras já registradas."
-                  : "Cadastre os dados usados para montar as faturas automaticamente."}
-              </p>
-            </div>
-            <div className="form-grid">
-              <label className="col-5">
-                Nome
-                <input
-                  value={cardForm.name}
-                  onChange={(event) => setCardForm({ ...cardForm, name: event.target.value })}
-                  placeholder="Ex.: Nubank PJ"
-                  required
-                />
-              </label>
-              <label className="col-4">
-                Bandeira (opcional)
-                <input
-                  value={cardForm.brand}
-                  onChange={(event) => setCardForm({ ...cardForm, brand: event.target.value })}
-                  placeholder="Ex.: Mastercard"
-                />
-              </label>
-              <label className="col-3">
-                Últimos 4 dígitos
-                <input
-                  value={cardForm.last_four}
-                  onChange={(event) =>
-                    setCardForm({
-                      ...cardForm,
-                      last_four: event.target.value.replace(/\D/g, "").slice(0, 4),
-                    })
-                  }
-                  placeholder="1234"
-                  inputMode="numeric"
-                />
-              </label>
-            </div>
-          </div>
-
-          <div className="form-section">
-            <div className="form-section-heading">
-              <h3>Limite e fatura</h3>
-              <p>Compras depois do fechamento entram na fatura seguinte.</p>
-            </div>
-            <div className="form-grid">
-              <label className="col-3">
-                Limite
-                <span className="input-group">
-                  <span aria-hidden="true">R$</span>
-                  <input
-                    value={cardForm.credit_limit}
-                    onChange={(event) => setCardForm({ ...cardForm, credit_limit: event.target.value })}
-                    placeholder="0,00"
-                    inputMode="decimal"
-                    required
-                  />
-                </span>
-              </label>
-              <label className="col-3">
-                Dia do fechamento
-                <input
-                  type="number"
-                  min="1"
-                  max="28"
-                  value={cardForm.closing_day}
-                  onChange={(event) => setCardForm({ ...cardForm, closing_day: event.target.value })}
-                  required
-                />
-              </label>
-              <label className="col-3">
-                Dia do vencimento
-                <input
-                  type="number"
-                  min="1"
-                  max="28"
-                  value={cardForm.due_day}
-                  onChange={(event) => setCardForm({ ...cardForm, due_day: event.target.value })}
-                  required
-                />
-              </label>
-              <label className="col-3">
-                Conta para pagamento
-                <select
-                  value={cardForm.default_payment_account_id}
-                  onChange={(event) =>
-                    setCardForm({
-                      ...cardForm,
-                      default_payment_account_id: event.target.value,
-                    })
-                  }
-                >
-                  <option value="">Sem conta padrão</option>
-                  {accounts.map((account) => (
-                    <option key={account.id} value={account.id}>{account.name}</option>
-                  ))}
-                </select>
-              </label>
-            </div>
-          </div>
-
-          {error && <Notice tone="error">{error}</Notice>}
-          <div className="form-actions">
-            <button type="button" className="ghost" onClick={resetCardForm}>
-              Cancelar
-            </button>
-            <button className="primary" disabled={saving} aria-busy={saving || undefined}>
-              {saving
-                ? "Salvando..."
-                : editingCardId
-                  ? "Salvar alterações"
-                  : "Salvar cartão"}
-            </button>
-          </div>
-        </form>
-      )}
 
       {showPurchaseForm && (
         <form className="panel form-panel" onSubmit={createPurchase}>
@@ -802,6 +684,129 @@ export function CardsPage() {
             </button>
             <button className="primary" disabled={saving} aria-busy={saving || undefined}>
               {saving ? "Gerando..." : "Registrar compra"}
+            </button>
+          </div>
+        </form>
+      )}
+
+      {showCardForm && (
+        <form className="panel form-panel" onSubmit={createCard}>
+          <div className="form-section">
+            <div className="form-section-heading">
+              <h2>{editingCardId ? "Editar cartão" : "Novo cartão"}</h2>
+              <p>
+                {editingCardId
+                  ? "Atualize os dados do cartão sem alterar as compras já registradas."
+                  : "Cadastre os dados usados para montar as faturas automaticamente."}
+              </p>
+            </div>
+            <div className="form-grid">
+              <label className="col-5">
+                Nome
+                <input
+                  value={cardForm.name}
+                  onChange={(event) => setCardForm({ ...cardForm, name: event.target.value })}
+                  placeholder="Ex.: Nubank PJ"
+                  required
+                />
+              </label>
+              <label className="col-4">
+                Bandeira (opcional)
+                <input
+                  value={cardForm.brand}
+                  onChange={(event) => setCardForm({ ...cardForm, brand: event.target.value })}
+                  placeholder="Ex.: Mastercard"
+                />
+              </label>
+              <label className="col-3">
+                Últimos 4 dígitos
+                <input
+                  value={cardForm.last_four}
+                  onChange={(event) =>
+                    setCardForm({
+                      ...cardForm,
+                      last_four: event.target.value.replace(/\D/g, "").slice(0, 4),
+                    })
+                  }
+                  placeholder="1234"
+                  inputMode="numeric"
+                />
+              </label>
+            </div>
+          </div>
+
+          <div className="form-section">
+            <div className="form-section-heading">
+              <h3>Limite e fatura</h3>
+              <p>Compras depois do fechamento entram na fatura seguinte.</p>
+            </div>
+            <div className="form-grid">
+              <label className="col-3">
+                Limite
+                <span className="input-group">
+                  <span aria-hidden="true">R$</span>
+                  <input
+                    value={cardForm.credit_limit}
+                    onChange={(event) => setCardForm({ ...cardForm, credit_limit: event.target.value })}
+                    placeholder="0,00"
+                    inputMode="decimal"
+                    required
+                  />
+                </span>
+              </label>
+              <label className="col-3">
+                Dia do fechamento
+                <input
+                  type="number"
+                  min="1"
+                  max="28"
+                  value={cardForm.closing_day}
+                  onChange={(event) => setCardForm({ ...cardForm, closing_day: event.target.value })}
+                  required
+                />
+              </label>
+              <label className="col-3">
+                Dia do vencimento
+                <input
+                  type="number"
+                  min="1"
+                  max="28"
+                  value={cardForm.due_day}
+                  onChange={(event) => setCardForm({ ...cardForm, due_day: event.target.value })}
+                  required
+                />
+              </label>
+              <label className="col-3">
+                Conta para pagamento
+                <select
+                  value={cardForm.default_payment_account_id}
+                  onChange={(event) =>
+                    setCardForm({
+                      ...cardForm,
+                      default_payment_account_id: event.target.value,
+                    })
+                  }
+                >
+                  <option value="">Sem conta padrão</option>
+                  {accounts.map((account) => (
+                    <option key={account.id} value={account.id}>{account.name}</option>
+                  ))}
+                </select>
+              </label>
+            </div>
+          </div>
+
+          {error && <Notice tone="error">{error}</Notice>}
+          <div className="form-actions">
+            <button type="button" className="ghost" onClick={resetCardForm}>
+              Cancelar
+            </button>
+            <button className="primary" disabled={saving} aria-busy={saving || undefined}>
+              {saving
+                ? "Salvando..."
+                : editingCardId
+                  ? "Salvar alterações"
+                  : "Salvar cartão"}
             </button>
           </div>
         </form>

@@ -308,6 +308,13 @@ function CompanySwitcher({
     setError("");
   }
 
+  /** Giving up on a new company returns the focus to the trigger: left nowhere, nothing else closes the menu. */
+  function stopCreating() {
+    triggerRef.current?.focus();
+    setCreating(false);
+    setError("");
+  }
+
   async function addCompany() {
     const cleanName = name.trim();
     if (cleanName.length < 2) {
@@ -456,8 +463,7 @@ function CompanySwitcher({
                         void addCompany();
                       }
                       if (event.key === "Escape") {
-                        setCreating(false);
-                        setError("");
+                        stopCreating();
                       }
                     }}
                   />
@@ -470,9 +476,8 @@ function CompanySwitcher({
                     type="button"
                     className="company-create-cancel"
                     onClick={() => {
-                      setCreating(false);
+                      stopCreating();
                       setName("");
-                      setError("");
                     }}
                   >
                     Cancelar

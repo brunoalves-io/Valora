@@ -242,7 +242,8 @@ export function TeamPage() {
             className={showInvite ? "ghost" : "primary"}
             onClick={() => {
               setError("");
-              setShowInvite((value) => !value);
+              setShowInvite(!showInvite);
+              if (!showInvite) window.scrollTo({ top: 0, behavior: "smooth" });
             }}
           >
             {showInvite ? "Fechar" : <><span className="button-plus">+</span> Convidar pessoa</>}
