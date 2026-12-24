@@ -40,6 +40,14 @@ const dreGroupLabels: Record<DreGroup, string> = {
   other_expense: "Outras despesas",
 };
 
+/** What is tied to the type of a category, and the columns that tie it. */
+const typedUses = [
+  { label: "lançamentos", table: "transactions", link: "category_id", type: "type" },
+  { label: "recorrências", table: "recurring_rules", link: "category_id", type: "type" },
+  { label: "regras de categorização", table: "bank_categorization_rules", link: "category_id", type: "transaction_type" },
+  { label: "subcategorias", table: "categories", link: "parent_id", type: "type" },
+];
+
 function defaultDreGroup(type: CategoryType): DreGroup {
   return type === "income" ? "revenue" : "operating_expense";
 }
@@ -102,16 +110,26 @@ export function CategoriesPage() {
     void load();
   }, [activeCompany?.id]);
 
+  const editing = categories.find((category) => category.id === editingId);
+  const savedParentId = editing?.parent_id;
+
   const parentOptions = useMemo(
     () =>
       categories.filter(
         (category) =>
           !category.parent_id &&
-          category.active &&
+          // The saved one stays, even deactivated since then: the form shows what is saved.
+          (category.active || category.id === savedParentId) &&
           (category.type === form.type || category.type === "both" || form.type === "both"),
       ),
-    [categories, form.type],
+    [categories, form.type, savedParentId],
   );
+
+  /** Saves what the field shows: “Nenhuma” when the chosen one was deleted, was deactivated or does not take the type. */
+  const parentId = parentOptions.some((category) => category.id === form.parent_id) ? form.parent_id : "";
+
+  /** Two levels only. The database checks the main category, not the subcategories of the one that goes inside it. */
+  const hasSubcategories = categories.some((category) => category.parent_id && category.parent_id === editingId);
 
   const parentMap = useMemo(
     () => new Map(categories.map((category) => [category.id, category.name])),
@@ -146,12 +164,65 @@ export function CategoriesPage() {
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
+  /** The saved group stays wherever the new type accepts it, so trying a type and going back does not change it. */
+  function changeType(type: CategoryType) {
+    const group = editing?.dre_group;
+    // A category that becomes “both” gets an expense group: with an income one, the monthly closing skips its expenses.
+    const groups = dreOptionsForType(type === "both" && editing?.type !== "both" ? "expense" : type);
+    setForm({
+      ...form,
+      type,
+      dre_group: group && groups.some(([value]) => value === group) ? group : defaultDreGroup(type),
+    });
+  }
+
+  /**
+   * The database refuses an entry, a recurrence or a rule whose category leaves its type out, and one refused
+   * recurrence stops all the others. Asked even when the type did not change: the list on the screen may be older
+   * than the last use.
+   */
+  async function findTypeProblem() {
+    if (!supabase || !activeCompany || !editingId || form.type === "both") return "";
+
+    const client = supabase;
+    const leftOut = form.type === "income" ? "expense" : "income";
+    const uses = await Promise.all(
+      typedUses.map(async ({ label, table, link, type }) => {
+        const { data, error: queryError } = await client
+          .from(table)
+          .select("id")
+          .eq("company_id", activeCompany.id)
+          .eq(link, editingId)
+          .eq(type, leftOut)
+          .limit(1);
+        return { label, queryError, found: Boolean(data?.length) };
+      }),
+    );
+
+    if (uses.some((use) => use.queryError)) return "Não foi possível atualizar esta categoria.";
+    const inUse = uses.find((use) => use.found);
+    if (!inUse) return "";
+    return `Há ${inUse.label} de ${leftOut === "income" ? "receita" : "despesa"} nesta categoria. Use o tipo “Ambos” ou crie outra categoria.`;
+  }
+
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (!supabase || !activeCompany) return;
 
+    if (!form.name.trim()) {
+      setError("Informe um nome para a categoria.");
+      return;
+    }
+
     setSaving(true);
     setError("");
+
+    const typeProblem = await findTypeProblem();
+    if (typeProblem) {
+      setError(typeProblem);
+      setSaving(false);
+      return;
+    }
 
     const mutation = editingId
       ? supabase
@@ -159,9 +230,8 @@ export function CategoriesPage() {
           .update({
             name: form.name.trim(),
             type: form.type,
-            parent_id: form.parent_id || null,
+            parent_id: parentId || null,
             dre_group: form.dre_group,
-            updated_at: new Date().toISOString(),
           })
           .eq("id", editingId)
           .eq("company_id", activeCompany.id)
@@ -169,7 +239,7 @@ export function CategoriesPage() {
           company_id: activeCompany.id,
           name: form.name.trim(),
           type: form.type,
-          parent_id: form.parent_id || null,
+          parent_id: parentId || null,
           dre_group: form.dre_group,
         });
 
@@ -181,9 +251,11 @@ export function CategoriesPage() {
       setError(
         missingDreField
           ? "Aplique a migration 20261029_014_professional_dre.sql no Supabase antes de salvar a classificação DRE."
-          : editingId
-            ? "Não foi possível atualizar esta categoria."
-            : mutationError.message,
+          : mutationError.code === "23505"
+            ? "Já existe uma categoria com este nome e tipo."
+            : editingId
+              ? "Não foi possível atualizar esta categoria."
+              : mutationError.message,
       );
       setSaving(false);
       return;
@@ -278,27 +350,25 @@ export function CategoriesPage() {
               </label>
               <label className="col-6">
                 Categoria principal
-                <select value={form.parent_id} onChange={(event) => setForm({ ...form, parent_id: event.target.value })}>
+                <select
+                  value={parentId}
+                  disabled={hasSubcategories}
+                  onChange={(event) => setForm({ ...form, parent_id: event.target.value })}
+                >
                   <option value="">Nenhuma</option>
                   {parentOptions
                     .filter((category) => category.id !== editingId)
-                    .map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}
+                    .map((category) => (
+                      <option key={category.id} value={category.id}>
+                        {category.name}{category.active ? "" : " · inativa"}
+                      </option>
+                    ))}
                 </select>
+                {hasSubcategories && <small>Uma categoria com subcategorias não pode ficar dentro de outra.</small>}
               </label>
               <label className="col-6">
                 Tipo
-                <select
-                  value={form.type}
-                  onChange={(event) => {
-                    const type = event.target.value as CategoryType;
-                    setForm({
-                      ...form,
-                      type,
-                      parent_id: "",
-                      dre_group: defaultDreGroup(type),
-                    });
-                  }}
-                >
+                <select value={form.type} onChange={(event) => changeType(event.target.value as CategoryType)}>
                   <option value="expense">Despesa</option>
                   <option value="income">Receita</option>
                   <option value="both">Ambos</option>

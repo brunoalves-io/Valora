@@ -164,6 +164,11 @@ export function AccountsPage() {
     event.preventDefault();
     if (!supabase || !activeCompany) return;
 
+    if (!form.name.trim()) {
+      setError("Informe um nome para a conta ou caixa.");
+      return;
+    }
+
     const openingBalance = parseMoney(form.opening_balance);
     if (!Number.isFinite(openingBalance)) {
       setError("Informe um saldo inicial válido.");
@@ -180,7 +185,6 @@ export function AccountsPage() {
             name: form.name.trim(),
             kind: form.kind,
             opening_balance: openingBalance,
-            updated_at: new Date().toISOString(),
           })
           .eq("id", editingId)
           .eq("company_id", activeCompany.id)
