@@ -1,6 +1,5 @@
 // TypeScript · ui/useModal.ts · focus, Escape, backdrop and scroll rules shared by every modal · React
-import { useEffect, useLayoutEffect, useRef, type MouseEvent } from "react";
-import { lens } from "../../lib/liquidGlass";
+import { useEffect, useRef, type MouseEvent } from "react";
 import { useDialogFocus } from "../useDialogFocus";
 
 type ModalOptions = {
@@ -45,7 +44,6 @@ export function useModal({ open, busy = false, closeOnBackdrop = true, onClose }
   current.current = { busy, closeOnBackdrop, onClose };
 
   useEffect(() => (open ? lockScroll() : undefined), [open]);
-  useLayoutEffect(() => (open ? lens(dialogRef.current) : undefined), [open, dialogRef]);
 
   useEffect(() => {
     if (!open) return;

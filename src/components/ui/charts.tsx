@@ -1,7 +1,6 @@
 // TSX · ui/charts.tsx · bars and lines over time, on one honest scale · React
 import { Fragment, useState, type CSSProperties, type KeyboardEvent } from "react";
 import { compactMoney, money } from "./format";
-import { Glass } from "./Glass";
 
 
 export type ChartTone = "income" | "expense" | "balance" | "reference";
@@ -337,7 +336,6 @@ export function TimeChart({
               style={{ "--chart-x": `${center(current)}%`, "--chart-band": `${100 / count}%` } as CSSProperties}
               aria-hidden="true"
             >
-              <Glass />
               <strong>{points[current].title}</strong>
               <dl>
                 {series.map((item) => (

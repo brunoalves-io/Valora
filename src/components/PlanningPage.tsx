@@ -454,6 +454,7 @@ export function PlanningPage() {
   function openNew(form: "budget" | "goal") {
     closeForm();
     setOpenForm(form);
+    window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
   // Saving a budget or a goal that already exists updates it: editing only fills the same form.

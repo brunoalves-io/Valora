@@ -3,7 +3,6 @@ import { useEffect, useRef, useState } from "react";
 import valoraLogo from "../assets/valora-logo.svg";
 import { InterfaceIcon, type InterfaceIconName } from "./InterfaceIcon";
 import { StatusIcon } from "./StatusIcon";
-import { Glass } from "./ui/Glass";
 import { plural } from "./ui/text";
 
 type CompanyRole = "owner" | "admin" | "member" | "viewer";
@@ -134,8 +133,21 @@ export function Sidebar<Page extends string>({
     setClosedGroups((current) => (current.includes(activeGroup) ? current.filter((label) => label !== activeGroup) : current));
   }, [page, activeGroup]);
 
+  // Not scrollIntoView: it also moves where Tab starts, so the first Tab would skip "Ir para o conteúdo".
   useEffect(() => {
-    navRef.current?.querySelector(".nav-item.active")?.scrollIntoView({ block: "nearest" });
+    const nav = navRef.current;
+    const item = nav?.querySelector(".nav-item.active");
+    if (!nav || !item) return;
+
+    const view = nav.getBoundingClientRect();
+    const target = item.getBoundingClientRect();
+    const padding = parseFloat(getComputedStyle(nav).scrollPaddingBlockStart) || 0;
+    const margin = parseFloat(getComputedStyle(item).scrollMarginBlockStart) || 0;
+    const above = target.top - margin - (view.top + padding);
+    const below = target.bottom - (view.bottom - padding);
+
+    if (above < 0) nav.scrollTop += above;
+    else if (below > 0) nav.scrollTop += below;
   }, [page, activeGroupOpen]);
 
   function setGroupOpen(label: string, open: boolean) {
@@ -150,7 +162,6 @@ export function Sidebar<Page extends string>({
 
   return (
     <aside className="sidebar">
-      <Glass />
       {canToggle && (
         <button
           type="button"
@@ -295,6 +306,13 @@ function CompanySwitcher({
     setError("");
   }
 
+  /** Giving up on a new company returns the focus to the trigger: left nowhere, nothing else closes the menu. */
+  function stopCreating() {
+    triggerRef.current?.focus();
+    setCreating(false);
+    setError("");
+  }
+
   async function addCompany() {
     const cleanName = name.trim();
     if (cleanName.length < 2) {
@@ -358,119 +376,114 @@ function CompanySwitcher({
           role="region"
           aria-label="Empresas vinculadas"
         >
-          <Glass />
-          <div className="company-menu-scroll">
-            <div className="company-menu-heading">
-              <strong>Suas empresas</strong>
-              <span>{plural(companies.length, "vinculada", "vinculadas")}</span>
-            </div>
+          <div className="company-menu-heading">
+            <strong>Suas empresas</strong>
+            <span>{plural(companies.length, "vinculada", "vinculadas")}</span>
+          </div>
 
-            <div className="company-menu-list">
-              {companies.map(({ company, role }) => {
-                const active = company.id === activeCompany?.id;
-                return (
-                  <button
-                    type="button"
-                    key={company.id}
-                    className={active ? "company-menu-item active" : "company-menu-item"}
-                    onClick={() => {
-                      onSelect(company.id);
-                      close();
-                    }}
-                    aria-current={active ? "true" : undefined}
-                  >
-                    <CompanyAvatar company={company} className="company-menu-avatar" />
-                    <span className="company-menu-copy">
-                      <strong>{company.name}</strong>
-                      <small>{roleLabel(role)}</small>
-                    </span>
-                    {active && <span className="company-menu-check" aria-hidden="true"><StatusIcon kind="check" /></span>}
-                  </button>
-                );
-              })}
-            </div>
-
-            <div className="company-menu-divider" />
-
-            {!creating ? (
-              <>
+          <div className="company-menu-list">
+            {companies.map(({ company, role }) => {
+              const active = company.id === activeCompany?.id;
+              return (
                 <button
                   type="button"
-                  className="company-menu-action"
+                  key={company.id}
+                  className={active ? "company-menu-item active" : "company-menu-item"}
                   onClick={() => {
-                    onSettings();
+                    onSelect(company.id);
                     close();
                   }}
+                  aria-current={active ? "true" : undefined}
                 >
-                  <span className="company-menu-plus" aria-hidden="true"><InterfaceIcon name="settings" /></span>
-                  <span>
-                    <strong>Configurações da empresa</strong>
-                    <small>Dados cadastrais, contato e identidade</small>
+                  <CompanyAvatar company={company} className="company-menu-avatar" />
+                  <span className="company-menu-copy">
+                    <strong>{company.name}</strong>
+                    <small>{roleLabel(role)}</small>
                   </span>
+                  {active && <span className="company-menu-check" aria-hidden="true"><StatusIcon kind="check" /></span>}
                 </button>
-                <button
-                  type="button"
-                  className="company-menu-action create"
-                  onClick={() => {
-                    setCreating(true);
+              );
+            })}
+          </div>
+
+          <div className="company-menu-divider" />
+
+          {!creating ? (
+            <>
+              <button
+                type="button"
+                className="company-menu-action"
+                onClick={() => {
+                  onSettings();
+                  close();
+                }}
+              >
+                <span className="company-menu-plus" aria-hidden="true"><InterfaceIcon name="settings" /></span>
+                <span>
+                  <strong>Configurações da empresa</strong>
+                  <small>Dados cadastrais, contato e identidade</small>
+                </span>
+              </button>
+              <button
+                type="button"
+                className="company-menu-action create"
+                onClick={() => {
+                  setCreating(true);
+                  setError("");
+                }}
+              >
+                <span className="company-menu-plus" aria-hidden="true"><InterfaceIcon name="plus" /></span>
+                <span>
+                  <strong>Nova empresa</strong>
+                  <small>Crie outro ambiente financeiro separado</small>
+                </span>
+              </button>
+            </>
+          ) : (
+            <div className="company-create-inline">
+              <label>
+                Nome da nova empresa
+                <input
+                  value={name}
+                  onChange={(event) => {
+                    setName(event.target.value);
                     setError("");
                   }}
+                  placeholder="Ex.: Nova empresa"
+                  aria-invalid={error ? true : undefined}
+                  aria-describedby={error ? "company-create-error" : undefined}
+                  autoFocus
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") {
+                      event.preventDefault();
+                      void addCompany();
+                    }
+                    if (event.key === "Escape") {
+                      stopCreating();
+                    }
+                  }}
+                />
+              </label>
+
+              {error && <small className="company-menu-error" id="company-create-error" role="alert">{error}</small>}
+
+              <div className="company-create-actions">
+                <button
+                  type="button"
+                  className="company-create-cancel"
+                  onClick={() => {
+                    stopCreating();
+                    setName("");
+                  }}
                 >
-                  <span className="company-menu-plus" aria-hidden="true"><InterfaceIcon name="plus" /></span>
-                  <span>
-                    <strong>Nova empresa</strong>
-                    <small>Crie outro ambiente financeiro separado</small>
-                  </span>
+                  Cancelar
                 </button>
-              </>
-            ) : (
-              <div className="company-create-inline">
-                <label>
-                  Nome da nova empresa
-                  <input
-                    value={name}
-                    onChange={(event) => {
-                      setName(event.target.value);
-                      setError("");
-                    }}
-                    placeholder="Ex.: Nova empresa"
-                    aria-invalid={error ? true : undefined}
-                    aria-describedby={error ? "company-create-error" : undefined}
-                    autoFocus
-                    onKeyDown={(event) => {
-                      if (event.key === "Enter") {
-                        event.preventDefault();
-                        void addCompany();
-                      }
-                      if (event.key === "Escape") {
-                        setCreating(false);
-                        setError("");
-                      }
-                    }}
-                  />
-                </label>
-
-                {error && <small className="company-menu-error" id="company-create-error" role="alert">{error}</small>}
-
-                <div className="company-create-actions">
-                  <button
-                    type="button"
-                    className="company-create-cancel"
-                    onClick={() => {
-                      setCreating(false);
-                      setName("");
-                      setError("");
-                    }}
-                  >
-                    Cancelar
-                  </button>
-                  <button type="button" className="company-create-confirm" onClick={() => void addCompany()}>
-                    Criar empresa
-                  </button>
-                </div>
+                <button type="button" className="company-create-confirm" onClick={() => void addCompany()}>
+                  Criar empresa
+                </button>
               </div>
-            )}
-          </div>
+            </div>
+          )}
         </div>
       )}
     </div>

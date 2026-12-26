@@ -10,7 +10,6 @@ import {
   EmptyState,
   Flow,
   flowMoney,
-  Glass,
   LoadErrorState,
   LoadingState,
   Metric,
@@ -1532,7 +1531,10 @@ export function BankReconciliationPage() {
             <button
               type="button"
               className="ghost"
-              onClick={() => setShowHelp((current) => !current)}
+              onClick={() => {
+                setShowHelp(!showHelp);
+                if (!showHelp) window.scrollTo({ top: 0, behavior: "smooth" });
+              }}
               aria-expanded={showHelp}
               aria-controls={showHelp ? "reconciliation-help" : undefined}
             >
@@ -2304,7 +2306,6 @@ export function BankReconciliationPage() {
             )}
 
             <div className="save-bar reconciliation-confirm">
-              <Glass />
               {feedbackInBar && feedback}
               {hasTransactionConflict && (
                 <Notice tone="error" title="O mesmo lançamento foi escolhido em mais de uma linha">

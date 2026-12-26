@@ -208,6 +208,7 @@ export function BusinessPartnersPage({ view }: { view: ViewKind }) {
     });
     setError("");
     setShowForm(true);
+    window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
   function editPartner(partner: Partner) {

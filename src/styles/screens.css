@@ -6,8 +6,8 @@
 .splash > img { width: 3.5rem; height: 3.5rem; border-radius: var(--valora-radius-lg); }
 .splash > p { display: flex; align-items: center; gap: var(--valora-space-3); color: var(--valora-muted); }
 
-/* Sign-in, company choice and first access: the brand speaks on the canvas, one question at a time
-   sits in a window beside it. */
+/* Sign-in, company choice and first access: the brand on one side, one question at a time on a panel
+   beside it. */
 .entry { display: grid; grid-template-columns: minmax(16rem, 34rem) minmax(24rem, 28rem); align-items: center; justify-content: center; gap: clamp(2rem, 7vw, 9rem); min-height: 100dvh; padding: var(--valora-space-8) clamp(1.5rem, 4vw, 4.5rem); }
 .entry:has(> .entry-main--wide) { grid-template-columns: minmax(16rem, 34rem) minmax(28rem, 38rem); }
 .entry-brand { position: sticky; inset-block: var(--valora-space-8); display: grid; gap: var(--valora-space-10); color: var(--valora-text); }
@@ -22,7 +22,7 @@
 .entry-copy li > svg { color: var(--valora-primary); }
 
 .entry-main { display: grid; min-width: 0; }
-.entry-card { display: grid; gap: var(--valora-space-8); min-width: 0; padding: var(--valora-space-8); box-shadow: 0 0 0 .5px rgb(15 27 45 / 12%), 0 2px 6px rgb(15 27 45 / 6%), 0 24px 60px -12px rgb(15 27 45 / 18%); }
+.entry-card { display: grid; gap: var(--valora-space-8); min-width: 0; padding: var(--valora-space-8); border: 1px solid var(--valora-border); border-radius: var(--valora-radius-xl); background-color: var(--valora-surface); box-shadow: var(--valora-shadow-xs); }
 .entry-heading > h1 { font-family: var(--valora-font-display); font-size: var(--valora-text-title); line-height: 1.25; letter-spacing: -.02em; }
 .entry-heading > p { margin-block-start: var(--valora-space-1); color: var(--valora-muted); text-wrap: pretty; }
 .entry-form { display: grid; gap: var(--valora-space-5); min-width: 0; }
@@ -181,6 +181,8 @@
 .scenario-presets strong { color: var(--valora-text-strong); font-weight: var(--valora-weight-semibold); }
 .scenario-presets > button:hover { border-color: var(--valora-border-strong); background-color: var(--valora-surface-hover); }
 .scenario-presets > button[aria-pressed="true"] { border-color: var(--valora-primary); background-color: var(--valora-primary-soft); box-shadow: inset 0 0 0 1px var(--valora-primary); }
+/* An outline here would hide the focus ring, so with forced colours the chosen one gets a thicker border. */
+@media (forced-colors: active) { .scenario-presets > button[aria-pressed="true"] { border: 3px solid Highlight; padding: calc(var(--valora-space-3) - 2px); } }
 .scenario-one-off { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr); gap: var(--valora-space-2); }
 .scenario-one-off > .date-input { grid-column: 1 / -1; }
 @media (max-width: 1180px) { .scenario-layout { grid-template-columns: minmax(0, 1fr); } }
@@ -215,7 +217,7 @@
 .ai-action-item > strong { color: var(--valora-text-strong); font-weight: var(--valora-weight-medium); line-height: 1.4; }
 .ai-action-item > span { display: flex; flex-wrap: wrap; grid-column: 2; align-items: center; gap: var(--valora-space-1) var(--valora-space-2); color: var(--valora-muted); font-size: var(--valora-text-small); font-variant-numeric: tabular-nums; }
 
-.ai-chat { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.ai-chat { --corner: calc(var(--valora-radius-lg) - 1px); position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; border-radius: 0 var(--corner) var(--corner) 0; }
 .ai-chat-topbar { display: flex; align-items: center; justify-content: space-between; gap: var(--valora-space-4); min-height: 3.5rem; padding-inline: var(--valora-space-6); border-block-end: 1px solid var(--valora-border); }
 .ai-chat-topbar > h2 { overflow: hidden; font-size: var(--valora-text-lead); text-overflow: ellipsis; white-space: nowrap; }
 .ai-chat-topbar > span { display: inline-flex; flex: none; align-items: center; gap: .375rem; color: var(--valora-muted); font-size: var(--valora-text-small); }
@@ -223,10 +225,17 @@
 .ai-pending { display: flex; align-items: center; gap: var(--valora-space-3); padding: .375rem var(--valora-space-6); border-block-end: 1px solid var(--valora-border); background-color: var(--valora-warning-soft); color: var(--valora-warning); font-weight: var(--valora-weight-medium); }
 .ai-pending > svg { flex: none; width: 1.125rem; height: 1.125rem; }
 .ai-pending > .text-button { margin-inline-start: auto; color: inherit; }
-/* The conversation runs under the message field, which floats over its last lines. */
+/* The message field is the foot of the conversation, inside the same scroll: the wheel and the page keys work over it too. */
 .ai-scroll { display: flex; flex: 1; flex-direction: column; min-height: 0; overflow-y: auto; }
-.ai-scroll:has(> .ai-messages:focus-visible) { outline: 2px solid var(--valora-focus-color); outline-offset: -2px; }
-.ai-messages { flex: 1 0 auto; outline: none; }
+.ai-scroll:focus-visible { outline: none; }
+.ai-chat:has(> .ai-scroll:focus-visible)::after { content: ""; position: absolute; inset: 0; z-index: 2; border: 2px solid var(--valora-focus-color); border-radius: inherit; pointer-events: none; }
+.ai-messages { flex: 1 0 auto; }
+/* A button reached with the keyboard stops above the field, however tall it is (--ai-dock, measured in ValoraAIPage). */
+.ai-messages button { scroll-margin-block: .75rem calc(var(--ai-dock, 8rem) + .75rem); }
+/* On a proposal the amount comes into view with the button that confirms it: the 24rem above the button, 28rem when
+   a notice stands in between, or what fits above the field (--ai-room). */
+.ai-operation-footer button { --reach: 24rem; scroll-margin-block-start: clamp(.75rem, var(--ai-room, 0px) - var(--valora-control-height) - 1.5rem, var(--reach)); }
+.ai-operation > .notice ~ .ai-operation-footer button { --reach: 28rem; }
 .ai-thread > div:last-child:empty { scroll-margin-block-end: 24rem; }
 .ai-thread, .ai-dock { width: min(100%, 54rem); margin-inline: auto; padding-inline: var(--valora-space-6); }
 .ai-thread { display: grid; gap: var(--valora-space-6); padding-block: var(--valora-space-6) var(--valora-space-4); }
@@ -289,12 +298,13 @@
 .ai-operation-footer small { color: var(--valora-muted); font-size: var(--valora-text-small); }
 .ai-operation-footer > div { display: flex; gap: var(--valora-space-2); margin-inline-start: auto; }
 
-.ai-dock { position: sticky; inset-block-end: 0; z-index: 1; display: grid; gap: var(--valora-space-3); padding-block: var(--valora-space-2) var(--valora-space-4); isolation: isolate; }
-.ai-dock::before { content: ""; position: absolute; inset: 0; z-index: -1; background: linear-gradient(to top, var(--valora-surface) 3.75rem, rgb(255 255 255 / 0) 7rem); pointer-events: none; }
-.ai-composer { --lens-rim: 14; --lens-depth: 28; --lens-frost: 8; position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: var(--valora-space-2); padding: .4375rem; border-radius: 1.8125rem; isolation: isolate; }
-.ai-composer > textarea { field-sizing: content; min-height: 2.75rem; max-height: 10rem; padding: .625rem var(--valora-space-4); border: 0; background: none; line-height: 1.5rem; outline: 0; box-shadow: none; resize: none; }
+.ai-dock { position: sticky; inset-block-end: 0; z-index: 1; display: grid; gap: var(--valora-space-3); padding-block: var(--valora-space-2) var(--valora-space-4); background-color: var(--valora-surface); }
+.ai-composer { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: var(--valora-space-2); padding: .375rem; border: 1px solid var(--valora-border-control); border-radius: 1.8125rem; background-color: var(--valora-surface); }
+.ai-composer > textarea { field-sizing: content; min-height: 2.75rem; max-height: 10rem; padding: .625rem var(--valora-space-4); border: 0; background: none; line-height: 1.5rem; box-shadow: none; resize: none; }
 .ai-composer > .primary { min-height: 2.75rem; }
-.ai-composer:has(> textarea:focus-visible) { outline: 2px solid var(--valora-focus-color); outline-offset: 0; }
+/* The ring goes around the whole composer, not around the field inside it. */
+.ai-composer > textarea:focus { outline: none; }
+.ai-composer:has(> textarea:focus-visible) { outline: 2px solid var(--valora-focus-color); outline-offset: -1px; }
 .ai-disclaimer { margin-block-start: calc(var(--valora-space-1) * -1); color: var(--valora-muted); font-size: var(--valora-text-small); text-align: center; text-wrap: pretty; }
 
 @media (max-width: 1100px) {
@@ -302,7 +312,9 @@
   .panel.ai-workspace { grid-template-columns: minmax(0, 1fr); }
   .ai-history { border-inline-end: 0; border-block-end: 1px solid var(--valora-border); }
   .ai-history-list { max-height: 11.5rem; }
-  .ai-messages { min-height: 18rem; max-height: max(24rem, 60dvh); }
+  .ai-chat { min-height: min(28.5rem, 100dvh - var(--valora-bar-clear) - var(--valora-space-6)); border-radius: 0 0 var(--corner) var(--corner); }
+  /* An open conversation fits between the bar and the foot of the window, from its title to the field. */
+  .ai-chat:has(.ai-message.user) { max-height: min(60dvh + 12.5rem, 100dvh - var(--valora-bar-clear) - var(--valora-space-6)); }
 }
 @media (max-width: 760px) {
   .ai-thread, .ai-dock { padding-inline: var(--valora-space-4); }

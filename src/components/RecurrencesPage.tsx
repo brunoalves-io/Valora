@@ -263,6 +263,7 @@ export function RecurrencesPage() {
     });
     setError("");
     setShowForm(true);
+    window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
   function editRule(rule: RecurringRule) {

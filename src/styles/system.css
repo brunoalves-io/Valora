@@ -18,8 +18,7 @@
 }
 /* Read-only people do not see actions that change data (the server refuses them as well).
    .read-action marks a consultation that stays; .write-action marks a change that goes. */
-.role-viewer :is(.page-header-actions .primary, .table-action, .form-actions, .write-action):not(.read-action),
-.role-viewer .page-header-actions:not(:has(> .read-action, > :not(.glass, .primary, .table-action, .form-actions, .write-action))) { display: none; }
+.role-viewer :is(.page-header-actions .primary, .table-action, .form-actions, .write-action):not(.read-action) { display: none; }
 /* The main reading and what supports it: every such row in the app shares this column line. */
 .main-aside { display: grid; grid-template-columns: minmax(0, 1.9fr) minmax(20rem, 1fr); gap: var(--valora-space-5); }
 .stack { display: grid; gap: var(--valora-space-5); min-width: 0; }
@@ -39,22 +38,23 @@
   justify-content: space-between;
   gap: var(--valora-space-4) var(--valora-space-8);
   margin-block-end: var(--valora-space-1);
-  isolation: isolate;
   pointer-events: none;
 }
 .page-header :is(h1, p, button, .page-header-actions) { pointer-events: auto; }
-/* The bar: always the same height, so nothing below it moves when it appears. */
-.page-header > .glass {
+/* The bar: always the same height, so nothing below it moves when it appears. What it hides, here and in the
+   strip above it, cannot be clicked. */
+.page-header::after {
+  content: "";
   display: none;
-  --lens-rim: 12;
-  --lens-depth: 30;
-  --lens-frost: 12;
+  position: absolute;
   inset: -.625rem -.625rem auto -1.25rem;
+  z-index: -1;
   height: var(--valora-bar);
   border-radius: var(--valora-radius-pill);
   opacity: 0;
+  pointer-events: auto;
 }
-/* What passes above the bar loses its edges instead of being cut by the window. */
+/* What passes above the bar fades into the page instead of being cut by the window. */
 .page-header::before {
   content: "";
   display: none;
@@ -62,11 +62,10 @@
   inset: 0 0 auto var(--sidebar-width);
   z-index: -2;
   height: calc(var(--valora-dock) + var(--valora-bar) / 2);
-  background-color: rgb(243 245 248 / 45%);
-  backdrop-filter: blur(6px);
+  background-color: var(--valora-bg);
   mask: linear-gradient(#000 40%, transparent) intersect, linear-gradient(90deg, transparent, #000 1.5rem);
   opacity: 0;
-  pointer-events: none;
+  pointer-events: auto;
 }
 .page-header h1 {
   font-family: var(--valora-font-display);
@@ -79,27 +78,15 @@
 /* The title keeps a readable width; when the actions no longer fit beside it, they go below. */
 .page-header-copy { flex: 1 1 16rem; min-width: 0; }
 .page-header-copy > p { max-width: 44rem; margin-block-start: var(--valora-space-1); color: var(--valora-muted); text-wrap: pretty; }
-/* One capsule of glass holds the actions of the screen; the main one is the only tinted piece in it. */
 .page-header-actions {
-  position: relative;
   display: flex;
   flex: 0 1 auto;
   flex-wrap: wrap;
   align-items: center;
-  gap: .25rem;
-  min-height: 3rem;
-  margin-block: -.25rem;
-  padding: .25rem;
-  border-radius: 1.5rem;
-  isolation: isolate;
+  gap: var(--valora-space-2);
+  min-height: var(--valora-control-height);
 }
-.page-header-actions > .glass { --lens-rim: 11; --lens-depth: 22; --lens-frost: 8; }
-.page-header-actions :is(button.ghost, .month-picker-trigger) { border-color: transparent; border-radius: var(--valora-radius-pill); background-color: transparent; }
-.page-header-actions :is(button.ghost, .month-picker-trigger):hover:not(:disabled) { border-color: transparent; background-color: rgb(15 27 45 / 7%); }
-.page-header-actions button.ghost:active:not(:disabled) { background-color: rgb(15 27 45 / 11%); }
-/* A single main action is its own capsule, and a status is not a control. */
-.page-header-actions:not(:has(> :not(.glass, button.primary), > button.primary ~ button.primary)) > .glass,
-.page-header-actions:has(> :is(.badge, .completeness)) > .glass { display: none; }
+.page-header-actions .month-picker-trigger { border-radius: var(--valora-radius-pill); }
 .page-header:has(> .page-header-copy > .page-back) > .page-header-copy { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: var(--valora-space-3); }
 .page-header-copy > .page-back { grid-row: 1 / span 2; }
 .page-header-copy > .page-back ~ * { grid-column: 2; }
@@ -108,27 +95,34 @@ button.page-back {
   place-items: center;
   width: 2.5rem;
   height: 2.5rem;
+  border: 1px solid var(--valora-border-strong);
   border-radius: 50%;
-  background-color: rgb(255 255 255 / 62%);
-  box-shadow: 0 0 0 .5px rgb(15 27 45 / 11%), 0 1px 3px rgb(15 27 45 / 9%), inset 0 1px 0 #ffffff;
+  background-color: var(--valora-surface);
   color: var(--valora-text-strong);
-  transition: background-color var(--valora-duration-fast) var(--valora-ease);
+  transition: background-color var(--valora-duration-fast) var(--valora-ease), border-color var(--valora-duration-fast) var(--valora-ease);
 }
-button.page-back:hover { background-color: #ffffff; }
+button.page-back:hover { border-color: var(--valora-border-control); background-color: var(--valora-surface-hover); }
 button.page-back svg { width: 1.25rem; height: 1.25rem; margin-inline-start: -.125rem; }
 
 /* Where title and actions share a line, the header stays in reach: it condenses into the bar, driven by the
-   page itself, one step of scroll at a time. Without that room it scrolls away with the page. */
+   page itself, one step of scroll at a time: the sentence leaves, then the bar arrives, whole before anything
+   passes behind it. Without that room it scrolls away with the page. A notice above the title is scrolled
+   past first. */
 .shell { --bar: on; }
+.workspace-content { --bar-wait: 0px; }
+.workspace-content:has(> .notice:first-child) { --bar-wait: 5.5625rem; }
+.workspace-content:has(> .notice:first-child + .notice) { --bar-wait: 11.125rem; }
 @media (max-width: 1179px) { .shell:not(.sidebar-collapsed) { --bar: off; } }
 @media (max-width: 959px), (max-height: 560px) { .shell { --bar: off; } }
 @supports (animation-timeline: scroll()) {
   @container style(--bar: on) {
     .page-header { position: sticky; inset-block-start: calc(var(--valora-dock) + .625rem); }
-    .page-header > .glass, .page-header::before { display: block; animation: valora-bar-in linear both; animation-timeline: scroll(root); animation-range: 4px 52px; }
-    .page-header h1 { animation: valora-title-condense linear both; animation-timeline: scroll(root); animation-range: 0 60px; }
-    .page-header-copy > p { animation: valora-note-out linear both; animation-timeline: scroll(root); animation-range: 0 32px; }
-    .page-header-actions > .glass { animation: valora-bar-in linear reverse both; animation-timeline: scroll(root); animation-range: 4px 52px; }
+    .page-header::before, .page-header::after { display: block; animation: valora-bar-in linear both; animation-timeline: scroll(root); animation-range: calc(var(--bar-wait) + 12px) calc(var(--bar-wait) + 36px); }
+    .page-header h1 { animation: valora-title-condense linear both; animation-timeline: scroll(root); animation-range: var(--bar-wait) calc(var(--bar-wait) + 60px); }
+    .page-header-copy > p { animation: valora-note-out linear both; animation-timeline: scroll(root); animation-range: var(--bar-wait) calc(var(--bar-wait) + 24px); }
+    /* The page keeps room for the bar, but its own buttons are already in sight: without this, the focus
+       coming back to one of them would move the page up. */
+    .page-header button { scroll-margin-block-start: calc((var(--valora-bar-clear) + .5rem) * -1); }
   }
 }
 @keyframes valora-bar-in { from { opacity: 0; } to { opacity: 1; } }
@@ -433,7 +427,8 @@ details.disclosure[open] > summary::before { transform: rotate(45deg) translate(
   .table-panel:has(> .table-scroll--sticky) { overflow: visible; }
   .table-scroll--sticky { overflow: visible; }
   .table-scroll--sticky th { container-type: scroll-state; position: sticky; inset-block-start: var(--valora-bar-clear); z-index: 2; }
-  /* Held under the glass bar, the names also cover the gap between the two, so no row shows there cut in half. */
+  .table-scroll--sticky tbody :is(input, select, button, summary, a) { scroll-margin-block-start: 2.75rem; }
+  /* Held under the bar, the names also cover the gap between the two, so no row shows there cut in half. */
   @container scroll-state(stuck: top) {
     .table-scroll--sticky th::before { content: ""; position: absolute; inset: calc(var(--valora-dock) + var(--valora-bar) - var(--valora-bar-clear)) 0 100%; background-color: var(--valora-surface); }
   }
@@ -558,10 +553,6 @@ details.disclosure[open] > summary::before { transform: rotate(45deg) translate(
 .setting-fields .input-group > input { min-height: var(--valora-control-height); }
 /* Long forms keep the main action and its result in sight, on a bar that floats over the fields. */
 .save-bar {
-  --glass-tint: var(--glass-reading);
-  --lens-rim: 14;
-  --lens-depth: 30;
-  --lens-frost: 10;
   position: sticky;
   inset-block-end: var(--valora-dock);
   z-index: 3;
@@ -570,10 +561,15 @@ details.disclosure[open] > summary::before { transform: rotate(45deg) translate(
   margin: 0 calc(var(--valora-space-3) * -1) calc(var(--valora-space-3) * -1);
   padding: .5rem;
   border-radius: 1.75rem;
-  isolation: isolate;
 }
-/* Fields passing under the bar fade out before the edge of the window. */
-.save-bar::before { content: ""; position: absolute; inset: 50% 0 calc(var(--valora-dock) * -1); z-index: -2; background: linear-gradient(to top, var(--valora-surface) 45%, rgb(255 255 255 / 0)); pointer-events: none; }
+.save-bar::after { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; }
+/* Fields passing under the bar fade out before the edge of the window, and cannot be clicked there. The two
+   extra pixels close the gap that rounding leaves when Windows scales the screen to 125% or 150%. */
+.save-bar::before { content: ""; position: absolute; inset: 50% 0 calc((var(--valora-dock) + 2px) * -1); z-index: -2; background: linear-gradient(to top, var(--valora-surface) 45%, rgb(255 255 255 / 0)); }
+/* What Tab reaches stops above the bar, never under it; a message makes the bar taller. The room belongs to
+   the fields, not to the page: there, the page would also move when the focus goes to the menu or to the bar. */
+:has(> .save-bar) > :not(.save-bar) :is(input, select, textarea, button, summary) { scroll-margin-block-end: calc(var(--valora-bar-clear) + .5rem); }
+:has(> .save-bar > .notice) > :not(.save-bar) :is(input, select, textarea, button, summary) { scroll-margin-block-end: 10rem; }
 .save-bar > .notice { border-radius: 1.25rem; }
 .save-bar .form-note { padding-inline-start: var(--valora-space-3); }
 /* Figures that add up, with the result last. */
@@ -658,19 +654,11 @@ details.disclosure[open] > summary::before { transform: rotate(45deg) translate(
 .month-picker-icon svg { width: 1.125rem; height: 1.125rem; }
 
 .month-picker-popover, .date-picker {
-  --glass-tint: var(--glass-reading);
-  --lens-rim: 14;
-  --lens-depth: 28;
-  --lens-frost: 18;
   padding: var(--valora-space-3);
-  border: 0;
   border-radius: var(--valora-radius-xl);
-  background: none;
-  color: var(--valora-text);
   font-family: var(--valora-font);
   font-size: var(--valora-text-body);
   line-height: 1.4;
-  isolation: isolate;
 }
 .month-picker-popover { position: absolute; inset-block-start: calc(100% + .375rem); width: 17.5rem; transform-origin: top right; }
 .month-picker-popover[data-align="end"] { inset-inline-end: 0; }
@@ -880,11 +868,6 @@ details.disclosure[open] > summary::before { transform: rotate(45deg) translate(
 .chart-under > .is-selected { background-color: rgb(29 122 85 / 8%); }
 .chart:has(.chart-line) .chart-under > i:not(.is-selected) { border-radius: 0; background: linear-gradient(#8492a5, #8492a5) center / 1px 100% no-repeat; }
 .chart-tooltip {
-  /* Figures over coloured bars: only a trace of what is behind. */
-  --glass-tint: color-mix(in srgb, var(--glass-solid) 91%, transparent);
-  --lens-rim: 10;
-  --lens-depth: 20;
-  --lens-frost: 10;
   position: absolute;
   inset-block-start: 0;
   left: var(--chart-x);
@@ -894,7 +877,6 @@ details.disclosure[open] > summary::before { transform: rotate(45deg) translate(
   padding: var(--valora-space-3) var(--valora-space-4);
   border-radius: var(--valora-radius-md);
   font-size: var(--valora-text-small);
-  isolation: isolate;
   pointer-events: none;
 }
 .chart-tooltip[data-side="start"] { margin-inline-start: calc(var(--chart-band) / -2 - .5rem); transform: translateX(-100%); }

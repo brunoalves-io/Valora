@@ -299,6 +299,7 @@ export function ProposalsPage() {
     setItems([{ description: "", quantity: "1", unit_price: "" }]);
     setError("");
     setShowForm(true);
+    window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
   async function editProposal(proposal: Proposal) {

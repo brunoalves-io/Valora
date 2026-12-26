@@ -58,6 +58,10 @@ const TRANSACTION_COLUMNS =
 /** Entries shown at first and added by each “Mostrar mais”. */
 const PAGE_SIZE = 100;
 
+/** The form opens under the title. From far down a long list, gliding past every row would only delay it. */
+const goToForm = () =>
+  window.scrollTo({ top: 0, behavior: window.scrollY > 2 * window.innerHeight ? "auto" : "smooth" });
+
 /** Where an entry of the list is in the window right now. */
 const rowTop = (id: string) => document.getElementById(`edit-${id}`)?.closest("tr")?.getBoundingClientRect().top;
 
@@ -408,6 +412,7 @@ export function TransactionsPage() {
     });
     setError("");
     setShowForm(true);
+    goToForm();
   }
 
   function editTransaction(item: Transaction) {
@@ -429,8 +434,7 @@ export function TransactionsPage() {
     const index = displayedTransactions.indexOf(item);
     const beside = (displayedTransactions[index - 1] ?? displayedTransactions[index + 1] ?? item).id;
     editedRow.current = { id: item.id, beside, top: rowTop(beside) ?? 0 };
-    // From far down a long list, gliding past every row would only delay the form.
-    window.scrollTo({ top: 0, behavior: window.scrollY > 2 * window.innerHeight ? "auto" : "smooth" });
+    goToForm();
   }
 
   function requestDeleteTransaction(item: Transaction) {

@@ -63,8 +63,8 @@
 /* --- 2. Reconciliation ----------------------------------------------------------------
    Four numbered steps: account and source side by side, the loading action under both,
    and the comparison below. The confirmation stays in sight while the list scrolls. */
-.page-header-actions:has(> .reconciliation-header-actions) { margin-block: -.375rem; border-radius: 1.625rem; }
-.reconciliation-header-actions { display: flex; flex-wrap: wrap; gap: .25rem; }
+.page-header-actions:has(> .reconciliation-header-actions) { margin-block: -.125rem; }
+.reconciliation-header-actions { display: flex; flex-wrap: wrap; gap: var(--valora-space-2); }
 .reconciliation-header-actions > button { min-height: var(--valora-field-height); }
 
 .reconciliation-help > ol { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--valora-space-4) var(--valora-space-8); padding: 0; list-style: none; counter-reset: step; }
