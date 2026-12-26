@@ -6,6 +6,7 @@ import { readRows } from "../lib/readRows";
 import { supabase } from "../lib/supabase";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { DateInput } from "./DateInput";
+import { useAfterRecurringSync } from "./RecurringSyncGate";
 import {
   Badge,
   EmptyState,
@@ -78,14 +79,19 @@ export function FinancialObligationsPage({ type }: { type: ObligationType }) {
 
   // An older read that answers after a newer one is dropped.
   const latestRead = useRef(0);
+  // Whether the last read worked: the next one can then replace it in place.
+  const loaded = useRef(false);
 
-  async function load() {
+  /** `quiet` keeps what is on the screen, messages included, while it is read again. */
+  async function load({ quiet = false } = {}) {
     if (!supabase || !activeCompany) return;
     const client = supabase;
     const companyId = activeCompany.id;
     const read = ++latestRead.current;
-    setLoading(true);
-    setError("");
+    if (!quiet) {
+      setLoading(true);
+      setError("");
+    }
 
     const [txResult, accountResult, categoryResult, costCenterResult, partnerResult] = await Promise.all([
       readRows<Transaction>((from, to) =>
@@ -137,6 +143,7 @@ export function FinancialObligationsPage({ type }: { type: ObligationType }) {
       costCenterResult.error ||
       partnerResult.error;
 
+    loaded.current = !firstError;
     if (firstError) {
       setError(firstError.message);
     } else {
@@ -155,10 +162,9 @@ export function FinancialObligationsPage({ type }: { type: ObligationType }) {
   }
 
   useEffect(() => {
-    // Payables and receivables share this component: a question about one never carries over to the other.
-    setPendingSettlement(null);
     void load();
-  }, [activeCompany?.id, type]);
+  }, [activeCompany?.id]);
+  useAfterRecurringSync(() => void load({ quiet: loaded.current }));
 
   const today = localDate();
 

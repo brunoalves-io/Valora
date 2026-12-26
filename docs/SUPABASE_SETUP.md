@@ -75,6 +75,21 @@ npm run tauri:dev
 6. Return to **Início**.
 7. Confirm that the dashboard reflects the real transactions.
 
+## Updating an existing project
+
+When a release brings new files in `supabase/migrations/`, apply them in name order, after every earlier file and
+before installing that version:
+
+1. Open the Supabase SQL editor of the Valora project.
+2. Paste the whole file, leave nothing selected and run it.
+3. Read the last result. A file that ends with a check answers `Pronto`.
+
+Do not use `supabase db push`: production does not have every file registered, so the command would try to run
+old ones again.
+
+`node scripts/verify-recurrences-and-closing.mjs` runs every migration on a Postgres inside Node and uses the
+built app on it, without a Supabase project. It needs the tools of `docs/DESIGN_SYSTEM_PHASE1.md`.
+
 ## Security model
 
 Every business record contains a `company_id`. Row Level Security checks company membership before returning or changing data.

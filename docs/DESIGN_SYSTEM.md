@@ -108,7 +108,8 @@ isso, `--bar`, em `system.css`: ele desliga onde título e ações não cabem em
 linha (menos de 1180 px com o menu aberto, 960 px com ele recolhido) e em janelas
 de até 560 px de altura. Aí o cabeçalho rola junto com a página. Nenhuma tela
 precisa saber disso. Quando há um aviso acima do título (sem internet, somente
-leitura), a barra espera o aviso passar: `--bar-wait` guarda a altura dele.
+leitura, recorrências não atualizadas), a barra espera o aviso passar:
+`--bar-wait` guarda a altura dele.
 
 O que um botão da barra abre na própria tela, como um cadastro, aparece embaixo do
 título. Com a página rolada, isso ficaria fora da vista: quem abre também leva a
@@ -211,6 +212,11 @@ o pedido até a lista acabar.
   inteira. Se a lista muda durante a leitura, ela é lida de novo.
 - Quem trocou de tela, mês ou conta já fez outro pedido: a resposta antiga é descartada
   (`latestRead`).
+
+As recorrências podem criar lançamentos com uma tela já aberta. Quem mostra lançamentos
+previstos lê de novo com `useAfterRecurringSync`, sem tirar nada do lugar
+(`load({ quiet: loaded.current })`): nem a lista, nem uma mensagem, nem o que a pessoa
+está digitando.
 
 ## Montagem de uma tela
 

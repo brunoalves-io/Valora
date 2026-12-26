@@ -17,6 +17,11 @@ export function localDateIn(days: number) {
   return localDate(date);
 }
 
+/** "2027-03-04" → "04/03/2027", with the whole year: 26 typed for 2026 shows as 0026. */
+export function writtenDate(day: string) {
+  return day.split("-").reverse().join("/");
+}
+
 /** The local day an entry was settled, or null while it is pending. */
 export function settledDate(paidAt: string | null) {
   if (!paidAt) return null;

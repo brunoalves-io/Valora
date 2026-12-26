@@ -1,8 +1,10 @@
 // TSX · AlertsPage.tsx · what needs attention, and the rules that watch for it · React
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useCompany } from "../contexts/CompanyContext";
+import { writtenDate } from "../lib/dates";
 import { supabase } from "../lib/supabase";
 import { InterfaceIcon } from "./InterfaceIcon";
+import { useAfterRecurringSync } from "./RecurringSyncGate";
 import { StatusIcon } from "./StatusIcon";
 import {
   EmptyState,
@@ -16,7 +18,15 @@ import {
 } from "./ui";
 
 type AlertSeverity = "info" | "warning" | "critical";
-type AlertTarget = "payables" | "receivables" | "cards" | "reports" | "planning";
+type AlertTarget =
+  | "payables"
+  | "receivables"
+  | "cards"
+  | "reports"
+  | "planning"
+  | "recurrences"
+  | "customers"
+  | "suppliers";
 
 type AlertItem = {
   id: string;
@@ -96,6 +106,9 @@ const targetLabels: Record<AlertTarget, string> = {
   cards: "Ver cartões",
   reports: "Ver relatórios",
   planning: "Ver planejamento",
+  recurrences: "Ver recorrências",
+  customers: "Ver clientes",
+  suppliers: "Ver fornecedores",
 };
 
 const severityLabels: Record<AlertSeverity, string> = {
@@ -123,13 +136,28 @@ export function AlertsPage({
 
   const canConfigure = activeRole === "owner" || activeRole === "admin";
 
-  async function load(refresh = true) {
+  // An older read that answers after a newer one is dropped.
+  const latestRead = useRef(0);
+  // Set while the alerts are to be brought up to date: a read that replaces the one doing it does it instead.
+  const outdated = useRef(false);
+  // An action may answer after this choice changed: the list follows what is chosen now.
+  const withDismissed = useRef(includeDismissed);
+  withDismissed.current = includeDismissed;
+  // Whether the last read worked: the next one can then replace it in place.
+  const loaded = useRef(false);
+
+  /** `quiet` keeps what is on the screen, messages included, while it is read again. */
+  async function load({ refresh = true, quiet = false } = {}) {
     if (!supabase || !activeCompany) return;
 
-    setLoading(true);
-    setError("");
+    const read = ++latestRead.current;
+    outdated.current ||= refresh;
+    if (!quiet) {
+      setLoading(true);
+      setError("");
+    }
 
-    if (refresh) {
+    if (outdated.current) {
       const [
         { error: refreshError },
         { error: planningRefreshError },
@@ -141,8 +169,11 @@ export function AlertsPage({
           p_company_id: activeCompany.id,
         }),
       ]);
+      if (read !== latestRead.current) return;
+      outdated.current = false;
 
       if (refreshError || planningRefreshError) {
+        loaded.current = false;
         setError(refreshError?.message || planningRefreshError?.message || "Não foi possível atualizar os alertas.");
         setLoading(false);
         return;
@@ -152,7 +183,7 @@ export function AlertsPage({
     const [alertResult, ruleResult] = await Promise.all([
       supabase.rpc("list_company_alerts", {
         p_company_id: activeCompany.id,
-        p_include_dismissed: includeDismissed,
+        p_include_dismissed: withDismissed.current,
       }),
       supabase
         .from("automation_rules")
@@ -160,6 +191,7 @@ export function AlertsPage({
         .eq("company_id", activeCompany.id)
         .order("kind"),
     ]);
+    if (read !== latestRead.current) return;
 
     if (alertResult.error || ruleResult.error) {
       setError(
@@ -167,7 +199,9 @@ export function AlertsPage({
           ruleResult.error?.message ||
           "Não foi possível carregar os alertas.",
       );
+      loaded.current = false;
     } else {
+      loaded.current = true;
       setAlerts((alertResult.data ?? []) as AlertItem[]);
       setRules((ruleResult.data ?? []) as AutomationRule[]);
     }
@@ -179,6 +213,7 @@ export function AlertsPage({
   useEffect(() => {
     void load();
   }, [activeCompany?.id, includeDismissed]);
+  useAfterRecurringSync(() => void load({ quiet: loaded.current }));
 
   const summary = useMemo(
     () => ({
@@ -218,7 +253,7 @@ export function AlertsPage({
       return;
     }
 
-    await load(false);
+    await load({ refresh: false });
   }
 
   async function openAlert(item: AlertItem) {
@@ -233,7 +268,7 @@ export function AlertsPage({
 
   async function refreshNow() {
     setRefreshing(true);
-    await load(true);
+    await load();
     setRefreshing(false);
   }
 
@@ -254,7 +289,7 @@ export function AlertsPage({
       }
     }
 
-    await load(false);
+    await load({ refresh: false, quiet: true });
   }
 
   async function updateRule(
@@ -294,7 +329,7 @@ export function AlertsPage({
     <>
       <PageHeader
         title="Alertas"
-        description="O Valora acompanha vencimentos, faturas, caixa, orçamentos e metas para você."
+        description="O Valora acompanha vencimentos, faturas, recorrências, caixa, orçamentos e metas."
         actions={
           <>
             {canConfigure && (
@@ -508,7 +543,7 @@ export function AlertsPage({
                     <span>{severityLabels[item.severity]}</span>
                     {item.reference_date && (
                       <time dateTime={item.reference_date}>
-                        {new Date(item.reference_date + "T12:00:00").toLocaleDateString("pt-BR")}
+                        {writtenDate(item.reference_date)}
                       </time>
                     )}
                   </p>

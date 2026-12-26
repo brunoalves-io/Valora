@@ -1,7 +1,8 @@
 import { MonthPicker } from "./MonthPicker";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { InterfaceIcon } from "./InterfaceIcon";
 import { ConfirmDialog } from "./ConfirmDialog";
+import { useAfterRecurringSync } from "./RecurringSyncGate";
 import { useCompany } from "../contexts/CompanyContext";
 import { supabase } from "../lib/supabase";
 import {
@@ -228,11 +229,20 @@ export function MonthlyClosingPage() {
   const canManage = activeRole !== "viewer";
   const selectedStart = periodStart(month);
 
-  async function load() {
+  // An older read that answers after a newer one is dropped.
+  const latestRead = useRef(0);
+  // Whether the last read worked: the next one can then replace it in place.
+  const loaded = useRef(false);
+
+  /** `quiet` keeps what is on the screen, messages included, while it is read again. */
+  async function load({ quiet = false } = {}) {
     if (!supabase || !activeCompany) return;
 
-    setLoading(true);
-    setError("");
+    const read = ++latestRead.current;
+    if (!quiet) {
+      setLoading(true);
+      setError("");
+    }
 
     const [previewResult, closingResult] = await Promise.all([
       supabase.rpc("get_monthly_close_preview", {
@@ -248,6 +258,7 @@ export function MonthlyClosingPage() {
         .order("period_start", { ascending: false })
         .limit(24),
     ]);
+    if (read !== latestRead.current) return;
 
     if (previewResult.error || closingResult.error) {
       setError(
@@ -255,7 +266,9 @@ export function MonthlyClosingPage() {
           closingResult.error?.message ||
           "Não foi possível montar o fechamento mensal.",
       );
+      loaded.current = false;
     } else {
+      loaded.current = true;
       setPreview((previewResult.data ?? null) as CloseSnapshot | null);
       setClosings((closingResult.data ?? []) as MonthlyClosing[]);
     }
@@ -266,6 +279,7 @@ export function MonthlyClosingPage() {
   useEffect(() => {
     void load();
   }, [activeCompany?.id, month]);
+  useAfterRecurringSync(() => void load({ quiet: loaded.current }));
 
   const selectedClosing = useMemo(
     () => closings.find((item) => item.period_start === selectedStart) ?? null,

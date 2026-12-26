@@ -8,6 +8,7 @@ import { CashFlowProjection } from "./CashFlowProjection";
 import { FinancialScenarios } from "./FinancialScenarios";
 import { DateInput } from "./DateInput";
 import { InterfaceIcon } from "./InterfaceIcon";
+import { useAfterRecurringSync } from "./RecurringSyncGate";
 import {
   changeText,
   EmptyState,
@@ -238,15 +239,20 @@ export function ReportsPage() {
 
   // An older read that answers after a newer one is dropped.
   const latestRead = useRef(0);
+  // Whether the last read worked: the next one can then replace it in place.
+  const loaded = useRef(false);
 
-  async function load() {
+  /** `quiet` keeps what is on the screen, messages included, while it is read again. */
+  async function load({ quiet = false } = {}) {
     if (!supabase || !activeCompany) return;
     const client = supabase;
     const companyId = activeCompany.id;
     const read = ++latestRead.current;
 
-    setLoading(true);
-    setError("");
+    if (!quiet) {
+      setLoading(true);
+      setError("");
+    }
 
     const [txResult, categoryResult, costCenterResult, accountResult, partnerResult] =
       await Promise.all([
@@ -298,6 +304,7 @@ export function ReportsPage() {
       accountResult.error ||
       partnerResult.error;
 
+    loaded.current = !firstError;
     if (firstError) {
       setError(firstError.message);
     } else {
@@ -314,6 +321,7 @@ export function ReportsPage() {
   useEffect(() => {
     void load();
   }, [activeCompany?.id]);
+  useAfterRecurringSync(() => void load({ quiet: loaded.current }));
 
   const categoryMap = useMemo(
     () => new Map(categories.map((item) => [item.id, item])),
@@ -648,7 +656,7 @@ export function ReportsPage() {
   }
 
   const filtered = view === "cashflow" || view === "dre";
-  const loadFailed = Boolean(error) && !loading;
+  const loadFailed = Boolean(error) && !loading && transactions.length === 0;
   const topExpenses = categoryBreakdown
     .filter((item) => item.expense > 0)
     .sort((a, b) => b.expense - a.expense)
@@ -773,6 +781,8 @@ export function ReportsPage() {
           </div>
         </section>
       )}
+
+      {filtered && !loadFailed && error && <Notice tone="error">{error}</Notice>}
 
       {view === "projection" ? (
         <CashFlowProjection />
@@ -1129,7 +1139,9 @@ export function ReportsPage() {
 
           <PageNote>
             As margens bruta e operacional são calculadas sobre a receita líquida; a margem líquida, sobre a receita bruta.
-            Cada lançamento entra na linha definida em “Grupo na DRE”, na tela Categorias.
+            Cada lançamento entra na linha definida em “Grupo na DRE”, na tela Categorias. Sem categoria, ou quando o
+            grupo não aceita o tipo do lançamento, as receitas vão para Receita bruta e as despesas, para Despesas
+            operacionais.
           </PageNote>
         </>
       )}

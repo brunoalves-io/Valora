@@ -3,6 +3,7 @@ import { useCompany } from "../contexts/CompanyContext";
 import { readRows } from "../lib/readRows";
 import { supabase } from "../lib/supabase";
 import { InterfaceIcon } from "./InterfaceIcon";
+import { useAfterRecurringSync } from "./RecurringSyncGate";
 import {
   Badge,
   EmptyState,
@@ -13,6 +14,7 @@ import {
   Metric,
   MetricStrip,
   money,
+  Notice,
   PanelHeader,
   plural,
   Segmented,
@@ -92,15 +94,20 @@ export function CashFlowProjection() {
 
   // An older read that answers after a newer one is dropped.
   const latestRead = useRef(0);
+  // Whether the last read worked: the next one can then replace it in place.
+  const loaded = useRef(false);
 
-  async function load() {
+  /** `quiet` keeps what is on the screen, messages included, while it is read again. */
+  async function load({ quiet = false } = {}) {
     if (!supabase || !activeCompany) return;
     const client = supabase;
     const companyId = activeCompany.id;
     const read = ++latestRead.current;
 
-    setLoading(true);
-    setError("");
+    if (!quiet) {
+      setLoading(true);
+      setError("");
+    }
 
     const [accountResult, txResult] = await Promise.all([
       supabase
@@ -129,7 +136,9 @@ export function CashFlowProjection() {
           txResult.error?.message ||
           "Não foi possível montar a projeção.",
       );
+      loaded.current = false;
     } else {
+      loaded.current = true;
       setAccounts((accountResult.data ?? []) as Account[]);
       setTransactions(txResult.data);
     }
@@ -141,6 +150,7 @@ export function CashFlowProjection() {
     setAccountId("");
     void load();
   }, [activeCompany?.id]);
+  useAfterRecurringSync(() => void load({ quiet: loaded.current }));
 
   const projection = useMemo(() => {
     const today = todayIso();
@@ -300,7 +310,9 @@ export function CashFlowProjection() {
     );
   }
 
-  if (error) {
+  const nothingToProject = accounts.length === 0 && projection.pending.length === 0;
+
+  if (error && nothingToProject) {
     return (
       <section className="panel">
         <LoadErrorState
@@ -312,7 +324,7 @@ export function CashFlowProjection() {
     );
   }
 
-  if (accounts.length === 0 && projection.pending.length === 0) {
+  if (nothingToProject) {
     return (
       <section className="panel">
         <EmptyState icon="chart" title="Ainda não há o que projetar">
@@ -344,6 +356,8 @@ export function CashFlowProjection() {
 
   return (
     <>
+      {error && <Notice tone="error">{error}</Notice>}
+
       <section className="panel filter-panel" aria-label="Opções da projeção">
         <div className="toolbar">
           <div className="toolbar-group">

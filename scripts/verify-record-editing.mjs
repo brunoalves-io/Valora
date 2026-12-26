@@ -211,7 +211,10 @@ try {
   columns.recurring_rules = known;
 
   await check('tipo: só perde o que não usa', 'Tarifas', () => type('Despesa'), {type: 'expense'});
-  await check('tipo: receita que passa a Ambos', 'Vendas', () => type('Ambos'), {type: 'both', dre_group: 'operating_expense'});
+  await check('tipo: receita que passa a Ambos', 'Vendas', async () => {
+    await type('Ambos');
+    assert(await form.getByText('As receitas vão para esta linha; as despesas, para Despesas operacionais.').isVisible());
+  }, {type: 'both'});
   await check('tipo: sem uso, muda livremente', 'Livre', () => type('Receita'), {type: 'income', dre_group: 'revenue'});
   tables.transactions.push({id: 't2', company_id, category_id: id('Software'), type: 'expense', status: 'paid'});
   await check('tipo: depois da recusa, Ambos salva e mantém o resto', 'Software', async () => {
@@ -248,7 +251,7 @@ try {
     await field('Nome').fill('Comissões');
     await parent('Tecnologia');
     await type('Receita');
-    assert.deepEqual(await shown(), ['Comissões', 'Nenhuma', 'Receita', 'Receita operacional']);
+    assert.deepEqual(await shown(), ['Comissões', 'Nenhuma', 'Receita', 'Receita bruta']);
   }, {...category('Comissões', 'income', 'revenue'), id: 'new-Comissões'});
   await page.screenshot({path: path.join(artifacts, 'categories.png')});
 

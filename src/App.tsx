@@ -149,10 +149,11 @@ function CurrentPage({
   switch (page) {
     case "transactions":
       return <TransactionsPage />;
+    // A screen used for two pages has a key for each one: a form open in one of them does not follow to the other.
     case "payables":
-      return <FinancialObligationsPage type="expense" />;
+      return <FinancialObligationsPage key="payables" type="expense" />;
     case "receivables":
-      return <FinancialObligationsPage type="income" />;
+      return <FinancialObligationsPage key="receivables" type="income" />;
     case "accounts":
       return <AccountsPage />;
     case "bank-connections":
@@ -164,9 +165,9 @@ function CurrentPage({
     case "cost-centers":
       return <CostCentersPage />;
     case "customers":
-      return <BusinessPartnersPage view="customer" />;
+      return <BusinessPartnersPage key="customers" view="customer" />;
     case "suppliers":
-      return <BusinessPartnersPage view="supplier" />;
+      return <BusinessPartnersPage key="suppliers" view="supplier" />;
     case "proposals":
       return <ProposalsPage />;
     case "planning":
@@ -366,7 +367,7 @@ function Workspace() {
               Você pode consultar os dados desta empresa, mas não alterar registros.
             </Notice>
           )}
-          <RecurringSyncGate>
+          <RecurringSyncGate onSynced={refreshAlertCount}>
             <CurrentPage
               page={page}
               unreadAlerts={unreadAlerts}

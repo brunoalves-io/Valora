@@ -1,6 +1,7 @@
 import { MonthPicker } from "./MonthPicker";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { ConfirmDialog } from "./ConfirmDialog";
+import { useAfterRecurringSync } from "./RecurringSyncGate";
 import { useCompany } from "../contexts/CompanyContext";
 import { startOfLocalDay } from "../lib/dates";
 import { readRows } from "../lib/readRows";
@@ -171,19 +172,29 @@ export function PlanningPage() {
 
   // An older read that answers after a newer one is dropped.
   const latestRead = useRef(0);
+  // Whether the last read worked: the next one can then replace it in place.
+  const loaded = useRef(false);
+  // Saving may end after the month changed: the list follows the month chosen now, and its form stays as it is.
+  const chosenMonth = useRef(month);
+  chosenMonth.current = month;
+  // False until the month chosen is read: the lists are still of the one before, not to be shown or saved over.
+  const [ready, setReady] = useState(false);
 
-  async function load() {
+  /** `quiet` keeps what is on the screen, messages included, while it is read again. */
+  async function load({ quiet = false } = {}) {
     if (!supabase || !activeCompany) return;
     const client = supabase;
     const companyId = activeCompany.id;
     const read = ++latestRead.current;
 
-    setLoading(true);
-    setError("");
+    if (!quiet) {
+      setLoading(true);
+      setError("");
+    }
 
-    const start = periodStart(month);
-    const end = periodEnd(month);
-    const next = nextMonthStart(month);
+    const start = periodStart(chosenMonth.current);
+    const end = periodEnd(chosenMonth.current);
+    const next = nextMonthStart(chosenMonth.current);
 
     const [
       categoryResult,
@@ -271,6 +282,7 @@ export function PlanningPage() {
       allPaidResult.error,
     ].find(Boolean);
 
+    loaded.current = !firstError;
     if (firstError) {
       setError(firstError.message);
     } else {
@@ -281,12 +293,14 @@ export function PlanningPage() {
       setMonthTransactions([...paidMonthResult.data, ...pendingMonthResult.data]);
       setAccounts((accountResult.data ?? []) as Account[]);
       setPaidTransactions(allPaidResult.data);
+      setReady(true);
     }
 
     setLoading(false);
   }
 
   useEffect(() => {
+    setReady(false);
     setBudgetForm({
       scope: "category",
       targetId: "",
@@ -299,6 +313,7 @@ export function PlanningPage() {
     setSaved("");
     void load();
   }, [activeCompany?.id, month]);
+  useAfterRecurringSync(() => void load({ quiet: loaded.current }));
 
   const categoryMap = useMemo(
     () => new Map(categories.map((item) => [item.id, item.name])),
@@ -522,15 +537,17 @@ export function PlanningPage() {
     if (result.error) {
       setError(result.error.message);
     } else {
-      setBudgetForm({
-        scope: budgetForm.scope,
-        targetId: "",
-        amount: "",
-        alertPercent: 80,
-      });
-      setSaved(`Orçamento de ${budgetLabel(budgetForm.scope, budgetForm.targetId)} salvo em ${money.format(amount)}.`);
-      if (editingLabel) setOpenForm(null);
-      setEditingLabel("");
+      if (chosenMonth.current === month) {
+        setBudgetForm({
+          scope: budgetForm.scope,
+          targetId: "",
+          amount: "",
+          alertPercent: 80,
+        });
+        setSaved(`Orçamento de ${budgetLabel(budgetForm.scope, budgetForm.targetId)} salvo em ${money.format(amount)}.`);
+        if (editingLabel) setOpenForm(null);
+        setEditingLabel("");
+      }
       await refreshPlanningAlerts();
       await load();
     }
@@ -573,10 +590,12 @@ export function PlanningPage() {
     if (result.error) {
       setError(result.error.message);
     } else {
-      setGoalForm({ kind: goalForm.kind, amount: "" });
-      setSaved(`${goalLabels[goalForm.kind]} salva em ${money.format(amount)}.`);
-      if (editingLabel) setOpenForm(null);
-      setEditingLabel("");
+      if (chosenMonth.current === month) {
+        setGoalForm({ kind: goalForm.kind, amount: "" });
+        setSaved(`${goalLabels[goalForm.kind]} salva em ${money.format(amount)}.`);
+        if (editingLabel) setOpenForm(null);
+        setEditingLabel("");
+      }
       await refreshPlanningAlerts();
       await load();
     }
@@ -614,8 +633,7 @@ export function PlanningPage() {
       ? categories.filter((item) => item.type === "expense" || item.type === "both")
       : costCenters;
 
-  const nothingLoaded = categories.length + costCenters.length + budgets.length + goals.length === 0;
-  const loadFailed = Boolean(error) && !loading && !openForm && nothingLoaded;
+  const loadFailed = !loading && !ready;
   const period = monthLabel(month).toLowerCase();
   const budgetsAtRisk = summary.warning + summary.exceeded;
   const newBudgetButton = canConfigure && (
@@ -634,7 +652,7 @@ export function PlanningPage() {
             <MonthPicker label="Período" value={month} onChange={(value) => setMonth(value)} />
             {canConfigure && (openForm ? (
               <button type="button" className="ghost" onClick={closeForm}>Fechar</button>
-            ) : (
+            ) : !loadFailed && (
               <>
                 <button type="button" className="ghost" onClick={() => openNew("goal")}>
                   <span className="button-plus">+</span> Nova meta
@@ -734,7 +752,7 @@ export function PlanningPage() {
           {saved && <Notice tone="success">{saved}</Notice>}
           <div className="form-actions">
             <button type="button" className="ghost" onClick={closeForm}>Cancelar</button>
-            <button className="primary" disabled={savingBudget} aria-busy={savingBudget || undefined}>
+            <button className="primary" disabled={savingBudget || !ready} aria-busy={savingBudget || undefined}>
               {savingBudget ? "Salvando" : editingLabel ? "Salvar alterações" : "Salvar orçamento"}
             </button>
           </div>
@@ -786,7 +804,7 @@ export function PlanningPage() {
           {saved && <Notice tone="success">{saved}</Notice>}
           <div className="form-actions">
             <button type="button" className="ghost" onClick={closeForm}>Cancelar</button>
-            <button className="primary" disabled={savingGoal} aria-busy={savingGoal || undefined}>
+            <button className="primary" disabled={savingGoal || !ready} aria-busy={savingGoal || undefined}>
               {savingGoal ? "Salvando" : editingLabel ? "Salvar alterações" : "Salvar meta"}
             </button>
           </div>
@@ -799,7 +817,7 @@ export function PlanningPage() {
         <section className="panel">
           <LoadErrorState
             title="Não foi possível carregar o planejamento"
-            message={error}
+            message={error || "Tente de novo em instantes."}
             onRetry={() => void load()}
           />
         </section>

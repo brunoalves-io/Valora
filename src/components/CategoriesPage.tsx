@@ -4,6 +4,7 @@ import { ConfirmDialog } from "./ConfirmDialog";
 import { InterfaceIcon } from "./InterfaceIcon";
 import { Badge, EmptyState, Flow, LoadErrorState, LoadingState, Notice, PageHeader } from "./ui";
 import { useCompany } from "../contexts/CompanyContext";
+import { findUse } from "../lib/recordUses";
 import { supabase } from "../lib/supabase";
 import { getDeleteErrorMessage } from "../lib/deleteErrors";
 
@@ -32,7 +33,7 @@ const typeLabels: Record<CategoryType, string> = {
 };
 
 const dreGroupLabels: Record<DreGroup, string> = {
-  revenue: "Receita operacional",
+  revenue: "Receita bruta",
   other_income: "Outras receitas",
   cost: "Custos diretos",
   operating_expense: "Despesas operacionais",
@@ -167,42 +168,29 @@ export function CategoriesPage() {
   /** The saved group stays wherever the new type accepts it, so trying a type and going back does not change it. */
   function changeType(type: CategoryType) {
     const group = editing?.dre_group;
-    // A category that becomes “both” gets an expense group: with an income one, the monthly closing skips its expenses.
-    const groups = dreOptionsForType(type === "both" && editing?.type !== "both" ? "expense" : type);
-    setForm({
-      ...form,
-      type,
-      dre_group: group && groups.some(([value]) => value === group) ? group : defaultDreGroup(type),
-    });
+    const accepted = dreOptionsForType(type).some(([value]) => value === group);
+    setForm({ ...form, type, dre_group: group && accepted ? group : defaultDreGroup(type) });
   }
 
   /**
-   * The database refuses an entry, a recurrence or a rule whose category leaves its type out, and one refused
-   * recurrence stops all the others. Asked even when the type did not change: the list on the screen may be older
-   * than the last use.
+   * The database refuses an entry, a recurrence or a rule whose category leaves its type out. Asked even when the
+   * type did not change: the list on the screen may be older than the last use.
    */
   async function findTypeProblem() {
-    if (!supabase || !activeCompany || !editingId || form.type === "both") return "";
+    if (!activeCompany || !editingId || form.type === "both") return "";
 
-    const client = supabase;
     const leftOut = form.type === "income" ? "expense" : "income";
-    const uses = await Promise.all(
-      typedUses.map(async ({ label, table, link, type }) => {
-        const { data, error: queryError } = await client
-          .from(table)
-          .select("id")
-          .eq("company_id", activeCompany.id)
-          .eq(link, editingId)
-          .eq(type, leftOut)
-          .limit(1);
-        return { label, queryError, found: Boolean(data?.length) };
-      }),
+    const use = await findUse(
+      activeCompany.id,
+      typedUses.map(({ label, table, link, type }) => ({
+        label,
+        table,
+        where: { [link]: editingId, [type]: leftOut },
+      })),
     );
 
-    if (uses.some((use) => use.queryError)) return "Não foi possível atualizar esta categoria.";
-    const inUse = uses.find((use) => use.found);
-    if (!inUse) return "";
-    return `Há ${inUse.label} de ${leftOut === "income" ? "receita" : "despesa"} nesta categoria. Use o tipo “Ambos” ou crie outra categoria.`;
+    if (use === null) return "Não foi possível atualizar esta categoria.";
+    return use && `Há ${use} de ${leftOut === "income" ? "receita" : "despesa"} nesta categoria. Use o tipo “Ambos” ou crie outra categoria.`;
   }
 
   async function submit(event: FormEvent) {
@@ -386,7 +374,13 @@ export function CategoriesPage() {
                     <option key={value} value={value}>{label}</option>
                   ))}
                 </select>
-                <small>Define em qual linha do resultado a categoria aparece.</small>
+                <small>
+                  {form.type !== "both"
+                    ? "Define em qual linha do resultado a categoria aparece."
+                    : dreOptionsForType("income").some(([value]) => value === form.dre_group)
+                      ? "As receitas vão para esta linha; as despesas, para Despesas operacionais."
+                      : "As despesas vão para esta linha; as receitas, para Receita bruta."}
+                </small>
               </label>
             </div>
           </div>
