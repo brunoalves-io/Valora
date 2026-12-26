@@ -352,7 +352,7 @@ function Workspace() {
         unreadAlerts={alerts.items.filter((alert) => !alert.is_read).length}
         collapsed={sidebar.collapsed}
         canToggle={!sidebar.narrow}
-        companies={companies}
+        companies={companies ?? []}
         activeCompany={activeCompany}
         activeRole={activeRole}
         userName={user?.user_metadata?.full_name || "Usuário"}

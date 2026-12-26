@@ -1,6 +1,7 @@
 // JavaScript · company refresh · Windows/Chromium · Node/Playwright
 // Saving, or a session that renews itself, reads the companies again: the open page has to stay as it was.
 // Entering, leaving, changing and creating a company still go through the opening screen.
+// When that first reading fails, a notice with another try takes its place. Never the first access: it would repeat the company.
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import fs from 'node:fs/promises';
@@ -22,6 +23,9 @@ const ids = {padaria: '22222222-2222-4222-8222-222222222222', oficina: '22222222
 const image = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
 const late = part => ` ${part} pode demorar um pouco para mostrar a mudança.`;
 const opening = '(abertura)', preparing = '(preparando)';
+const wizard = 'Conte um pouco sobre a empresa', failure = 'Não foi possível carregar suas empresas';
+const failed = 'Verifique sua internet e tente de novo. O que você já salvou continua guardado.';
+const failedAgain = 'Ainda não deu certo. Verifique sua internet ou espere alguns minutos e tente de novo.';
 const membersPath = '/rest/v1/company_members';
 
 function session(person, lifetime = 3600) {
@@ -44,7 +48,7 @@ function createDatabase() {
       {person: ana, company: ids.oficina, role: 'admin'},
       {person: bia, company: ids.oficina, role: 'owner'},
     ],
-    failNextReading: false, readings: 0, renewals: 0,
+    offline: false, failReadings: false, failNextReading: false, readings: 0, renewals: 0,
   };
   db.role = (person, id) => db.members.find(member => member.person === person && member.company === id);
 
@@ -72,14 +76,15 @@ function createDatabase() {
     if (url.pathname === '/auth/v1/token') {
       if (url.searchParams.get('grant_type') === 'password') return {json: session([ana, bia].find(item => item.email === body().email))};
       db.renewals += 1;
-      return {json: session(ana, 3 * 3600)};
+      // The checks move the clock of the page forward, not this one: each renewal has to last longer.
+      return {json: session(ana, db.renewals * 3 * 3600)};
     }
     if (url.pathname === '/auth/v1/logout') return {status: 204};
     if (url.pathname.startsWith('/storage/v1/object/public/')) return {contentType: 'image/png', body: image};
     if (url.pathname.startsWith('/storage/')) return {json: request.method() === 'DELETE' ? [] : {Id: 'fixture', Key: 'fixture'}};
     if (url.pathname === membersPath) {
       db.readings += 1;
-      if (db.failNextReading) { db.failNextReading = false; return {status: 500, json: {code: 'XX000', message: 'Falha simulada'}}; }
+      if (db.failReadings || db.failNextReading) { db.failNextReading = false; return {status: 500, json: {code: 'XX000', message: 'Falha simulada'}}; }
       return {json: db.members.filter(member => member.person === person).map(member => ({role: member.role, created_at: '2026-01-01', company: db.companies[member.company]}))};
     }
     if (url.pathname === '/rest/v1/companies') {
@@ -106,12 +111,15 @@ function recordScreens({opening, preparing}) {
   }).observe(document, {childList: true, subtree: true, characterData: true});
 }
 
+/** Whoever has no company yet. */
+const alone = db => { db.members = db.members.filter(member => member.person !== ana); };
+
 const types = {'.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml'};
 const results = [], outside = [];
 let files, browser;
 
 /** One person at the app, in a window of its own: the checks follow one another and stop at the first that fails. */
-async function sitting({person = ana, prepare, clock = false}, steps) {
+async function sitting({person = ana, last = ids.padaria, prepare, clock = false}, steps) {
   const db = createDatabase();
   prepare?.(db);
   const context = await browser.newContext({viewport: {width: 1280, height: 800}, locale: 'pt-BR', reducedMotion: 'reduce', contrast: 'more'});
@@ -122,13 +130,14 @@ async function sitting({person = ana, prepare, clock = false}, steps) {
       return route.fulfill(files.has(name) ? {contentType: types[path.extname(name)], body: files.get(name)} : {status: 404});
     }
     if (url.hostname !== 'valora-ui-test.invalid') { outside.push(url.hostname); return route.abort(); }
+    if (db.offline) return route.abort('internetdisconnected');
     return route.fulfill(db.answer(route.request()));
   });
   await context.addInitScript(recordScreens, {opening, preparing});
   if (person) await context.addInitScript(([saved, company]) => {
     localStorage.setItem('sb-valora-ui-test-auth-token', saved);
     if (company) localStorage.setItem('valora.activeCompanyId', company);
-  }, [JSON.stringify(session(person)), db.role(person, ids.padaria)?.company]);
+  }, [JSON.stringify(session(person)), db.role(person, last)?.company]);
   if (clock) await context.clock.install();
   const page = await context.newPage();
   page.setDefaultTimeout(15_000);
@@ -147,6 +156,20 @@ async function sitting({person = ana, prepare, clock = false}, steps) {
       const seen = await screens();
       assert.deepEqual(seen.slice(-last.length), last);
       assert(!seen.includes('Onde vamos trabalhar?'), seen.join(' > '));
+    },
+    /** The companies could not be read: these screens, then the notice, with these words and another try. */
+    async warned(words, ...before) {
+      await app.arrived(...before, failure);
+      await page.getByRole('alert').getByText(words, {exact: true}).waitFor();
+      await app.button('Tentar de novo').waitFor();
+    },
+    /** After this time the session renews itself, the reading that follows fails, and the page already dealt with it. */
+    async renewedWithoutReading(time) {
+      const answer = page.waitForResponse(response => response.url().includes(membersPath));
+      db.failNextReading = true;
+      await page.clock.fastForward(time);
+      assert.equal((await answer).status(), 500);
+      await page.evaluate(() => new Promise(done => setTimeout(done, 100)));
     },
     /** The page answered with this message and was never replaced, not even for an instant. */
     async stayed(name, message) {
@@ -175,7 +198,7 @@ async function sitting({person = ana, prepare, clock = false}, steps) {
 }
 
 const sittings = [
-  () => sitting({clock: true}, async ({page, db, button, mark, arrived, stayed, screens}, check) => {
+  () => sitting({clock: true}, async ({page, db, button, mark, arrived, stayed, screens, renewedWithoutReading}, check) => {
     const title = 'Configurações da empresa';
     const row = db.companies[ids.padaria];
     const sendLogo = () => page.locator('input[type=file]').setInputFiles({name: 'logo.png', mimeType: 'image/png', buffer: image});
@@ -220,6 +243,15 @@ const sittings = [
       assert.equal(await page.getByLabel('Bairro').inputValue(), 'Centro');
       assert.deepEqual(await screens(), [title]);
     });
+
+    await check('sessão renovada sozinha, e a leitura falha', async () => {
+      db.role(ana, ids.padaria).role = 'owner';
+      await renewedWithoutReading('02:00:00');
+      assert.equal(db.renewals, 2);
+      assert.equal(await page.locator('.company-switcher-role').innerText(), 'Somente leitura');
+      assert.equal(await page.getByLabel('Bairro').inputValue(), 'Centro');
+      assert.deepEqual(await screens(), [title]);
+    });
   }),
 
   // Only the leader changes roles, and nobody changes the leader's: the list has to disagree with the menu.
@@ -237,13 +269,16 @@ const sittings = [
     });
   }),
 
-  () => sitting({person: null}, async ({page, button, title, mark, arrived, screens}, check) => {
-    async function enter(person, company) {
+  () => sitting({person: null}, async ({page, db, button, title, mark, arrived, warned, screens}, check) => {
+    async function signIn(person) {
       await title('Entrar no Valora');
       await page.getByLabel('E-mail').fill(person.email);
       await page.locator('#auth-password').fill('valor-de-teste');
       await mark();
       await button('Entrar').click();
+    }
+    async function enter(person, company) {
+      await signIn(person);
       await arrived(preparing, company);
       assert.deepEqual((await screens()).slice(0, 2), ['Entrar no Valora', opening]);
       assert.equal(await page.locator('.company-switcher-role').innerText(), 'Líder');
@@ -265,14 +300,85 @@ const sittings = [
       await button('Criar empresa').click();
       await arrived('Oficina Modelo', opening, preparing, 'Livraria Modelo');
     });
+    await check('trocar de empresa, e a leitura falha', async () => {
+      await openMenu();
+      await mark();
+      db.failNextReading = true;
+      await page.locator('.company-menu-item', {hasText: 'Padaria Modelo'}).click();
+      await arrived(opening, preparing, 'Padaria Modelo');
+    });
     await check('sair e entrar com outra pessoa', async () => {
       await button('Sair').click();
       await enter(bia, 'Oficina Modelo');
     });
+    await check('entrar, e a leitura falha: outra conta entra no lugar', async () => {
+      await button('Sair').click();
+      db.failReadings = true;
+      await signIn(ana);
+      await warned(failed, 'Entrar no Valora', opening);
+      db.failReadings = false;
+      await button('Entrar com outra').click();
+      await enter(bia, 'Oficina Modelo');
+    });
   }),
 
-  () => sitting({prepare: db => { db.members = db.members.filter(member => member.person !== ana); }}, async ({page, button, arrived}, check) => {
+  // The last company used is not the first of the list: going into the first one would be a mistake.
+  () => sitting({last: ids.oficina, prepare: db => { db.failReadings = true; }}, async ({page, db, button, arrived, warned}, check) => {
+    await check('abrir, e o servidor falha', () => warned(failed, opening));
+    await check('tentar de novo, e o servidor ainda falha', async () => {
+      await button('Tentar de novo').focus();
+      await page.keyboard.press('Enter');
+      await warned(failedAgain, opening);
+    });
+    await check('tentar de novo, e o servidor volta', async () => {
+      db.failReadings = false;
+      // Only the key again: the button has to keep the focus while it works.
+      await page.keyboard.press('Enter');
+      await arrived(opening, failure, preparing, 'Oficina Modelo');
+    });
+  }),
+
+  () => sitting({clock: true, last: ids.oficina, prepare: db => { db.offline = true; }}, async ({page, db, button, arrived, warned}, check) => {
+    /** Without an answer the client asks again by itself for some seconds: here they go by faster. */
+    async function wait(item) {
+      for (let seconds = 0; seconds < 30 && !await item.isVisible(); seconds++) await page.clock.runFor(1000);
+    }
+    await check('abrir sem internet', async () => {
+      await wait(page.getByRole('alert'));
+      await warned(failed, opening);
+    });
+    await check('entrar com outra conta sem internet', async () => {
+      await button('Entrar com outra').click();
+      await warned(failedAgain, opening);
+    });
+    await check('tentar de novo, e a internet volta', async () => {
+      await button('Tentar de novo').click();
+      await button('Tentando de novo...').waitFor();
+      db.offline = false;
+      await wait(page.getByRole('navigation', {name: 'Navegação principal'}));
+      await arrived(opening, failure, preparing, 'Oficina Modelo');
+    });
+  }),
+
+  () => sitting({clock: true, prepare: db => { alone(db); db.failReadings = true; }}, async ({page, db, button, arrived, warned, renewedWithoutReading}, check) => {
+    await check('sem empresa, e o servidor falha', async () => {
+      await warned(failed, opening);
+      db.failReadings = false;
+      await button('Tentar de novo').click();
+      await arrived(opening, failure, wizard);
+    });
+    await check('sessão renovada no primeiro acesso, e a leitura falha', async () => {
+      await page.getByLabel('Nome no Valora').fill('Livraria Modelo');
+      await renewedWithoutReading('59:00');
+      assert.equal(db.renewals, 1);
+      assert.equal(await page.getByLabel('Nome no Valora').inputValue(), 'Livraria Modelo');
+      await arrived(opening, failure, wizard);
+    });
+  }),
+
+  () => sitting({prepare: alone}, async ({page, button, arrived}, check) => {
     await check('primeiro acesso', async () => {
+      await arrived(opening, wizard);
       await page.getByLabel('Nome no Valora').fill('Livraria Modelo');
       await button('Continuar').click();
       await button('Revisar').click();

@@ -24,7 +24,8 @@ export type CompanyMembership = {
 };
 
 type CompanyContextValue = {
-  companies: CompanyMembership[];
+  /** `null` until they are read: still loading or, once `loading` is over, the reading failed. */
+  companies: CompanyMembership[] | null;
   activeCompany: Company | null;
   activeRole: CompanyMembership["role"] | null;
   loading: boolean;
@@ -38,7 +39,7 @@ const STORAGE_KEY = "valora.activeCompanyId";
 
 export function CompanyProvider({ children }: { children: ReactNode }) {
   const { user } = useAuth();
-  const [companies, setCompanies] = useState<CompanyMembership[]>([]);
+  const [companies, setCompanies] = useState<CompanyMembership[] | null>(null);
   const [activeCompanyId, setActiveCompanyId] = useState<string | null>(
     () => localStorage.getItem(STORAGE_KEY),
   );
@@ -104,7 +105,7 @@ export function CompanyProvider({ children }: { children: ReactNode }) {
   }, [refreshCompanies]);
 
   const activeMembership =
-    companies.find((item) => item.company.id === activeCompanyId) ?? null;
+    companies?.find((item) => item.company.id === activeCompanyId) ?? null;
 
   const value = useMemo<CompanyContextValue>(
     () => ({
