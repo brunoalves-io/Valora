@@ -11,6 +11,12 @@ import { money, Notice } from "./ui";
 
 const steps = ["Empresa", "Primeira conta", "Revisão"];
 
+/**
+ * `create_company_with_owner`, in the database, opens every company with this account, empty.
+ * The first access turns it into the account typed there and leaves any other as it is.
+ */
+const STARTER_ACCOUNT = "Caixa";
+
 type AccountKind = "cash" | "checking" | "savings" | "wallet" | "other";
 
 const roleLabels = {
@@ -77,13 +83,15 @@ function nullable(value: string) {
 }
 
 export function CompanyGate({ children }: { children: ReactNode }) {
-  const { signOut } = useAuth();
+  const { signOut, user } = useAuth();
   const { activeCompany, companies, createCompany, loading, refreshCompanies, selectCompany } =
     useCompany();
 
   const [step, setStep] = useState(1);
   const [onboardingActive, setOnboardingActive] = useState(false);
-  const [createdCompanyId, setCreatedCompanyId] = useState<string | null>(null);
+  // With these two, trying again corrects what the last attempt saved instead of adding to it.
+  const [companiesBefore, setCompaniesBefore] = useState<string[] | null>(null);
+  const [savedAccountId, setSavedAccountId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -144,25 +152,33 @@ export function CompanyGate({ children }: { children: ReactNode }) {
   }
 
   async function finishOnboarding() {
-    if (!supabase || busy) return;
+    if (!supabase || !user || busy) return;
 
     setBusy(true);
     setOnboardingActive(true);
     setError("");
 
     try {
-      let companyId = createdCompanyId;
+      const { data: owned, error: ownedError } = await supabase
+        .from("companies")
+        .select("id")
+        .eq("created_by", user.id)
+        .order("created_at");
 
-      if (!companyId) {
-        companyId = await createCompany(companyForm.name);
-        setCreatedCompanyId(companyId);
-      }
+      if (ownedError) throw ownedError;
 
-      const openingBalance = parseMoney(accountForm.opening_balance);
+      // An attempt can create the company and still fail, even before knowing its id. A company that
+      // was not there before the first attempt is that one: this attempt goes on with it.
+      const ids = owned.map((company) => String(company.id));
+      const created = companiesBefore && ids.find((id) => !companiesBefore.includes(id));
+      if (!companiesBefore) setCompaniesBefore(ids);
+
+      const companyId = created || (await createCompany(companyForm.name));
 
       const { error: companyError } = await supabase
         .from("companies")
         .update({
+          name: companyForm.name.trim(),
           legal_name: nullable(companyForm.legal_name),
           tax_id: nullable(companyForm.tax_id),
           email: nullable(companyForm.email),
@@ -173,23 +189,45 @@ export function CompanyGate({ children }: { children: ReactNode }) {
 
       if (companyError) throw companyError;
 
-      const { data: existingAccounts, error: existingAccountError } = await supabase
+      const { data: accounts, error: accountsError } = await supabase
         .from("financial_accounts")
-        .select("id")
+        .select("id, name, opening_balance")
         .eq("company_id", companyId)
-        .limit(1);
+        .limit(2);
 
-      if (existingAccountError) throw existingAccountError;
+      if (accountsError) throw accountsError;
 
-      if ((existingAccounts ?? []).length === 0) {
+      const typed = {
+        name: accountForm.name.trim(),
+        kind: accountForm.kind,
+        opening_balance: parseMoney(accountForm.opening_balance),
+      };
+      const [account, another] = accounts;
+
+      if (!account) {
+        // The id is chosen here so that the next attempt knows this account even without an answer.
+        const id = savedAccountId ?? crypto.randomUUID();
+        setSavedAccountId(id);
+
         const { error: accountError } = await supabase
           .from("financial_accounts")
-          .insert({
-            company_id: companyId,
-            name: accountForm.name.trim(),
-            kind: accountForm.kind,
-            opening_balance: openingBalance,
-          });
+          .insert({ id, company_id: companyId, ...typed });
+
+        if (accountError) throw accountError;
+      } else if (
+        !another &&
+        (account.id === savedAccountId ||
+          (account.name === STARTER_ACCOUNT && Number(account.opening_balance) === 0))
+      ) {
+        setSavedAccountId(account.id);
+
+        // `single` turns "no row was changed" into an error: what was typed is never lost in silence.
+        const { error: accountError } = await supabase
+          .from("financial_accounts")
+          .update(typed)
+          .eq("id", account.id)
+          .select("id")
+          .single();
 
         if (accountError) throw accountError;
       }
