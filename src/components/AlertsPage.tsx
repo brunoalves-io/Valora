@@ -117,6 +117,21 @@ const severityLabels: Record<AlertSeverity, string> = {
   critical: "Crítico",
 };
 
+/** What is out of an empty list. It cannot say that all is well: an alert may be dismissed, or its rule off. */
+function describeEmpty(dismissed: number, rulesOff: number) {
+  return (
+    [
+      dismissed === 1 && "Você dispensou 1 alerta, mas o motivo dele continua.",
+      dismissed > 1 && `Você dispensou ${dismissed} alertas, mas o motivo deles continua.`,
+      rulesOff === 1 && "1 regra está desligada e não gera alertas.",
+      rulesOff > 1 && `${rulesOff} regras estão desligadas e não geram alertas.`,
+    ]
+      .filter(Boolean)
+      .join(" ") ||
+    "Quando uma conta estiver para vencer, atrasar ou o caixa projetado cair demais, o aviso aparece aqui."
+  );
+}
+
 export function AlertsPage({
   onNavigate,
   onChanged,
@@ -140,11 +155,9 @@ export function AlertsPage({
   const latestRead = useRef(0);
   // Set while the alerts are to be brought up to date: a read that replaces the one doing it does it instead.
   const outdated = useRef(false);
-  // An action may answer after this choice changed: the list follows what is chosen now.
-  const withDismissed = useRef(includeDismissed);
-  withDismissed.current = includeDismissed;
   // Whether the last read worked: the next one can then replace it in place.
   const loaded = useRef(false);
+  const dismissedChoice = useRef<HTMLInputElement>(null);
 
   /** `quiet` keeps what is on the screen, messages included, while it is read again. */
   async function load({ refresh = true, quiet = false } = {}) {
@@ -181,9 +194,10 @@ export function AlertsPage({
     }
 
     const [alertResult, ruleResult] = await Promise.all([
+      // The dismissed ones come too: out of the list, they still tell why it is empty.
       supabase.rpc("list_company_alerts", {
         p_company_id: activeCompany.id,
-        p_include_dismissed: withDismissed.current,
+        p_include_dismissed: true,
       }),
       supabase
         .from("automation_rules")
@@ -212,7 +226,7 @@ export function AlertsPage({
 
   useEffect(() => {
     void load();
-  }, [activeCompany?.id, includeDismissed]);
+  }, [activeCompany?.id]);
   useAfterRecurringSync(() => void load({ quiet: loaded.current }));
 
   const summary = useMemo(
@@ -229,15 +243,22 @@ export function AlertsPage({
     [alerts],
   );
 
+  const listedAlerts = useMemo(
+    () => alerts.filter((item) => includeDismissed || !item.is_dismissed),
+    [alerts, includeDismissed],
+  );
+  // Only the alerts whose reason still stands are read, dismissed or not.
+  const dismissedCount = alerts.length - summary.total;
+
   const filteredAlerts = useMemo(() => {
-    return alerts.filter((item) => {
+    return listedAlerts.filter((item) => {
       if (filter === "unread") return !item.is_read;
       if (filter === "critical" || filter === "warning" || filter === "info") {
         return item.severity === filter;
       }
       return true;
     });
-  }, [alerts, filter]);
+  }, [listedAlerts, filter]);
 
   async function setState(item: AlertItem, action: "read" | "unread" | "dismiss" | "restore") {
     if (!supabase) return;
@@ -482,6 +503,7 @@ export function AlertsPage({
             <div className="toolbar-group">
               <label className="check-field">
                 <input
+                  ref={dismissedChoice}
                   type="checkbox"
                   checked={includeDismissed}
                   onChange={(event) => setIncludeDismissed(event.target.checked)}
@@ -505,9 +527,27 @@ export function AlertsPage({
         ) : loadFailed ? (
           <LoadErrorState title="Não foi possível carregar os alertas" message={error} onRetry={() => void load()} />
         ) : filteredAlerts.length === 0 ? (
-          alerts.length === 0 ? (
-            <EmptyState icon="bell" title="Tudo em ordem por aqui">
-              Quando uma conta estiver para vencer, atrasar ou o caixa projetado cair demais, o aviso aparece aqui.
+          listedAlerts.length === 0 ? (
+            <EmptyState
+              icon="bell"
+              title="Nenhum alerta na lista"
+              action={
+                dismissedCount > 0 && (
+                  <button
+                    type="button"
+                    className="ghost"
+                    onClick={() => {
+                      setIncludeDismissed(true);
+                      // The button goes away with the empty list: the choice that it makes keeps the focus.
+                      dismissedChoice.current?.focus();
+                    }}
+                  >
+                    Mostrar dispensados
+                  </button>
+                )
+              }
+            >
+              {describeEmpty(dismissedCount, rules.filter(({ enabled }) => !enabled).length)}
             </EmptyState>
           ) : (
             <EmptyState

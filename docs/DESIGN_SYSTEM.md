@@ -174,6 +174,9 @@ com os alertas conferidos naquela hora e sem nenhum motivo para as outras cores.
 - Conta, recebimento ou fatura perto do vencimento é lembrete: não tira o verde.
 - Alerta dispensado não aparece nem conta. O que está nos números continua: dispensar o
   aviso de uma conta atrasada não paga a conta.
+- Em Alertas, a lista vazia diz "Nenhum alerta na lista", e nunca que está tudo em ordem.
+  O texto conta o que ficou de fora: os dispensados, com o botão "Mostrar dispensados", e
+  as regras desligadas.
 
 ### Valores na tela
 

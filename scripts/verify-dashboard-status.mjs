@@ -36,8 +36,9 @@ const total = (items, value = item => item.amount) => items.reduce((sum, item) =
 
 /** One company of the stand-in. The methods are named after the database functions they stand for. */
 class Company {
-  constructor(id, { name = 'Empresa Exemplo', balance = 10000, accounts, entries = [], recurring = [], budgets = [], goals = [], planningAlerts = [], threshold = 0 }) {
+  constructor(id, { name = 'Empresa Exemplo', balance = 10000, accounts, entries = [], recurring = [], budgets = [], goals = [], planningAlerts = [], threshold = 0, rules = [] }) {
     Object.assign(this, { id, name, recurring, budgets, goals, planningAlerts, threshold });
+    this.rules = rules.map(rule => ({ company_id: id, id: `rule-${rule.kind}`, enabled: true, days_before: 3, horizon_days: 30, threshold: 0, ...rule }));
     this.accounts = (accounts ?? [{ id: 'account', opening_balance: balance }])
       .map(account => ({ company_id: id, name: 'Conta operacional', kind: 'checking', active: true, ...account }));
     this.entries = entries.map(item => ({ company_id: id, ...item }));
@@ -51,6 +52,7 @@ class Company {
   get balance() { return total(this.accounts.filter(({ active }) => active), account => account.opening_balance) + total(this.paid(), signed); }
 
   raise(alert) {
+    if (this.rules.some(({ kind, enabled }) => kind === alert.kind && !enabled)) return;
     const id = `${this.id}:${alert.kind}:${alert.source_id}`;
     this.alerts.set(id, { id, is_read: false, is_dismissed: false, ...this.alerts.get(id), ...alert, active: true });
   }
@@ -75,7 +77,8 @@ class Company {
         : [`${item.type}_${late ? 'overdue' : 'due'}`, late ? 'critical' : item.type === 'income' ? 'info' : 'warning',
           `Conta a ${item.type === 'income' ? 'receber' : 'pagar'} ${late ? 'em atraso' : 'próxima do vencimento'}`];
       const message = item.credit_card_id ? `Cartão · ${written(item.due_date)} · total de R$ ${amountText(item.amount)}.` : `${item.description} ${late ? 'venceu' : 'vence'} em ${written(item.due_date)}.`;
-      this.raise({ kind, severity, title, message, source_id: item.id, reference_date: item.due_date, amount: item.amount, target_page: null });
+      const target_page = item.credit_card_id ? 'cards' : item.type === 'income' ? 'receivables' : 'payables';
+      this.raise({ kind, severity, title, message, source_id: item.id, reference_date: item.due_date, amount: item.amount, target_page });
     }
     const projected = this.balance + total(this.pending(({ due_date }) => due_date <= day(30)), signed);
     if (projected < this.threshold) {
@@ -92,7 +95,7 @@ class Company {
   list_company_alerts({ p_include_dismissed }) { return this.active().filter(alert => p_include_dismissed || !alert.is_dismissed); }
 
   set_alert_state({ p_alert_id, p_action }) {
-    Object.assign(this.alerts.get(p_alert_id), { read: { is_read: true }, unread: { is_read: false }, dismiss: { is_dismissed: true }, restore: { is_dismissed: false } }[p_action]);
+    Object.assign(this.alerts.get(p_alert_id), { read: { is_read: true }, unread: { is_read: false }, dismiss: { is_read: true, is_dismissed: true }, restore: { is_dismissed: false } }[p_action]);
   }
 
   get_financial_planning_context() { return { budgets: this.budgets, goals: this.goals }; }
@@ -161,6 +164,7 @@ async function createWindow(browser) {
     const rows = {
       company_members: companies.map(({ id, name }) => ({ role: 'owner', created_at: '2026-01-01', company: { id, name, slug: id, created_at: '2026-01-01', logo_url: null } })),
       financial_accounts: companies.flatMap(({ accounts }) => accounts),
+      automation_rules: companies.flatMap(({ rules }) => rules),
       transactions: companies.flatMap(({ entries }) => entries),
     }[name] ?? [];
     const found = rows.filter(row => [...url.searchParams].every(([column, condition]) => {
@@ -234,6 +238,11 @@ async function createWindow(browser) {
     unread: count => settle(() => Number(document.querySelector('.nav-alert-badge')?.textContent ?? 0), count, 'unread alerts in the menu'),
     /** The button of the banner, or null when it has none. */
     button: label => settle(() => document.querySelector('.executive-status-action')?.textContent.trim() ?? null, label, 'button of the banner'),
+    /** What Alertas says when it has nothing to list, and the button it offers. */
+    empty: (text, action = null) => settle(() => {
+      const box = document.querySelector('.empty-state');
+      return box && [...box.querySelectorAll('strong, p')].map(node => node.textContent).concat(box.querySelector('button')?.textContent ?? null);
+    }, ['Nenhum alerta na lista', text, action], 'empty list of alerts'),
     tab: label => settle(() => document.querySelector('.view-tabs [aria-pressed="true"]')?.textContent, label, 'tab of the reports'),
     metric: (label, value) => page.locator('.metric', { hasText: label }).first().filter({ hasText: value }).waitFor(),
     go: label => nav.getByRole('button', { name: new RegExp(`^${label}(,|$)`) }).click(),
@@ -347,13 +356,68 @@ const scenarios = {
     await app.unread(1);
     await app.go('Alertas');
     await app.page.getByRole('button', { name: 'Dispensar', exact: true }).click();
-    await app.page.getByText('Tudo em ordem por aqui').waitFor();
+    await app.empty('Você dispensou 1 alerta, mas o motivo dele continua.', 'Mostrar dispensados');
     await app.seen();
     await app.go('Início');
     await app.status(...healthy('Em 30 dias, o saldo previsto é de R$ 12.000,00.'));
     await app.attention('Nenhum alerta prioritário');
     await app.unread(0);
     assert(!(await app.seen()).includes(lowCash));
+  },
+
+  'an empty list of alerts never says that all is well: it says what is out of it': async app => {
+    const { page } = app;
+    const choice = page.getByRole('checkbox', { name: 'Mostrar dispensados' });
+    const show = page.getByRole('button', { name: 'Mostrar dispensados' });
+    const dismiss = async title => {
+      await page.getByRole('listitem').filter({ hasText: title }).getByRole('button', { name: 'Dispensar', exact: true }).click();
+      await page.getByRole('listitem').filter({ hasText: title }).waitFor({ state: 'detached' });
+    };
+    const nothing = 'Quando uma conta estiver para vencer, atrasar ou o caixa projetado cair demais, o aviso aparece aqui.';
+
+    await app.open({ entries: [pay(350, -5), receive(900, -1)] });
+    await app.go('Alertas');
+    await dismiss('Conta a pagar em atraso');
+    await dismiss('Conta a receber em atraso');
+    await app.empty('Você dispensou 2 alertas, mas o motivo deles continua.', 'Mostrar dispensados');
+    // They are already here: showing them waits for no answer, and who uses the keyboard goes on from the choice.
+    const slow = app.hold('list_company_alerts');
+    await show.click();
+    await page.getByRole('button', { name: 'Restaurar' }).nth(1).waitFor();
+    assert.deepEqual([await choice.isChecked(), await choice.evaluate(node => node === document.activeElement)], [true, true]);
+    slow.release();
+    await choice.uncheck();
+    await app.empty('Você dispensou 2 alertas, mas o motivo deles continua.', 'Mostrar dispensados');
+    // Restored, the alert leads to the bill again.
+    await show.click();
+    await page.getByRole('listitem').filter({ hasText: 'Conta a pagar em atraso' }).getByRole('button', { name: 'Restaurar' }).click();
+    await page.getByRole('button', { name: 'Ver contas a pagar' }).click();
+    await page.getByRole('heading', { name: 'Contas a pagar', level: 1 }).waitFor();
+    await app.go('Alertas');
+    await dismiss('Conta a pagar em atraso');
+    await app.empty('Você dispensou 2 alertas, mas o motivo deles continua.', 'Mostrar dispensados');
+    // What was paid is no longer a reason, dismissed or not.
+    app.companies[0].entries[0].status = 'paid';
+    await page.getByRole('button', { name: 'Atualizar alertas' }).click();
+    await app.empty('Você dispensou 1 alerta, mas o motivo dele continua.', 'Mostrar dispensados');
+    app.companies[0].entries[1].status = 'paid';
+    await page.getByRole('button', { name: 'Atualizar alertas' }).click();
+    await app.empty(nothing);
+
+    await app.open({ entries: [pay(350, -5)], rules: [{ kind: 'expense_overdue', enabled: false }, { kind: 'cash_projection' }] });
+    await app.status(...warning(overdue, 'R$ 350,00 a pagar.'));
+    await app.button('Ver contas a pagar');
+    await app.go('Alertas');
+    await app.empty('1 regra está desligada e não gera alertas.');
+    await app.open({ entries: [pay(350, -5), pay(50, 1)], rules: [{ kind: 'expense_overdue', enabled: false }, { kind: 'income_due', enabled: false }] });
+    await app.go('Alertas');
+    await dismiss('Conta a pagar próxima do vencimento');
+    await app.empty('Você dispensou 1 alerta, mas o motivo dele continua. 2 regras estão desligadas e não geram alertas.', 'Mostrar dispensados');
+
+    // With nothing registered there is nothing to be in order.
+    await app.open({ balance: 0 });
+    await app.go('Alertas');
+    await app.empty(nothing);
   },
 
   'dismissing the alert of an overdue bill does not pay it: the amount stays, and the button opens the bills': async app => {
