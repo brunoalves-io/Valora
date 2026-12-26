@@ -160,8 +160,15 @@ export function TeamPage() {
     }
 
     setSuccess("Permissão atualizada.");
-    await load();
-    if (member.user_id === user?.id) await refreshCompanies();
+    if (member.user_id !== user?.id) return load();
+
+    // Changing one's own role can take this list away. The role is read first, and the effect above
+    // loads the list again only for who can still see it.
+    try {
+      await refreshCompanies();
+    } catch {
+      setSuccess("Permissão atualizada. A tela pode demorar um pouco para mostrar a mudança.");
+    }
   }
 
   function requestRemoveMember(member: TeamMember) {
@@ -220,6 +227,7 @@ export function TeamPage() {
     return (
       <>
         <PageHeader title={title} description={description} />
+        {success && <Notice tone="success">{success}</Notice>}
         <section className="panel table-panel">
           <EmptyState icon="lock" title="Área restrita">
             Somente Líder e Administrador podem gerenciar a equipe. Peça acesso a quem administra a empresa.

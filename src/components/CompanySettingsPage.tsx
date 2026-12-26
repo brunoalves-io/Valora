@@ -200,6 +200,16 @@ export function CompanySettingsPage() {
     setError("");
   }
 
+  /** The change is already stored. If the companies cannot be read again, only the menu is out of date. */
+  async function confirmSaved(done: string) {
+    try {
+      await refreshCompanies();
+      setMessage(done);
+    } catch {
+      setMessage(`${done} O menu lateral pode demorar um pouco para mostrar a mudança.`);
+    }
+  }
+
   async function uploadLogo(file: File) {
     if (!supabase || !activeCompany || !canEdit || logoBusy) return;
 
@@ -254,8 +264,7 @@ export function CompanySettingsPage() {
     }
 
     update("logo_url", publicUrl);
-    await refreshCompanies();
-    setMessage("Logo atualizada com sucesso.");
+    await confirmSaved("Logo atualizada com sucesso.");
     setLogoBusy(false);
   }
 
@@ -284,8 +293,7 @@ export function CompanySettingsPage() {
     }
 
     update("logo_url", "");
-    await refreshCompanies();
-    setMessage("Logo removida.");
+    await confirmSaved("Logo removida.");
     setLogoBusy(false);
     setLogoRemovalOpen(false);
   }
@@ -348,8 +356,7 @@ export function CompanySettingsPage() {
       return;
     }
 
-    await refreshCompanies();
-    setMessage("Configurações da empresa salvas com sucesso.");
+    await confirmSaved("Configurações da empresa salvas com sucesso.");
     setSaving(false);
   }
 

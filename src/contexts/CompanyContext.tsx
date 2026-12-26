@@ -51,8 +51,6 @@ export function CompanyProvider({ children }: { children: ReactNode }) {
       return;
     }
 
-    setLoading(true);
-
     // Accept pending invitations that match the authenticated user's e-mail.
     // This keeps invitation onboarding inside Valora without requiring a separate e-mail service.
     await supabase.rpc("accept_my_company_invitations");
@@ -94,6 +92,13 @@ export function CompanyProvider({ children }: { children: ReactNode }) {
     setLoading(false);
   }, [activeCompanyId, user]);
 
+  // `loading` puts the opening screen in place of the whole app: the page starts over and what was typed
+  // is lost. Only another person or another company is worth that. Reading again after a save, or when
+  // the session renews itself (same person, new `user` object), happens behind the open page.
+  useEffect(() => {
+    setLoading(true);
+  }, [activeCompanyId, user?.id]);
+
   useEffect(() => {
     void refreshCompanies();
   }, [refreshCompanies]);
@@ -119,6 +124,8 @@ export function CompanyProvider({ children }: { children: ReactNode }) {
         if (error) throw error;
 
         const companyId = String(data);
+        // Not in the list until it is read again: without this the company choice shows up for an instant.
+        setLoading(true);
         setActiveCompanyId(companyId);
         localStorage.setItem(STORAGE_KEY, companyId);
         await refreshCompanies();
