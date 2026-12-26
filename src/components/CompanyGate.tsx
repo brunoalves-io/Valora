@@ -1,4 +1,4 @@
-// TSX · CompanyGate.tsx · company choice and first access in three steps · React
+// TSX · CompanyGate.tsx · company choice, first access in three steps and failed reading · React
 import { useState, type FormEvent, type ReactNode } from "react";
 import { useAuth } from "../contexts/AuthContext";
 import { useCompany } from "../contexts/CompanyContext";
@@ -86,6 +86,7 @@ export function CompanyGate({ children }: { children: ReactNode }) {
   const [createdCompanyId, setCreatedCompanyId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [failedAttempts, setFailedAttempts] = useState(0);
 
   const [companyForm, setCompanyForm] = useState({
     name: "",
@@ -207,14 +208,59 @@ export function CompanyGate({ children }: { children: ReactNode }) {
     }
   }
 
+  /** Without the server neither reading again nor leaving works: the notice answers for both. */
+  const countFailure = () => setFailedAttempts((count) => count + 1);
+
+  async function tryAgain() {
+    if (busy) return;
+
+    setBusy(true);
+    await refreshCompanies().catch(countFailure);
+    setBusy(false);
+  }
+
   const otherAccount = (
     <p className="entry-switch">
       Não é a sua conta?
-      <button type="button" className="text-button" onClick={() => void signOut()} disabled={busy}>
+      <button
+        type="button"
+        className="text-button"
+        onClick={() => void signOut().catch(countFailure)}
+        disabled={busy}
+      >
         Entrar com outra
       </button>
     </p>
   );
+
+  // Not knowing the companies is not the same as having none: the first access would repeat one.
+  if (!companies) {
+    return (
+      <EntryLayout
+        headline="Seus dados continuam guardados."
+        description="Eles ficam no servidor, e não neste computador. Por isso o Valora precisa da internet para abrir."
+        points={[
+          { icon: "lock", text: "Uma falha ao abrir não apaga nem muda nada" },
+          { icon: "repeat", text: "Quando der certo, você volta para a última empresa usada" },
+        ]}
+      >
+        <div className="entry-form">
+          <EntryHeading title="Não foi possível carregar suas empresas" />
+          {/* A new key for each failure: the same words are read aloud again. */}
+          <Notice key={failedAttempts} tone="error">
+            {failedAttempts === 0
+              ? "Verifique sua internet e tente de novo. O que você já salvou continua guardado."
+              : "Ainda não deu certo. Verifique sua internet ou espere alguns minutos e tente de novo."}
+          </Notice>
+          {/* Never disabled: the focus would be lost, and the next Tab would skip to leaving. */}
+          <button type="button" className="primary" onClick={() => void tryAgain()} aria-busy={busy}>
+            {busy ? "Tentando de novo..." : "Tentar de novo"}
+          </button>
+          {otherAccount}
+        </div>
+      </EntryLayout>
+    );
+  }
 
   if (companies.length > 0 && !onboardingActive && !activeCompany) {
     return (
