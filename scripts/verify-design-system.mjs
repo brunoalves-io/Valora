@@ -24,6 +24,7 @@ const uid = '11111111-1111-4111-8111-111111111111';
 const cid = '22222222-2222-4222-8222-222222222222';
 const account = { id:'33333333-3333-4333-8333-333333333333', name:'Conta operacional', kind:'checking', opening_balance:12000, active:true };
 const transaction = { id:'44444444-4444-4444-8444-444444444444', description:'Contrato de consultoria e serviços financeiros', amount:1890.50, type:'income', status:'pending', due_date:'2026-11-15', paid_at:null, account_id:account.id, category_id:null, cost_center_id:null, partner_id:null };
+const alerts = [{ id:'alert-1', kind:'income_due', severity:'info', title:'Conta a receber próxima do vencimento', message:'Contrato de consultoria e serviços financeiros, 15/11/2026.', source_id:transaction.id, is_read:false, is_dismissed:false }];
 const company = { id:cid, name:'Empresa Exemplo · Gestão e Serviços', slug:'exemplo', created_at:'2026-01-01', logo_url:null };
 const financial = { cash:{ current_balance:12000 }, accounts:[{...account,estimated_balance:12000}], current_month_realized:{income:18000,expense:9200,result:8800}, next_30_days:{receivable:8000,payable:5000}, overdue:{receivable_amount:0,payable_amount:0}, alerts:{active_count:1,critical_count:0,items:[]}, monthly_realized_trend:[{month:'2026-09-01',income:15000,expense:8500,result:6500},{month:'2026-10-01',income:18000,expense:9200,result:8800}], upcoming_30_days:[] };
 try {
@@ -39,7 +40,7 @@ try {
     if(url.pathname === '/rest/v1/company_members') data=[{role:'owner',created_at:'2026-01-01',company}];
     else if(url.pathname.endsWith('/get_ai_operational_context')) data=financial;
     else if(url.pathname.endsWith('/get_financial_planning_context')) data={period_start:'2026-11-01',budgets:[],goals:[]};
-    else if(url.pathname.endsWith('/list_company_alerts')) data=[{id:'alert-1',is_read:false,is_dismissed:false}];
+    else if(url.pathname.endsWith('/list_company_alerts')) data=alerts;
     else if(url.pathname === '/rest/v1/financial_accounts') data=[account];
     else if(url.pathname === '/rest/v1/transactions') data=[transaction];
     else if(url.pathname === '/auth/v1/user') data={id:uid,email:'teste@example.invalid',user_metadata:{full_name:'Usuário de validação'}};

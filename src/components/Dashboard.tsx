@@ -1,7 +1,12 @@
 import { InterfaceIcon } from "./InterfaceIcon";
 import { useEffect, useMemo, useState } from "react";
 import { useCompany } from "../contexts/CompanyContext";
+import { needsAttention, type AlertFeed, type CompanyAlert } from "../lib/alerts";
+import { cents, movesCash, projectCash } from "../lib/cashProjection";
+import { localDate, localDateIn, shortDate } from "../lib/dates";
+import { readRows } from "../lib/readRows";
 import { supabase } from "../lib/supabase";
+import { describeCash, describeProblems, findProblems } from "./financialStatus";
 import {
   Badge,
   compactMoney,
@@ -24,7 +29,7 @@ import {
   TimeChart,
 } from "./ui";
 
-type DashboardNavTarget = "planning" | "reports" | "alerts" | "ai" | "accounts" | "transactions";
+type DashboardNavTarget = "planning" | "reports" | "projection" | "alerts" | "ai" | "accounts" | "transactions";
 
 type FinancialAccount = {
   id: string;
@@ -48,14 +53,6 @@ type UpcomingItem = {
   due_date: string;
   amount: number | string;
   partner: string | null;
-};
-
-type FinancialAlert = {
-  severity: "info" | "warning" | "critical";
-  title: string;
-  message: string;
-  reference_date: string | null;
-  amount: number | string | null;
 };
 
 type FinancialContext = {
@@ -85,14 +82,17 @@ type FinancialContext = {
     net?: number | string;
     projected_balance?: number | string;
   };
-  alerts?: {
-    active_count?: number;
-    critical_count?: number;
-    items?: FinancialAlert[];
-  };
   monthly_realized_trend?: MonthlyTrendItem[];
   upcoming_30_days?: UpcomingItem[];
   accounts?: FinancialAccount[];
+};
+
+/** An entry still to be paid or received, with what it takes to know how it moves the cash. */
+type PendingEntry = {
+  type: "income" | "expense";
+  amount: number | string;
+  due_date: string;
+  account_id: string | null;
 };
 
 type PlanningBudget = {
@@ -130,6 +130,9 @@ type PlanningContext = {
 const percent = percentFormat(0, 0);
 const listFormat = new Intl.ListFormat("pt-BR");
 
+/** Today and the next 30 days: the same days that "Saldo previsto em 30 dias" adds up. */
+const PROJECTED_DAYS = 31;
+
 const goalLabels: Record<PlanningGoal["kind"], string> = {
   revenue: "Meta de receita",
   expense: "Limite de despesas",
@@ -139,27 +142,6 @@ const goalLabels: Record<PlanningGoal["kind"], string> = {
 function numberValue(value: number | string | null | undefined) {
   const parsed = Number(value ?? 0);
   return Number.isFinite(parsed) ? parsed : 0;
-}
-
-function localToday() {
-  const date = new Date();
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(
-    date.getDate(),
-  ).padStart(2, "0")}`;
-}
-
-/** Adding up amounts leaves a trace below one cent, enough to make a zero balance count as a negative one. */
-const cents = (value: number) => Math.round(value * 100) / 100;
-
-/** "26 de dez." → "26/12": the year only matters when it is not this one. */
-function dueDate(value: string) {
-  const date = new Date(value + "T12:00:00");
-  const sameYear = date.getFullYear() === new Date().getFullYear();
-  return date.toLocaleDateString("pt-BR", {
-    day: "2-digit",
-    month: "2-digit",
-    ...(sameYear ? {} : { year: "2-digit" }),
-  });
 }
 
 function monthShort(value: string) {
@@ -176,20 +158,22 @@ function monthTitle(value: string) {
   const name = new Date(year, month - 1, 1, 12)
     .toLocaleDateString("pt-BR", { month: "long", year: "numeric" })
     .replace(/^./, (letter) => letter.toUpperCase());
-  return value.slice(0, 7) === localToday().slice(0, 7) ? `${name}, em andamento` : name;
+  return value.slice(0, 7) === localDate().slice(0, 7) ? `${name}, em andamento` : name;
 }
 
 export function Dashboard({
-  unreadAlerts,
+  alerts,
+  onRefreshAlerts,
   onNavigate,
 }: {
-  /** The count in the menu, taken after the alerts are brought up to date: the list read here can still miss the newest. */
-  unreadAlerts: number;
+  alerts: AlertFeed;
+  onRefreshAlerts: () => void;
   onNavigate: (target: DashboardNavTarget) => void;
 }) {
   const { activeCompany } = useCompany();
   const [financial, setFinancial] = useState<FinancialContext>({});
   const [planning, setPlanning] = useState<PlanningContext>({});
+  const [pending, setPending] = useState<PendingEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [aiInsight, setAiInsight] = useState("");
@@ -201,28 +185,44 @@ export function Dashboard({
       setLoading(false);
       return;
     }
+    const client = supabase;
+    const companyId = activeCompany.id;
 
     setLoading(true);
     setError("");
 
-    const [financialResult, planningResult] = await Promise.all([
+    const [financialResult, planningResult, pendingResult] = await Promise.all([
       supabase.rpc("get_ai_operational_context", {
         p_company_id: activeCompany.id,
       }),
       supabase.rpc("get_financial_planning_context", {
         p_company_id: activeCompany.id,
       }),
+      // All of them, with their days: the cash can go below zero and come back before the 30 days end.
+      readRows<PendingEntry>((from, to) =>
+        client
+          .from("transactions")
+          .select("type, amount, due_date, account_id", { count: "exact" })
+          .eq("company_id", companyId)
+          .eq("status", "pending")
+          .lte("due_date", localDateIn(PROJECTED_DAYS - 1))
+          .order("due_date")
+          .order("id")
+          .range(from, to),
+      ),
     ]);
 
-    if (financialResult.error || planningResult.error) {
+    if (financialResult.error || planningResult.error || pendingResult.error) {
       setError(
         financialResult.error?.message ||
           planningResult.error?.message ||
+          pendingResult.error?.message ||
           "Não foi possível montar o painel executivo.",
       );
     } else {
       setFinancial((financialResult.data ?? {}) as FinancialContext);
       setPlanning((planningResult.data ?? {}) as PlanningContext);
+      setPending(pendingResult.data);
     }
 
     setLoading(false);
@@ -250,13 +250,25 @@ export function Dashboard({
     const net30 = receivable30 - payable30;
     const projected30 = cents(currentBalance + net30);
 
-    const overdueReceivable = numberValue(financial.overdue?.receivable_amount);
-    const overduePayable = numberValue(financial.overdue?.payable_amount);
+    const overdue = {
+      payable: numberValue(financial.overdue?.payable_amount),
+      receivable: numberValue(financial.overdue?.receivable_amount),
+    };
+
+    const activeAccounts = new Set(accounts.map((account) => account.id));
+    const cash = describeCash(
+      projectCash({
+        balance: currentBalance,
+        pending: pending.filter((entry) => movesCash(entry, activeAccounts)),
+        today: localDate(),
+        days: PROJECTED_DAYS,
+      }),
+      projected30,
+      overdue,
+    );
 
     const budgets = planning.budgets ?? [];
     const goals = planning.goals ?? [];
-    const alerts = financial.alerts?.items ?? [];
-    const criticalAlerts = financial.alerts?.critical_count ?? 0;
 
     const budgetRows = budgets
       .map((item) => {
@@ -287,6 +299,7 @@ export function Dashboard({
 
     const goalRows = goals.map((goal) => ({
       ...goal,
+      label: goalLabels[goal.kind],
       target: numberValue(goal.amount),
       current: numberValue(goal.current_value),
       projected: numberValue(goal.projected_value),
@@ -295,25 +308,10 @@ export function Dashboard({
 
     const offTrackGoals = goalRows.filter((goal) => !goal.on_track);
 
-    const riskLevel: "critical" | "warning" | "healthy" =
-      projected30 < 0 || criticalAlerts > 0 || exceededBudgets.length > 0
-        ? "critical"
-        : budgetRisk.length > 0 ||
-            offTrackGoals.length > 0 ||
-            overduePayable > 0 ||
-            overdueReceivable > 0 ||
-            currentBalance < 0 ||
-            projected30 < Math.max(100, currentBalance * 0.15)
-          ? "warning"
-          : "healthy";
-
     const insights: Array<{ tone: "good" | "warn" | "bad"; text: string }> = [];
 
-    if (projected30 < 0) {
-      insights.push({
-        tone: "bad",
-        text: `O caixa projetado para 30 dias fica negativo em ${money.format(Math.abs(projected30))}.`,
-      });
+    if (cash.level !== "none") {
+      insights.push({ tone: cash.level === "negative" ? "bad" : "warn", text: `${cash.title}. ${cash.text}` });
     } else if (net30 < 0) {
       insights.push({
         tone: "warn",
@@ -367,16 +365,17 @@ export function Dashboard({
       });
     }
 
-    const overdue = [
-      overduePayable > 0 && `${money.format(overduePayable)} a pagar`,
-      overdueReceivable > 0 && `${money.format(overdueReceivable)} a receber`,
+    const overdueAmounts = [
+      overdue.payable > 0 && `${money.format(overdue.payable)} a pagar`,
+      overdue.receivable > 0 && `${money.format(overdue.receivable)} a receber`,
     ].filter((item): item is string => Boolean(item));
-    if (overdue.length > 0) {
-      insights.push({ tone: "warn", text: `Há ${listFormat.format(overdue)} em atraso.` });
+    if (overdueAmounts.length > 0) {
+      insights.push({ tone: "warn", text: `Há ${listFormat.format(overdueAmounts)} em atraso.` });
     }
 
     return {
       currentBalance,
+      cash,
       monthIncome,
       monthExpense,
       monthResult,
@@ -384,19 +383,14 @@ export function Dashboard({
       payable30,
       net30,
       projected30,
-      overdueReceivable,
-      overduePayable,
+      overdue,
       budgetRows,
       budgetRisk,
-      exceededBudgets,
       goalRows,
       offTrackGoals,
-      alerts,
-      criticalAlerts,
-      riskLevel,
       insights: insights.slice(0, 4),
     };
-  }, [financial, planning]);
+  }, [financial, planning, pending]);
 
   const trend = useMemo(() => {
     const items = (financial.monthly_realized_trend ?? []).slice(-6).map((item) => ({
@@ -422,17 +416,20 @@ export function Dashboard({
     [financial.upcoming_30_days],
   );
 
-  const priorityAlerts = useMemo(
-    () =>
-      executive.alerts
-        .slice()
-        .sort((a, b) => {
-          const weight = { critical: 0, warning: 1, info: 2 };
-          return weight[a.severity] - weight[b.severity];
-        })
-        .slice(0, 4),
-    [executive.alerts],
-  );
+  // A list being refreshed, or that could not be, may still count what was just paid: it says nothing.
+  const currentAlerts = useMemo(() => (alerts.status === "ready" ? alerts.items : []), [alerts]);
+
+  const priorityAlerts = useMemo(() => {
+    const weight = (alert: CompanyAlert) => {
+      if (alert.severity === "critical") return 0;
+      if (needsAttention(alert)) return 1;
+      return alert.severity === "warning" ? 2 : 3;
+    };
+    return currentAlerts
+      .slice()
+      .sort((a, b) => weight(a) - weight(b))
+      .slice(0, 4);
+  }, [currentAlerts]);
 
   async function generateAIInsight() {
     if (!supabase || !activeCompany || aiLoading) return;
@@ -443,7 +440,7 @@ export function Dashboard({
     const { data, error: invokeError } = await supabase.functions.invoke("valora-ai", {
       body: {
         companyId: activeCompany.id,
-        today: localToday(),
+        today: localDate(),
         messages: [
           {
             role: "user",
@@ -468,22 +465,23 @@ export function Dashboard({
   }
 
   const loadFailed = Boolean(error) && !loading;
-  const budgetsNearLimit = executive.budgetRisk.length - executive.exceededBudgets.length;
-  const reasons = [
-    executive.currentBalance < 0 && "saldo negativo hoje",
-    executive.projected30 < 0 && "caixa negativo em 30 dias",
-    executive.criticalAlerts > 0 && plural(executive.criticalAlerts, "alerta crítico", "alertas críticos"),
-    executive.exceededBudgets.length > 0 &&
-      plural(executive.exceededBudgets.length, "orçamento estourado", "orçamentos estourados"),
-    budgetsNearLimit > 0 && plural(budgetsNearLimit, "orçamento perto do limite", "orçamentos perto do limite"),
-    executive.offTrackGoals.length > 0 && plural(executive.offTrackGoals.length, "meta em risco", "metas em risco"),
-    executive.overduePayable > 0 && `${money.format(executive.overduePayable)} a pagar em atraso`,
-    // Money to receive is usually one of the critical alerts counted above: it is named only when there are none.
-    executive.criticalAlerts === 0 &&
-      executive.overdueReceivable > 0 &&
-      `${money.format(executive.overdueReceivable)} a receber em atraso`,
-  ].filter((reason): reason is string => Boolean(reason));
-  const reasonText = listFormat.format(reasons).replace(/^./, (letter) => letter.toUpperCase());
+  const problems = findProblems({
+    cash: executive.cash,
+    overdue: executive.overdue,
+    budgets: executive.budgetRisk,
+    goals: executive.offTrackGoals,
+    alerts: currentAlerts,
+  });
+  // Green is what is left: no problem found, and the alerts read just now.
+  const status = problems[0]?.critical
+    ? "critical"
+    : alerts.status === "loading"
+      ? "checking"
+      : problems.length > 0
+        ? "warning"
+        : alerts.status === "failed"
+          ? "unchecked"
+          : "healthy";
 
   // The panel only judges what it can read: with no entries or alerts nothing is "in order" yet, plan or not.
   // The six months of the trend always arrive, filled with zeros when nothing happened.
@@ -499,9 +497,11 @@ export function Dashboard({
   const nothingToRead =
     !hasEntries &&
     executive.offTrackGoals.length === 0 &&
-    executive.alerts.length === 0 &&
+    currentAlerts.length === 0 &&
     executive.currentBalance >= 0;
   const nothingYet = nothingToRead && !hasPlan && accountCount === 0;
+  // With nothing else to read, the alerts decide which of the screens below opens.
+  const waiting = loading || (!loadFailed && nothingToRead && alerts.status === "loading");
   const healthyText = hasPlan
     ? `${listFormat.format([
         "Caixa",
@@ -528,14 +528,17 @@ export function Dashboard({
         }
       />
 
-      {loading ? (
+      {waiting ? (
         <LoadingState label="Montando a visão executiva" shape="page" rows={7} />
       ) : loadFailed ? (
         <section className="panel">
           <LoadErrorState
             title="Não foi possível montar a visão executiva"
             message={error}
-            onRetry={() => void load()}
+            onRetry={() => {
+              void load();
+              if (alerts.status === "failed") onRefreshAlerts();
+            }}
           />
         </section>
       ) : nothingYet ? (
@@ -566,27 +569,42 @@ export function Dashboard({
             >
               Com receitas e despesas cadastradas, este painel mostra o resultado do mês e a projeção de caixa.
             </StatusBanner>
-          ) : <StatusBanner
-            tone={executive.riskLevel}
-            title={
-              executive.riskLevel === "critical"
-                ? "Há pontos críticos que pedem ação"
-                : executive.riskLevel === "warning"
-                  ? "Alguns indicadores pedem atenção"
-                  : "Finanças em ordem"
-            }
-            action={(executive.riskLevel === "healthy" || executive.alerts.length > 0 || unreadAlerts > 0) && (
-              <button type="button" className="text-button" onClick={() => onNavigate("alerts")}>
-                Ver alertas <InterfaceIcon name="chevron-right" />
-              </button>
-            )}
-          >
-            {executive.riskLevel === "healthy"
-              ? healthyText
-              : reasonText
-                ? `${reasonText}.`
-                : `O saldo previsto em 30 dias é baixo: ${money.format(executive.projected30)}.`}
-          </StatusBanner>}
+          ) : status === "checking" ? (
+            <StatusBanner tone="neutral" title="Conferindo os alertas">
+              Em instantes, o resumo das finanças aparece aqui.
+            </StatusBanner>
+          ) : status === "unchecked" ? (
+            <StatusBanner
+              tone="neutral"
+              icon="attention"
+              title="Não foi possível conferir os alertas"
+              action={
+                <button type="button" className="text-button" onClick={() => onRefreshAlerts()}>
+                  Tentar novamente
+                </button>
+              }
+            >
+              Sem eles, não dá para dizer se está tudo em ordem.
+            </StatusBanner>
+          ) : (
+            <StatusBanner
+              tone={status}
+              title={problems[0]?.title ?? "Finanças em ordem"}
+              action={
+                problems[0]?.seeIn === "projection" ? (
+                  <button type="button" className="text-button" onClick={() => onNavigate("projection")}>
+                    Ver projeção <InterfaceIcon name="chevron-right" />
+                  </button>
+                ) : (problems.length === 0 || currentAlerts.length > 0) && (
+                  <button type="button" className="text-button" onClick={() => onNavigate("alerts")}>
+                    Ver alertas <InterfaceIcon name="chevron-right" />
+                  </button>
+                )
+              }
+            >
+              {problems.length > 0 ? describeProblems(problems) : healthyText}
+            </StatusBanner>
+          )}
 
           <MetricStrip label="Indicadores principais">
             <Metric
@@ -616,7 +634,7 @@ export function Dashboard({
                   ? `${executive.net30 < 0 ? "Queda" : "Aumento"} de ${money.format(Math.abs(executive.net30))}`
                   : executive.receivable30 > 0
                     ? "Entradas e saídas se equilibram"
-                    : executive.overduePayable + executive.overdueReceivable > 0
+                    : executive.overdue.payable + executive.overdue.receivable > 0
                       ? "Sem contar o que está em atraso"
                       : "Sem entradas ou saídas previstas"
               }
@@ -684,19 +702,30 @@ export function Dashboard({
                   </button>
                 }
               />
-              <SignalList
-                items={
-                  priorityAlerts.length === 0
-                    ? [{ key: "clear", tone: "success", title: "Nenhum alerta prioritário" }]
-                    : priorityAlerts.map((alert, index) => ({
-                        key: `${alert.title}-${index}`,
-                        tone: alert.severity === "critical" ? "danger" : alert.severity,
-                        tag: alert.severity === "critical" ? "Crítico" : undefined,
-                        title: alert.title,
-                        text: alert.message,
-                      }))
-                }
-              />
+              {alerts.status === "loading" ? (
+                <LoadingState label="Conferindo os alertas" shape="lines" rows={3} />
+              ) : alerts.status === "failed" ? (
+                <div className="empty-inline">
+                  <p>Não foi possível conferir os alertas.</p>
+                  <button type="button" className="text-button" onClick={() => onRefreshAlerts()}>
+                    Tentar novamente
+                  </button>
+                </div>
+              ) : (
+                <SignalList
+                  items={
+                    priorityAlerts.length === 0
+                      ? [{ key: "clear", tone: "success", title: "Nenhum alerta prioritário" }]
+                      : priorityAlerts.map((alert) => ({
+                          key: alert.id,
+                          tone: alert.severity === "critical" ? "danger" : alert.severity,
+                          tag: alert.severity === "critical" ? "Crítico" : undefined,
+                          title: alert.title,
+                          text: alert.message,
+                        }))
+                  }
+                />
+              )}
             </section>
           </div>
 
@@ -706,7 +735,7 @@ export function Dashboard({
                 title="Próximos 30 dias"
                 description="Entradas e saídas já previstas."
                 aside={
-                  <button type="button" className="text-button" onClick={() => onNavigate("reports")}>
+                  <button type="button" className="text-button" onClick={() => onNavigate("projection")}>
                     Abrir projeção completa
                   </button>
                 }
@@ -725,10 +754,10 @@ export function Dashboard({
                     </div>
                   </dl>
 
-                  {(executive.overdueReceivable > 0 || executive.overduePayable > 0) && (
+                  {(executive.overdue.receivable > 0 || executive.overdue.payable > 0) && (
                     <p className="dash-note">
-                      Em atraso: {money.format(executive.overdueReceivable)} a receber e{" "}
-                      {money.format(executive.overduePayable)} a pagar. Esses valores não entram no saldo previsto.
+                      Em atraso: {money.format(executive.overdue.receivable)} a receber e{" "}
+                      {money.format(executive.overdue.payable)} a pagar. Esses valores não entram no saldo previsto.
                     </p>
                   )}
                 </div>
@@ -741,7 +770,7 @@ export function Dashboard({
                     <ul className="agenda-list">
                       {upcoming.map((item, index) => (
                         <li key={`${item.due_date}-${item.description}-${index}`}>
-                          <time dateTime={item.due_date}>{dueDate(item.due_date)}</time>
+                          <time dateTime={item.due_date}>{shortDate(item.due_date)}</time>
                           <div>
                             <strong>{item.description}</strong>
                             {item.partner && <small>{item.partner}</small>}
@@ -779,14 +808,14 @@ export function Dashboard({
                   {executive.goalRows.map((goal) => (
                     <li key={goal.id}>
                       <div>
-                        <strong>{goalLabels[goal.kind]}</strong>
+                        <strong>{goal.label}</strong>
                         <Badge tone={goal.on_track ? "success" : "warning"}>
                           {goal.on_track ? "No plano" : "Atenção"}
                         </Badge>
                         <b>{goal.target > 0 ? percent.format(goal.projected / goal.target) : "—"}</b>
                       </div>
                       <Meter
-                        label={`${goalLabels[goal.kind]}: projeção de ${money.format(goal.projected)} para ${money.format(goal.target)}`}
+                        label={`${goal.label}: projeção de ${money.format(goal.projected)} para ${money.format(goal.target)}`}
                         value={goal.target > 0 ? (goal.current / goal.target) * 100 : 0}
                         projected={goal.target > 0 ? (goal.projected / goal.target) * 100 : 0}
                         tone={goal.on_track ? "success" : "warning"}

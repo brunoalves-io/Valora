@@ -31,7 +31,7 @@ import {
 } from "./ui";
 
 type ReportBasis = "realized" | "scheduled";
-type ReportView = "cashflow" | "projection" | "scenarios" | "dre";
+export type ReportView = "cashflow" | "projection" | "scenarios" | "dre";
 type PeriodPreset = "month" | "90days" | "year";
 type TransactionType = "income" | "expense";
 type DreGroup =
@@ -218,14 +218,14 @@ function calculateDre(
   };
 }
 
-export function ReportsPage() {
+export function ReportsPage({ initialView = "cashflow" }: { initialView?: ReportView }) {
   const { activeCompany } = useCompany();
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [costCenters, setCostCenters] = useState<NamedItem[]>([]);
   const [accounts, setAccounts] = useState<NamedItem[]>([]);
   const [partners, setPartners] = useState<NamedItem[]>([]);
-  const [view, setView] = useState<ReportView>("cashflow");
+  const [view, setView] = useState(initialView);
   const [basis, setBasis] = useState<ReportBasis>("realized");
   const [startDate, setStartDate] = useState(firstDayOfCurrentMonth());
   const [endDate, setEndDate] = useState(todayIso());

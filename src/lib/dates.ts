@@ -39,3 +39,14 @@ export function settledNow(now: Date = new Date()) {
 export function startOfLocalDay(day: string) {
   return new Date(`${day}T00:00:00`).toISOString();
 }
+
+/** "26/12" for a day of this year, "07/01/27" for any other: the year only matters when it is not this one. */
+export function shortDate(day: string) {
+  const date = new Date(`${day}T12:00:00`);
+  const sameYear = date.getFullYear() === new Date().getFullYear();
+  return date.toLocaleDateString("pt-BR", {
+    day: "2-digit",
+    month: "2-digit",
+    ...(sameYear ? {} : { year: "2-digit" }),
+  });
+}

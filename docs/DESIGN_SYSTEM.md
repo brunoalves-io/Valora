@@ -23,7 +23,8 @@ permissão faz parte desta camada.
    e listas suspensas passam na frente da página. O que se lê e compara (painéis,
    tabelas, valores, campos) fica apoiado no fundo. Toda superfície é sólida.
 6. **Só afirmar o que há dados para afirmar.** Sem lançamentos, metas ou
-   orçamentos, a tela não diz que está tudo em ordem: diz por onde começar.
+   orçamentos, a tela não diz que está tudo em ordem: diz por onde começar. Também
+   não diz enquanto uma leitura não chegou, nem quando ela falhou.
 
 ## Onde fica cada coisa
 
@@ -38,6 +39,9 @@ permissão faz parte desta camada.
 | `src/components/ui/` | os mesmos padrões como componentes React |
 | `src/lib/dates.ts` | dias no calendário de quem usa |
 | `src/lib/readRows.ts` | leitura de listas longas até o fim |
+| `src/lib/cashProjection.ts` | saldo do caixa dia a dia: a mesma conta no Início e nos Relatórios |
+| `src/lib/alerts.ts` | alertas da empresa e quais deles pedem atenção |
+| `src/components/financialStatus.ts` | o que a faixa do Início diz, e em que ordem |
 
 As folhas de estilo carregam na ordem da tabela. Uma tela posiciona essas peças;
 não redefine a aparência delas.
@@ -146,6 +150,27 @@ Importados de `"./ui"`.
 | Data e mês | `DateInput`, `MonthPicker` |
 | Entrada no aplicativo | `EntryLayout` |
 
+### Faixa do Início
+
+É o `StatusBanner` que responde se há algum problema. O verde é o que sobra: só aparece
+com os alertas conferidos naquela hora e sem nenhum motivo para as outras cores.
+
+| Cor | Motivos |
+| --- | --- |
+| Vermelho | caixa negativo em algum dos próximos 30 dias, alerta crítico, orçamento estourado |
+| Amarelo | caixa apertado (menos de 15% do saldo de hoje, com mínimo de R$ 100), valor em atraso, orçamento perto do limite, meta em risco, qualquer outro alerta que não seja lembrete |
+| Neutra | alertas ainda sendo conferidos, ou que não puderam ser; empresa sem lançamentos |
+
+- O título diz o problema mais grave, e nunca só que há um: "O caixa fica negativo em
+  29/12", não "Há pontos críticos". O texto traz o valor e, em seguida, o que mais houver.
+- Com a mesma gravidade, a ordem é caixa, atraso, orçamento, meta e outros alertas.
+- Se o primeiro problema é de caixa, o botão é "Ver projeção"; nos outros casos, "Ver alertas".
+- O menor saldo conta o que está em atraso, e o "Saldo previsto em 30 dias", logo abaixo,
+  não conta. Quando há atraso, o texto diz isso, para os dois números não se contradizerem.
+- Conta, recebimento ou fatura perto do vencimento é lembrete: não tira o verde.
+- Alerta dispensado não aparece nem conta. O que está nos números continua: dispensar o
+  aviso de uma conta atrasada não paga a conta.
+
 ### Valores na tela
 
 `money`, `compactMoney`, `signedMoney`, `flowMoney` e `percentFormat`
@@ -248,7 +273,7 @@ dados na tela, eles ficam e o erro aparece em um `Notice`.
 ## Antes de entregar uma mudança visual
 
 - `npx tsc -b` e `npm run build`.
-- Os scripts `scripts/verify-*.mjs` e `scripts/test-reconciliation-guidance.mjs`.
+- Os scripts `scripts/verify-*.mjs` e `scripts/test-*.mjs`.
 - Olhar a tela em 1000, 1280, 1920, 2560 e 3440 px de largura, no topo e rolada,
   e nos estados carregando, vazio, erro e somente leitura.
 - Olhar com o alto contraste do Windows ligado: o que flutua continua com contorno e

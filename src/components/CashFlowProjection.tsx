@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useCompany } from "../contexts/CompanyContext";
+import { addDays, movesCash, projectCash } from "../lib/cashProjection";
+import { localDate } from "../lib/dates";
 import { readRows } from "../lib/readRows";
 import { supabase } from "../lib/supabase";
 import { InterfaceIcon } from "./InterfaceIcon";
@@ -40,30 +42,6 @@ type Transaction = {
   paid_at: string | null;
   account_id: string | null;
 };
-
-type DailyPoint = {
-  date: string;
-  income: number;
-  expense: number;
-  balance: number;
-};
-
-
-function localIso(date: Date) {
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(
-    date.getDate(),
-  ).padStart(2, "0")}`;
-}
-
-function todayIso() {
-  return localIso(new Date());
-}
-
-function addDaysIso(value: string, days: number) {
-  const date = new Date(value + "T12:00:00");
-  date.setDate(date.getDate() + days);
-  return localIso(date);
-}
 
 function formatDate(value: string) {
   return new Date(value + "T12:00:00").toLocaleDateString("pt-BR");
@@ -143,9 +121,11 @@ export function CashFlowProjection() {
   }, [activeCompany?.id]);
 
   const projection = useMemo(() => {
-    const today = todayIso();
-    const endDate = addDaysIso(today, horizon - 1);
+    const today = localDate();
+    const endDate = addDays(today, horizon - 1);
     const activeIds = new Set(accounts.map((account) => account.id));
+    const inScope = (item: Transaction) =>
+      accountId ? item.account_id === accountId : movesCash(item, activeIds);
 
     const scopedAccounts = accountId
       ? accounts.filter((account) => account.id === accountId)
@@ -167,75 +147,17 @@ export function CashFlowProjection() {
       )
       .reduce((sum, item) => sum + signedAmount(item), 0);
 
-    const currentBalance = openingBalance + realizedNet;
-
     const pending = transactions
-      .filter((item) => {
-        if (item.status !== "pending") return false;
-        if (item.due_date > endDate) return false;
-
-        if (accountId) return item.account_id === accountId;
-
-        return !item.account_id || activeIds.has(item.account_id);
-      })
-      .map((item) => ({
-        ...item,
-        forecastDate: item.due_date < today ? today : item.due_date,
-      }))
+      .filter((item) => item.status === "pending" && item.due_date <= endDate && inScope(item))
       .sort((a, b) =>
-        a.forecastDate.localeCompare(b.forecastDate) ||
         a.due_date.localeCompare(b.due_date) ||
         a.description.localeCompare(b.description),
       );
 
-    const dailyMap = new Map<string, { income: number; expense: number }>();
-    for (const item of pending) {
-      const current = dailyMap.get(item.forecastDate) ?? { income: 0, expense: 0 };
-      if (item.type === "income") current.income += Number(item.amount);
-      else current.expense += Number(item.amount);
-      dailyMap.set(item.forecastDate, current);
-    }
+    const cash = projectCash({ balance: openingBalance + realizedNet, pending, today, days: horizon });
+    const { daily } = cash;
 
-    const daily: DailyPoint[] = [];
-    let runningBalance = currentBalance;
-
-    for (let index = 0; index < horizon; index += 1) {
-      const date = addDaysIso(today, index);
-      const flow = dailyMap.get(date) ?? { income: 0, expense: 0 };
-      runningBalance += flow.income - flow.expense;
-      daily.push({
-        date,
-        income: flow.income,
-        expense: flow.expense,
-        balance: runningBalance,
-      });
-    }
-
-    const income = pending
-      .filter((item) => item.type === "income")
-      .reduce((sum, item) => sum + Number(item.amount), 0);
-
-    const expense = pending
-      .filter((item) => item.type === "expense")
-      .reduce((sum, item) => sum + Number(item.amount), 0);
-
-    const projectedBalance = daily.at(-1)?.balance ?? currentBalance;
-    const minimum = daily.reduce(
-      (lowest, item) =>
-        item.balance < lowest.balance ? { balance: item.balance, date: item.date } : lowest,
-      { balance: currentBalance, date: today },
-    );
-
-    const firstNegative =
-      currentBalance < 0
-        ? today
-        : daily.find((item) => item.balance < 0)?.date ?? null;
-
-    const overdue = transactions.filter((item) => {
-      if (item.status !== "pending" || item.due_date >= today) return false;
-      if (accountId) return item.account_id === accountId;
-      return !item.account_id || activeIds.has(item.account_id);
-    });
+    const overdue = pending.filter((item) => item.due_date < today);
 
     const overdueIncome = overdue
       .filter((item) => item.type === "income")
@@ -275,14 +197,7 @@ export function CashFlowProjection() {
     }
 
     return {
-      today,
-      endDate,
-      currentBalance,
-      income,
-      expense,
-      projectedBalance,
-      minimum,
-      firstNegative,
+      ...cash,
       overdueIncome,
       overdueExpense,
       unassignedPending,
@@ -322,14 +237,6 @@ export function CashFlowProjection() {
       </section>
     );
   }
-
-  const riskLevel = projection.firstNegative
-    ? "danger"
-    : projection.minimum.balance < 0
-      ? "danger"
-      : projection.minimum.balance < Math.max(100, projection.currentBalance * 0.15)
-        ? "warning"
-        : "healthy";
 
   const selectedAccountName = accountId
     ? accounts.find((account) => account.id === accountId)?.name ?? "Conta"
@@ -373,11 +280,11 @@ export function CashFlowProjection() {
       </section>
 
       <StatusBanner
-        tone={riskLevel === "danger" ? "critical" : riskLevel}
+        tone={projection.risk === "negative" ? "critical" : projection.risk === "tight" ? "warning" : "healthy"}
         title={
           projection.firstNegative
             ? `Risco de caixa negativo em ${formatDate(projection.firstNegative)}`
-            : riskLevel === "warning"
+            : projection.risk === "tight"
               ? "Reserva de caixa ficará apertada neste horizonte"
               : "Nenhum saldo negativo projetado neste horizonte"
         }
