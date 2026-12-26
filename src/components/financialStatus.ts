@@ -20,7 +20,7 @@ export type Problem = {
   /** How it is listed after a worse problem: "1 meta em risco". Without this, its title is said instead. */
   also?: string[];
   /** The screen with the details. */
-  seeIn: "projection" | "alerts";
+  seeIn: "projection" | "alerts" | "payables" | "receivables";
 };
 
 /** The day by day counts on what is overdue, and "Saldo previsto em 30 dias", on the same screen, leaves it out. */
@@ -130,16 +130,18 @@ export function findProblems({
     overdue.receivable > 0 && `${money.format(overdue.receivable)} a receber`,
   ].filter((amount): amount is string => Boolean(amount));
   if (amounts.length > 0) {
+    // What is overdue has a critical alert, unless it was dismissed, its rule is off or the alerts could not be read.
+    const inAlerts = tell(({ kind }) =>
+      kind === "income_overdue"
+        ? overdue.receivable > 0
+        : (kind === "expense_overdue" || kind === "card_statement_due") && overdue.payable > 0,
+    );
     problems.push({
-      critical: tell(({ kind }) =>
-        kind === "income_overdue"
-          ? overdue.receivable > 0
-          : (kind === "expense_overdue" || kind === "card_statement_due") && overdue.payable > 0,
-      ),
+      critical: inAlerts,
       title: "Há contas em atraso",
       text: `${listFormat.format(amounts)}.`,
       also: amounts.map((amount) => `${amount} em atraso`),
-      seeIn: "alerts",
+      seeIn: inAlerts ? "alerts" : overdue.payable > 0 ? "payables" : "receivables",
     });
   }
 

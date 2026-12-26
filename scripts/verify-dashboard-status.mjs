@@ -356,16 +356,46 @@ const scenarios = {
     assert(!(await app.seen()).includes(lowCash));
   },
 
-  'dismissing the alert of an overdue bill does not pay it: the amount stays': async app => {
-    await app.open({ entries: [pay(500, -3)] });
-    await app.status(...critical(overdue, 'R$ 500,00 a pagar.'));
-    await app.go('Alertas');
-    await app.page.getByRole('button', { name: 'Dispensar', exact: true }).click();
-    await app.page.getByText('Tudo em ordem por aqui').waitFor();
-    await app.go('Início');
+  'dismissing the alert of an overdue bill does not pay it: the amount stays, and the button opens the bills': async app => {
+    const dismiss = async title => {
+      await app.go('Alertas');
+      await app.page.getByRole('button', { name: 'Dispensar', exact: true }).first().click();
+      await app.page.getByText(title).waitFor({ state: 'detached' });
+      await app.go('Início');
+    };
+    for (const [bill, title, text, screen] of [
+      [pay(500, -3), 'Conta a pagar em atraso', 'R$ 500,00 a pagar.', 'Contas a pagar'],
+      [receive(900, -1), 'Conta a receber em atraso', 'R$ 900,00 a receber.', 'Contas a receber'],
+    ]) {
+      const label = `Ver ${screen.toLowerCase()}`;
+      await app.open({ entries: [bill] });
+      await app.status(...critical(overdue, text));
+      await app.button('Ver alertas');
+      await dismiss(title);
+      await app.status(...warning(overdue, text));
+      await app.attention('Nenhum alerta prioritário');
+      await app.button(label);
+      await app.page.getByRole('button', { name: label }).click();
+      await app.page.getByRole('heading', { name: screen, level: 1 }).waitFor();
+      await app.page.getByText(bill.description, { exact: true }).waitFor();
+    }
+
+    // With one of the two alerts still there, the list of alerts has something to show.
+    const both = 'R$ 500,00 a pagar e R$ 900,00 a receber.';
+    await app.open({ entries: [pay(500, -3), receive(900, -1)] });
+    await dismiss('Conta a pagar em atraso');
+    await app.status(...critical(overdue, both));
+    await app.button('Ver alertas');
+    await dismiss('Conta a receber em atraso');
+    await app.status(...warning(overdue, both));
+    await app.button('Ver contas a pagar');
+
+    // A reminder that stays in the list says nothing about the overdue bill.
+    await app.open({ entries: [pay(500, -3), pay(100, 1)] });
+    await dismiss('Conta a pagar em atraso');
     await app.status(...warning(overdue, 'R$ 500,00 a pagar.'));
-    await app.button(null);
-    await app.attention('Nenhum alerta prioritário');
+    await app.attention('Conta a pagar próxima do vencimento');
+    await app.button('Ver contas a pagar');
   },
 
   'a bill just paid is gone on the first visit': async app => {
@@ -441,9 +471,11 @@ const scenarios = {
     app.failing.add('list_company_alerts');
     await app.page.reload();
     await app.status(...warning(overdue, 'R$ 500,00 a pagar.'));
+    await app.button('Ver contas a pagar');
     app.failing.clear();
     await app.page.getByRole('button', { name: 'Tentar novamente' }).click();
     await app.status(...critical(overdue, 'R$ 500,00 a pagar.'));
+    await app.button('Ver alertas');
     await app.attention('Conta a pagar em atraso');
   },
 

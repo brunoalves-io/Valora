@@ -166,6 +166,9 @@ com os alertas conferidos naquela hora e sem nenhum motivo para as outras cores.
   29/12", não "Há pontos críticos". O texto traz o valor e, em seguida, o que mais houver.
 - Com a mesma gravidade, a ordem é caixa, atraso, orçamento, meta e outros alertas.
 - Se o primeiro problema é de caixa, o botão é "Ver projeção"; nos outros casos, "Ver alertas".
+  Conta em atraso sem alerta na lista, porque foi dispensado, está desligado ou não pôde ser
+  lido, leva a "Ver contas a pagar" (ou "a receber", se só falta receber). Sem nenhum alerta,
+  orçamento e meta ficam sem botão: o quadro deles está na mesma tela.
 - O menor saldo conta o que está em atraso, e o "Saldo previsto em 30 dias", logo abaixo,
   não conta. Quando há atraso, o texto diz isso, para os dois números não se contradizerem.
 - Conta, recebimento ou fatura perto do vencimento é lembrete: não tira o verde.

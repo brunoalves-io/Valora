@@ -7,7 +7,7 @@ import { cents, movesCash, projectCash } from "../lib/cashProjection";
 import { localDate, localDateIn, shortDate } from "../lib/dates";
 import { readRows } from "../lib/readRows";
 import { supabase } from "../lib/supabase";
-import { describeCash, describeProblems, findProblems } from "./financialStatus";
+import { describeCash, describeProblems, findProblems, type Problem } from "./financialStatus";
 import {
   Badge,
   compactMoney,
@@ -30,7 +30,16 @@ import {
   TimeChart,
 } from "./ui";
 
-type DashboardNavTarget = "planning" | "reports" | "projection" | "alerts" | "ai" | "accounts" | "transactions";
+type DashboardNavTarget =
+  | "planning"
+  | "reports"
+  | "projection"
+  | "alerts"
+  | "payables"
+  | "receivables"
+  | "ai"
+  | "accounts"
+  | "transactions";
 
 type FinancialAccount = {
   id: string;
@@ -138,6 +147,14 @@ const goalLabels: Record<PlanningGoal["kind"], string> = {
   revenue: "Meta de receita",
   expense: "Limite de despesas",
   cash: "Saldo mínimo",
+};
+
+/** What the button of the banner says, by the screen it opens. */
+const detailLabels: Record<Problem["seeIn"], string> = {
+  projection: "Ver projeção",
+  alerts: "Ver alertas",
+  payables: "Ver contas a pagar",
+  receivables: "Ver contas a receber",
 };
 
 function numberValue(value: number | string | null | undefined) {
@@ -486,8 +503,9 @@ export function Dashboard({
     goals: executive.offTrackGoals,
     alerts: currentAlerts,
   });
+  const [worst] = problems;
   // Green is what is left: no problem found, and the alerts read just now.
-  const status = problems[0]?.critical
+  const status = worst?.critical
     ? "critical"
     : alerts.status === "loading"
       ? "checking"
@@ -496,6 +514,9 @@ export function Dashboard({
         : alerts.status === "failed"
           ? "unchecked"
           : "healthy";
+
+  // With no alert to list, Alertas would say that all is well: the problem then has no button.
+  const details = worst?.seeIn === "alerts" && currentAlerts.length === 0 ? null : (worst?.seeIn ?? "alerts");
 
   // The panel only judges what it can read: with no entries or alerts nothing is "in order" yet, plan or not.
   // The six months of the trend always arrive, filled with zeros when nothing happened.
@@ -605,15 +626,11 @@ export function Dashboard({
           ) : (
             <StatusBanner
               tone={status}
-              title={problems[0]?.title ?? "Finanças em ordem"}
+              title={worst?.title ?? "Finanças em ordem"}
               action={
-                problems[0]?.seeIn === "projection" ? (
-                  <button type="button" className="text-button" onClick={() => onNavigate("projection")}>
-                    Ver projeção <InterfaceIcon name="chevron-right" />
-                  </button>
-                ) : (problems.length === 0 || currentAlerts.length > 0) && (
-                  <button type="button" className="text-button" onClick={() => onNavigate("alerts")}>
-                    Ver alertas <InterfaceIcon name="chevron-right" />
+                details && (
+                  <button type="button" className="text-button" onClick={() => onNavigate(details)}>
+                    {detailLabels[details]} <InterfaceIcon name="chevron-right" />
                   </button>
                 )
               }
