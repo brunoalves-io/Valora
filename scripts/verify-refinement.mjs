@@ -7,7 +7,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const root = fileURLToPath(new URL('../', import.meta.url));
 let source = (await fs.readFile(new URL('./verify-design-system.mjs', import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
 // Local fixtures exercise the final polish without touching connected data.
-source = source.replace('try {\n  await server.listen();', 'financial.alerts.critical_count = 1;\ntry {\n  await server.listen();');
+source = source.replace('try {\n  await server.listen();', "Object.assign(alerts[0], {kind:'income_overdue',severity:'critical',title:'Conta a receber em atraso'});\ntry {\n  await server.listen();");
 source = source.replace("    else if(url.pathname === '/rest/v1/financial_accounts')", `
     else if(url.pathname === '/rest/v1/cost_centers') data=[
       {id:'cost-1',name:'Administrativo',description:'Operação e gestão.',active:true},

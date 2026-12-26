@@ -1,5 +1,5 @@
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { AppUpdateGate } from "./components/AppUpdateGate";
 import { AccountsPage } from "./components/AccountsPage";
 import { BankConnectionsPage } from "./components/BankConnectionsPage";
@@ -14,7 +14,7 @@ import { FinancialObligationsPage } from "./components/FinancialObligationsPage"
 import { ProposalsPage } from "./components/ProposalsPage";
 import { PlanningPage } from "./components/PlanningPage";
 import { MonthlyClosingPage } from "./components/MonthlyClosingPage";
-import { ReportsPage } from "./components/ReportsPage";
+import { ReportsPage, type ReportView } from "./components/ReportsPage";
 import { CardsPage } from "./components/CardsPage";
 import { RecurrencesPage } from "./components/RecurrencesPage";
 import { RecurringSyncGate } from "./components/RecurringSyncGate";
@@ -32,6 +32,7 @@ import { Notice } from "./components/ui";
 import { TransactionsPage } from "./components/TransactionsPage";
 import { AuthProvider, useAuth } from "./contexts/AuthContext";
 import { CompanyProvider, useCompany } from "./contexts/CompanyContext";
+import { NO_ALERTS_YET, type AlertFeed, type CompanyAlert } from "./lib/alerts";
 import { isSupabaseConfigured, supabase } from "./lib/supabase";
 
 type Page =
@@ -137,15 +138,24 @@ VITE_SUPABASE_PUBLISHABLE_KEY=...`}</pre>
 
 function CurrentPage({
   page,
-  unreadAlerts,
+  reportView,
+  alerts,
   onNavigate,
-  onAlertsChanged,
+  onRefreshAlerts,
 }: {
   page: Page;
-  unreadAlerts: number;
-  onNavigate: (page: Page) => void;
-  onAlertsChanged: () => void;
+  /** The tab that Relatórios opens on, when not the first one. */
+  reportView?: ReportView;
+  alerts: AlertFeed;
+  onNavigate: (page: Page, reportView?: ReportView) => void;
+  onRefreshAlerts: () => void;
 }) {
+  // What was done on the last screen may have changed the alerts. This one only opens after the
+  // recurring entries are up to date, so the alerts about them are counted too.
+  useEffect(() => {
+    onRefreshAlerts();
+  }, [page, onRefreshAlerts]);
+
   switch (page) {
     case "transactions":
       return <TransactionsPage />;
@@ -174,7 +184,7 @@ function CurrentPage({
     case "closing":
       return <MonthlyClosingPage />;
     case "reports":
-      return <ReportsPage />;
+      return <ReportsPage initialView={reportView} />;
     case "cards":
       return <CardsPage />;
     case "recurrences":
@@ -187,7 +197,7 @@ function CurrentPage({
       return (
         <AlertsPage
           onNavigate={(target) => onNavigate(target)}
-          onChanged={onAlertsChanged}
+          onChanged={onRefreshAlerts}
         />
       );
     case "ai":
@@ -195,64 +205,71 @@ function CurrentPage({
     case "settings":
       return <CompanySettingsPage />;
     default:
-      return <Dashboard unreadAlerts={unreadAlerts} onNavigate={(target) => onNavigate(target)} />;
+      return (
+        <Dashboard
+          alerts={alerts}
+          onRefreshAlerts={onRefreshAlerts}
+          onNavigate={(target) =>
+            target === "projection" ? onNavigate("reports", "projection") : onNavigate(target)
+          }
+        />
+      );
   }
 }
 
 function Workspace() {
   const sidebar = useSidebarCollapsed();
   const [page, setPage] = useState<Page>("dashboard");
-  const [unreadAlerts, setUnreadAlerts] = useState(0);
+  const [reportView, setReportView] = useState<ReportView>();
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [online, setOnline] = useState(() => navigator.onLine);
   const { companies, activeCompany, activeRole, selectCompany, createCompany } = useCompany();
   const { user, signOut } = useAuth();
 
-  const refreshAlertCount = useCallback(async () => {
-    if (!supabase || !activeCompany) {
-      setUnreadAlerts(0);
-      return;
-    }
+  const companyId = activeCompany?.id;
+  const [alertFeed, setAlertFeed] = useState<AlertFeed & { companyId?: string }>(NO_ALERTS_YET);
+  // Each company has its own alerts: right after a change, those of the last one do not show.
+  const alerts = alertFeed.companyId === companyId ? alertFeed : NO_ALERTS_YET;
 
-    const [{ error: refreshError }, { error: planningRefreshError }] = await Promise.all([
-      supabase.rpc("refresh_company_alerts", {
-        p_company_id: activeCompany.id,
-      }),
-      supabase.rpc("refresh_financial_planning_alerts", {
-        p_company_id: activeCompany.id,
-      }),
+  // An older read that answers after a newer one is dropped.
+  const latestAlertRead = useRef(0);
+
+  const readAlerts = useCallback(async () => {
+    if (!supabase || !companyId) return;
+    const read = ++latestAlertRead.current;
+
+    // The list only knows what the last refresh found: one without the other can be out of date.
+    const refreshes = await Promise.all([
+      supabase.rpc("refresh_company_alerts", { p_company_id: companyId }),
+      supabase.rpc("refresh_financial_planning_alerts", { p_company_id: companyId }),
     ]);
+    const list = refreshes.some(({ error }) => error)
+      ? null
+      : await supabase.rpc("list_company_alerts", { p_company_id: companyId, p_include_dismissed: false });
+    if (read !== latestAlertRead.current) return;
 
-    if (refreshError || planningRefreshError) return;
-
-    const { data, error } = await supabase.rpc("list_company_alerts", {
-      p_company_id: activeCompany.id,
-      p_include_dismissed: false,
-    });
-
-    if (error) return;
-
-    setUnreadAlerts(
-      ((data ?? []) as Array<{ is_read: boolean; is_dismissed: boolean }>).filter(
-        (item) => !item.is_read && !item.is_dismissed,
-      ).length,
+    setAlertFeed((feed) =>
+      list && !list.error
+        ? { companyId, status: "ready", items: (list.data ?? []) as CompanyAlert[] }
+        : { companyId, status: "failed", items: feed.companyId === companyId ? feed.items : [] },
     );
-  }, [activeCompany?.id]);
+  }, [companyId]);
+
+  /** For when the list may have changed: until the new one arrives, the old one is not taken as true. */
+  const refreshAlerts = useCallback(() => {
+    setAlertFeed((feed) => ({
+      companyId,
+      status: "loading",
+      items: feed.companyId === companyId ? feed.items : [],
+    }));
+    void readAlerts();
+  }, [companyId, readAlerts]);
 
   useEffect(() => {
-    void refreshAlertCount();
-
-    const timer = window.setInterval(() => {
-      void refreshAlertCount();
-    }, 5 * 60 * 1000);
-
+    const timer = window.setInterval(() => void readAlerts(), 5 * 60 * 1000);
     return () => window.clearInterval(timer);
-  }, [refreshAlertCount]);
-
-  useEffect(() => {
-    void refreshAlertCount();
-  }, [page, refreshAlertCount]);
+  }, [readAlerts]);
 
   const navigationSections =
     activeRole === "owner" || activeRole === "admin"
@@ -318,8 +335,9 @@ function Workspace() {
   }, []);
 
   // A new screen always starts at its top, whatever the scroll position of the last one.
-  const navigate = useCallback((target: Page) => {
+  const navigate = useCallback((target: Page, view?: ReportView) => {
     setPage(target);
+    setReportView(view);
     window.scrollTo({ top: 0 });
   }, []);
 
@@ -331,7 +349,7 @@ function Workspace() {
         settingsPage="settings"
         alertsPage="alerts"
         sections={navigationSections}
-        unreadAlerts={unreadAlerts}
+        unreadAlerts={alerts.items.filter((alert) => !alert.is_read).length}
         collapsed={sidebar.collapsed}
         canToggle={!sidebar.narrow}
         companies={companies}
@@ -369,9 +387,10 @@ function Workspace() {
           <RecurringSyncGate>
             <CurrentPage
               page={page}
-              unreadAlerts={unreadAlerts}
+              reportView={reportView}
+              alerts={alerts}
               onNavigate={navigate}
-              onAlertsChanged={() => void refreshAlertCount()}
+              onRefreshAlerts={refreshAlerts}
             />
           </RecurringSyncGate>
         </div>
