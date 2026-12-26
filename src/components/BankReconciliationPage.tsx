@@ -7,6 +7,7 @@ import { OPEN_FINANCE_EMPTY_MESSAGE, reconciliationGuidance } from "./reconcilia
 import {
   Badge,
   type BadgeTone,
+  describeError,
   EmptyState,
   Flow,
   flowMoney,
@@ -1304,7 +1305,7 @@ export function BankReconciliationPage() {
 
     if (firstError) {
       setError(
-        `A automação segura parou após ${plural(completed, "item", "itens")}. ${firstError}`,
+        `A automação segura parou após ${plural(completed, "item", "itens")}. ${describeError(firstError)}`,
       );
     }
 
@@ -1421,7 +1422,7 @@ export function BankReconciliationPage() {
 
       if (reconcileError) {
         setError(
-          `A conciliação foi interrompida após ${plural(completed, "item", "itens")}. ${reconcileError.message}`,
+          `A conciliação foi interrompida após ${plural(completed, "item", "itens")}. ${describeError(reconcileError.message)}`,
         );
         setSaving(false);
         await reloadReconciliations();
@@ -1451,7 +1452,7 @@ export function BankReconciliationPage() {
 
       if (categoryError) {
         setError(
-          `As conciliações foram preservadas, mas a atualização de categorias parou após ${plural(categoriesUpdated, "item", "itens")}.`,
+          `As conciliações foram preservadas, mas a atualização de categorias parou após ${plural(categoriesUpdated, "item", "itens")}. ${describeError(categoryError.message, "Tente de novo em instantes.")}`,
         );
         setSaving(false);
         await reloadReconciliations();

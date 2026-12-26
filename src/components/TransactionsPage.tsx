@@ -4,9 +4,11 @@ import { AITransactionDialog } from "./AITransactionDialog";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { DateInput } from "./DateInput";
 import { InterfaceIcon } from "./InterfaceIcon";
+import { useAfterRecurringSync } from "./RecurringSyncGate";
 import { StatementImportDialog } from "./StatementImportDialog";
 import {
   Badge,
+  describeError,
   EmptyState,
   Flow,
   flowMoney,
@@ -111,13 +113,17 @@ export function TransactionsPage() {
 
   const canManage = activeRole === "owner" || activeRole === "admin";
   const latestRead = useRef(0);
+  const latestExtras = useRef(0);
+  // Whether the last read worked: the next one can then replace it in place.
+  const loaded = useRef(false);
   const listEnd = useRef<HTMLParagraphElement>(null);
-  const editedRow = useRef<{ id: string; beside: string; top: number } | null>(null);
+  const editedRow = useRef<{ id: string; beside: string; top: number; paidAt: string | null } | null>(null);
 
   async function loadExtras() {
     if (!supabase || !activeCompany) return;
     const client = supabase;
     const companyId = activeCompany.id;
+    const read = ++latestExtras.current;
 
     const [tagResult, linkResult, attachmentResult] = await Promise.all([
       supabase
@@ -143,6 +149,7 @@ export function TransactionsPage() {
           .range(from, to),
       ),
     ]);
+    if (read !== latestExtras.current) return;
 
     const firstError = tagResult.error || linkResult.error || attachmentResult.error;
 
@@ -203,10 +210,15 @@ export function TransactionsPage() {
     const client = supabase;
     const companyId = activeCompany.id;
     const read = ++latestRead.current;
-    if (!quiet) setLoading(true);
+    if (!quiet) {
+      setLoading(true);
+      setError("");
+    }
+    // With "show more" still on its way, this read brings those entries too.
+    const shown = listBusy === "all" ? Infinity : transactions.length + (listBusy === "more" ? PAGE_SIZE : 0);
 
     const [txResult, accountResult, categoryResult, costCenterResult, partnerResult] = await Promise.all([
-      readTransactions(quiet ? Math.max(PAGE_SIZE, transactions.length) : PAGE_SIZE, tag),
+      readTransactions(quiet ? Math.max(PAGE_SIZE, shown) : PAGE_SIZE, tag),
       supabase
         .from("financial_accounts")
         .select("id, name")
@@ -258,6 +270,7 @@ export function TransactionsPage() {
       await loadExtras();
     }
 
+    loaded.current = !failure;
     setLoading(false);
     setListBusy(null);
     return failure;
@@ -308,6 +321,7 @@ export function TransactionsPage() {
     setListBusy(null);
     void load({ tag: "" });
   }, [activeCompany?.id]);
+  useAfterRecurringSync(() => void load({ quiet: loaded.current }));
 
   // Closing the edit form goes back to the entry it was opened from, however far down the list. The entry
   // beside it marks the place: the edited one can move, and a new text can change the height of every row.
@@ -433,7 +447,7 @@ export function TransactionsPage() {
     setShowForm(true);
     const index = displayedTransactions.indexOf(item);
     const beside = (displayedTransactions[index - 1] ?? displayedTransactions[index + 1] ?? item).id;
-    editedRow.current = { id: item.id, beside, top: rowTop(beside) ?? 0 };
+    editedRow.current = { id: item.id, beside, top: rowTop(beside) ?? 0, paidAt: item.paid_at };
     goToForm();
   }
 
@@ -512,8 +526,6 @@ export function TransactionsPage() {
     setError("");
 
     if (editingId) {
-      const current = transactions.find((item) => item.id === editingId);
-
       const { error: updateError } = await supabase
         .from("transactions")
         .update({
@@ -524,7 +536,7 @@ export function TransactionsPage() {
           status: form.status,
           paid_at:
             form.status === "paid"
-              ? current?.paid_at ?? settledNow()
+              ? editedRow.current?.paidAt ?? settledNow() // the list may no longer have it
               : null,
           account_id: form.account_id || null,
           category_id: form.category_id || null,
@@ -536,7 +548,7 @@ export function TransactionsPage() {
         .eq("company_id", activeCompany.id);
 
       if (updateError) {
-        setError("Não foi possível atualizar o lançamento. Tente novamente.");
+        setError(describeError(updateError.message, "Não foi possível atualizar o lançamento. Tente novamente."));
         setSaving(false);
         return;
       }

@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { InterfaceIcon } from "./InterfaceIcon";
+import { useAfterRecurringSync, useRecurringSync } from "./RecurringSyncGate";
 import {
   Badge,
   EmptyState,
@@ -16,6 +17,7 @@ import {
 } from "./ui";
 import { useCompany } from "../contexts/CompanyContext";
 import { readRows } from "../lib/readRows";
+import { findUse } from "../lib/recordUses";
 import { supabase } from "../lib/supabase";
 import { getDeleteErrorMessage } from "../lib/deleteErrors";
 
@@ -49,6 +51,7 @@ function partnerMatchesView(kind: PartnerKind, view: ViewKind) {
 
 export function BusinessPartnersPage({ view }: { view: ViewKind }) {
   const { activeCompany } = useCompany();
+  const syncRecurrences = useRecurringSync();
   const [partners, setPartners] = useState<Partner[]>([]);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [query, setQuery] = useState("");
@@ -76,14 +79,20 @@ export function BusinessPartnersPage({ view }: { view: ViewKind }) {
 
   // An older read that answers after a newer one is dropped.
   const latestRead = useRef(0);
+  // Whether the last read worked: the next one can then replace it in place.
+  const loaded = useRef(false);
+  const openedKind = useRef<PartnerKind | null>(null);
 
-  async function load() {
+  /** `quiet` keeps what is on the screen, messages included, while it is read again. */
+  async function load({ quiet = false } = {}) {
     if (!supabase || !activeCompany) return;
     const client = supabase;
     const companyId = activeCompany.id;
     const read = ++latestRead.current;
-    setLoading(true);
-    setError("");
+    if (!quiet) {
+      setLoading(true);
+      setError("");
+    }
 
     const [partnerResult, txResult] = await Promise.all([
       readRows<Partner>((from, to) =>
@@ -115,7 +124,9 @@ export function BusinessPartnersPage({ view }: { view: ViewKind }) {
           txResult.error?.message ||
           "Erro ao carregar dados.",
       );
+      loaded.current = false;
     } else {
+      loaded.current = true;
       setPartners(partnerResult.data);
       setTransactions(txResult.data);
     }
@@ -124,9 +135,9 @@ export function BusinessPartnersPage({ view }: { view: ViewKind }) {
   }
 
   useEffect(() => {
-    setForm((current) => ({ ...current, kind: view }));
     void load();
-  }, [activeCompany?.id, view]);
+  }, [activeCompany?.id]);
+  useAfterRecurringSync(() => void load({ quiet: loaded.current }));
 
   const metrics = useMemo(() => {
     const visible = partners.filter((partner) => partnerMatchesView(partner.kind, view));
@@ -213,6 +224,7 @@ export function BusinessPartnersPage({ view }: { view: ViewKind }) {
 
   function editPartner(partner: Partner) {
     setEditingId(partner.id);
+    openedKind.current = partner.kind;
     setForm({
       name: partner.name,
       kind: partner.kind,
@@ -227,15 +239,44 @@ export function BusinessPartnersPage({ view }: { view: ViewKind }) {
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
+  /**
+   * The database refuses the entries, recurrences and proposals of a partner without their side: the ones already
+   * there could no longer be paid or edited, and the recurrences would stop.
+   */
+  async function findRelationProblem() {
+    if (!activeCompany || !editingId || form.kind === "both") return "";
+
+    const leftOut = form.kind === "customer" ? "expense" : "income";
+    const kind = leftOut === "expense" ? "despesa" : "receita";
+    const use = await findUse(activeCompany.id, [
+      { label: `recorrências de ${kind}`, table: "recurring_rules", where: { partner_id: editingId, type: leftOut } },
+      { label: `lançamentos de ${kind}`, table: "transactions", where: { partner_id: editingId, type: leftOut } },
+      ...(leftOut === "income" ? [{ label: "propostas", table: "proposals", where: { customer_id: editingId } }] : []),
+    ]);
+
+    if (use === null) return `Não foi possível atualizar este ${singular}.`;
+    return use && `Há ${use} com este ${singular}. Mantenha a relação “Cliente e fornecedor”.`;
+  }
+
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (!supabase || !activeCompany) return;
 
+    // Only a relation changed in this form is sent: someone else may have changed it since the form was opened.
+    const relationChanged = !editingId || form.kind !== openedKind.current;
+
     setSaving(true);
     setError("");
 
+    const relationProblem = relationChanged ? await findRelationProblem() : "";
+    if (relationProblem) {
+      setError(relationProblem);
+      setSaving(false);
+      return;
+    }
+
     const payload = {
-      kind: form.kind,
+      ...(relationChanged && { kind: form.kind }),
       name: form.name.trim(),
       document: form.document.trim() || null,
       email: form.email.trim() || null,
@@ -269,6 +310,8 @@ export function BusinessPartnersPage({ view }: { view: ViewKind }) {
 
     setSaving(false);
     resetForm();
+    // The recurrences that this relation was holding back go on from here.
+    if (editingId && relationChanged && form.kind === "both") void syncRecurrences();
     await load();
   }
 
@@ -304,6 +347,8 @@ export function BusinessPartnersPage({ view }: { view: ViewKind }) {
 
     setDeletingId(null);
     setPendingDelete(null);
+    // A recurrence that this record was holding back goes on without it.
+    void syncRecurrences();
     await load();
   }
 

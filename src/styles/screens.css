@@ -293,7 +293,6 @@
 .ai-operation-fields dd { color: var(--valora-text-strong); font-weight: var(--valora-weight-medium); overflow-wrap: anywhere; }
 .ai-operation-fields [data-empty] dd { color: var(--valora-muted); font-weight: var(--valora-weight-regular); }
 .ai-operation > .notice { margin: 0 var(--valora-space-5) var(--valora-space-4); }
-.ai-operation .notice ul { padding-inline-start: 1.125rem; }
 .ai-operation-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--valora-space-3); padding: var(--valora-space-3) var(--valora-space-5); border-block-start: 1px solid var(--valora-border-subtle); }
 .ai-operation-footer small { color: var(--valora-muted); font-size: var(--valora-text-small); }
 .ai-operation-footer > div { display: flex; gap: var(--valora-space-2); margin-inline-start: auto; }

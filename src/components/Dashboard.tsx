@@ -1,5 +1,6 @@
 import { InterfaceIcon } from "./InterfaceIcon";
-import { useEffect, useMemo, useState } from "react";
+import { useAfterRecurringSync } from "./RecurringSyncGate";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useCompany } from "../contexts/CompanyContext";
 import { needsAttention, type AlertFeed, type CompanyAlert } from "../lib/alerts";
 import { cents, movesCash, projectCash } from "../lib/cashProjection";
@@ -180,7 +181,13 @@ export function Dashboard({
   const [aiLoading, setAiLoading] = useState(false);
   const [aiError, setAiError] = useState("");
 
-  async function load() {
+  // An older read that answers after a newer one is dropped.
+  const latestRead = useRef(0);
+  // Whether the last read worked: the next one can then replace it in place.
+  const loaded = useRef(false);
+
+  /** `quiet` keeps what is on the screen, messages included, while it is read again. */
+  async function load({ quiet = false } = {}) {
     if (!supabase || !activeCompany) {
       setLoading(false);
       return;
@@ -188,8 +195,11 @@ export function Dashboard({
     const client = supabase;
     const companyId = activeCompany.id;
 
-    setLoading(true);
-    setError("");
+    const read = ++latestRead.current;
+    if (!quiet) {
+      setLoading(true);
+      setError("");
+    }
 
     const [financialResult, planningResult, pendingResult] = await Promise.all([
       supabase.rpc("get_ai_operational_context", {
@@ -211,6 +221,7 @@ export function Dashboard({
           .range(from, to),
       ),
     ]);
+    if (read !== latestRead.current) return;
 
     if (financialResult.error || planningResult.error || pendingResult.error) {
       setError(
@@ -219,7 +230,9 @@ export function Dashboard({
           pendingResult.error?.message ||
           "Não foi possível montar o painel executivo.",
       );
+      loaded.current = false;
     } else {
+      loaded.current = true;
       setFinancial((financialResult.data ?? {}) as FinancialContext);
       setPlanning((planningResult.data ?? {}) as PlanningContext);
       setPending(pendingResult.data);
@@ -233,6 +246,7 @@ export function Dashboard({
     setAiError("");
     void load();
   }, [activeCompany?.id]);
+  useAfterRecurringSync(() => void load({ quiet: loaded.current }));
 
   const executive = useMemo(() => {
     const accounts = financial.accounts ?? [];
@@ -464,7 +478,7 @@ export function Dashboard({
     setAiLoading(false);
   }
 
-  const loadFailed = Boolean(error) && !loading;
+  const loadFailed = Boolean(error) && !loading && !financial.accounts;
   const problems = findProblems({
     cash: executive.cash,
     overdue: executive.overdue,
@@ -530,7 +544,7 @@ export function Dashboard({
 
       {waiting ? (
         <LoadingState label="Montando a visão executiva" shape="page" rows={7} />
-      ) : loadFailed ? (
+      ) : loadFailed || (error && nothingYet) ? (
         <section className="panel">
           <LoadErrorState
             title="Não foi possível montar a visão executiva"
@@ -557,6 +571,8 @@ export function Dashboard({
         </section>
       ) : (
         <>
+          {error && <Notice tone="error">{error}</Notice>}
+
           {nothingToRead ? (
             <StatusBanner
               tone="neutral"

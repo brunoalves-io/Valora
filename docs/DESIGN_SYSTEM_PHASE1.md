@@ -80,7 +80,7 @@ As dependências opcionais de QA podem ficar fora do projeto:
 
 ```powershell
 $qaTools = Join-Path $env:TEMP 'valora-phase1-qa-tools'
-npm install --prefix $qaTools --no-save --ignore-scripts --no-package-lock --no-audit --no-fund playwright-core@1.58.2 axe-core@4.11.0
+npm install --prefix $qaTools --no-save --ignore-scripts --no-package-lock --no-audit --no-fund playwright-core@1.58.2 axe-core@4.11.0 @electric-sql/pglite@0.6.1
 $env:VALORA_QA_TOOLS = $qaTools
 $env:VALORA_QA_BROWSER = 'C:\caminho\para\chrome.exe'
 node scripts/verify-design-system.mjs

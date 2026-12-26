@@ -1,4 +1,5 @@
 import { DateInput } from "./DateInput";
+import { useAfterRecurringSync } from "./RecurringSyncGate";
 import {
   EmptyState,
   LoadErrorState,
@@ -6,6 +7,7 @@ import {
   Metric,
   MetricStrip,
   money,
+  Notice,
   PageNote,
   PanelHeader,
   plural,
@@ -197,15 +199,20 @@ export function FinancialScenarios() {
 
   // An older read that answers after a newer one is dropped.
   const latestRead = useRef(0);
+  // Whether the last read worked: the next one can then replace it in place.
+  const loaded = useRef(false);
 
-  async function load() {
+  /** `quiet` keeps what is on the screen, messages included, while it is read again. */
+  async function load({ quiet = false } = {}) {
     if (!supabase || !activeCompany) return;
     const client = supabase;
     const companyId = activeCompany.id;
     const read = ++latestRead.current;
 
-    setLoading(true);
-    setError("");
+    if (!quiet) {
+      setLoading(true);
+      setError("");
+    }
 
     const [accountResult, txResult] = await Promise.all([
       supabase
@@ -234,7 +241,9 @@ export function FinancialScenarios() {
           txResult.error?.message ||
           "Não foi possível montar os cenários financeiros.",
       );
+      loaded.current = false;
     } else {
+      loaded.current = true;
       setAccounts((accountResult.data ?? []) as Account[]);
       setTransactions(txResult.data);
     }
@@ -245,6 +254,7 @@ export function FinancialScenarios() {
   useEffect(() => {
     void load();
   }, [activeCompany?.id]);
+  useAfterRecurringSync(() => void load({ quiet: loaded.current }));
 
   const model = useMemo(() => {
     const today = todayIso();
@@ -376,7 +386,9 @@ export function FinancialScenarios() {
     );
   }
 
-  if (error) {
+  const nothingToSimulate = accounts.length === 0 && transactions.length === 0;
+
+  if (error && nothingToSimulate) {
     return (
       <section className="panel">
         <LoadErrorState
@@ -388,7 +400,7 @@ export function FinancialScenarios() {
     );
   }
 
-  if (accounts.length === 0 && transactions.length === 0) {
+  if (nothingToSimulate) {
     return (
       <section className="panel">
         <EmptyState icon="chart" title="Ainda não há base para simular">
@@ -433,6 +445,8 @@ export function FinancialScenarios() {
 
   return (
     <>
+      {error && <Notice tone="error">{error}</Notice>}
+
       <div className="scenario-layout">
         <section className="panel scenario-controls">
           <PanelHeader

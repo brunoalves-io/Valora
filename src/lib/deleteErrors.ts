@@ -1,3 +1,5 @@
+import { describeError } from "../components/ui/text";
+
 type DeleteError = {
   code?: string | null;
   message?: string | null;
@@ -26,5 +28,5 @@ export function getDeleteErrorMessage(
     return `Você não tem permissão para excluir ${entityLabel}.`;
   }
 
-  return `Não foi possível excluir ${entityLabel}. Tente novamente.`;
+  return describeError(error?.message ?? "", `Não foi possível excluir ${entityLabel}. Tente novamente.`);
 }
