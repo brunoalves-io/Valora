@@ -242,7 +242,7 @@ export function CashFlowProjection() {
   if (nothingToProject) {
     return (
       <section className="panel">
-        <EmptyState icon="chart" title="Ainda não há o que projetar">
+        <EmptyState title="Ainda não há o que projetar">
           A projeção parte do saldo das contas e soma o que está previsto para entrar e sair.
           Cadastre uma conta em Contas e caixas e registre os próximos lançamentos.
         </EmptyState>
@@ -323,16 +323,8 @@ export function CashFlowProjection() {
           note={selectedAccountName}
           tone={projection.currentBalance < 0 ? "negative" : "neutral"}
         />
-        <Metric
-          label="Entradas previstas"
-          value={money.format(projection.income)}
-          note={`Até ${formatDate(projection.endDate)}`}
-        />
-        <Metric
-          label="Saídas previstas"
-          value={money.format(projection.expense)}
-          note={`Até ${formatDate(projection.endDate)}`}
-        />
+        <Metric label="Entradas previstas" value={money.format(projection.income)} />
+        <Metric label="Saídas previstas" value={money.format(projection.expense)} />
       </MetricStrip>
 
       <div className="main-aside">
@@ -378,20 +370,8 @@ export function CashFlowProjection() {
         </section>
 
         <section className="panel">
-          <PanelHeader title="Leitura de liquidez" />
+          <PanelHeader title="Vencidos e sem conta" />
           <ul className="fact-rows">
-            <li>
-              <div><strong>Menor saldo</strong><small>Em {formatDate(projection.minimum.date)}</small></div>
-              <b className={projection.minimum.balance < 0 ? "is-negative" : undefined}>
-                {money.format(projection.minimum.balance)}
-              </b>
-            </li>
-            <li>
-              <div><strong>Resultado previsto</strong><small>Entradas menos saídas</small></div>
-              <b className={projection.income - projection.expense < 0 ? "is-negative" : undefined}>
-                {money.format(projection.income - projection.expense)}
-              </b>
-            </li>
             <li>
               <div><strong>Vencido a pagar</strong><small>Já deveria ter saído</small></div>
               <b>{money.format(projection.overdueExpense)}</b>

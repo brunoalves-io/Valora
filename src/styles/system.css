@@ -506,11 +506,10 @@ details.disclosure[open] > summary::before { transform: rotate(45deg) translate(
 .panel > :has(~ .notice--held) :is(input, select, button) { scroll-margin-block-end: 7rem; }
 
 /* --- 7. Badges and meters -------------------------------------------------------------------- */
-/* What is as expected is plain grey text; only what asks for a look gets a tint and a dot. */
+/* What is as expected is plain grey text; only what asks for a look gets a tint. */
 .badge {
   display: inline-flex;
   align-items: center;
-  gap: .375rem;
   min-height: 1.5rem;
   color: var(--valora-muted);
   font-size: var(--valora-text-small);
@@ -518,13 +517,9 @@ details.disclosure[open] > summary::before { transform: rotate(45deg) translate(
   white-space: nowrap;
 }
 .badge:is(.badge--warning, .badge--danger, .badge--info) { padding: 0 .5625rem; border-radius: var(--valora-radius-pill); font-weight: var(--valora-weight-medium); }
-.badge:is(.badge--warning, .badge--danger, .badge--info)::before { content: ""; flex: none; width: .375rem; height: .375rem; border-radius: 50%; }
 .badge--warning { background-color: var(--valora-warning-soft); color: var(--valora-warning-ink); }
-.badge--warning::before { background-color: var(--valora-warning-fill); }
 .badge--danger { background-color: var(--valora-danger-soft); color: var(--valora-danger); }
-.badge--danger::before { background-color: var(--valora-danger); }
 .badge--info { background-color: var(--valora-info-soft); color: var(--valora-info); }
-.badge--info::before { background-color: var(--valora-info); }
 
 /* Money in or out, told by an arrow and a word. */
 .flow { display: inline-flex; align-items: center; gap: .375rem; vertical-align: top; white-space: nowrap; }
@@ -669,7 +664,7 @@ details.disclosure[open] > summary::before { transform: rotate(45deg) translate(
 
 /* Files: chosen for import, or attached to a record. */
 .file-field, .file-list > li { display: flex; align-items: center; gap: var(--valora-space-3); min-width: 0; }
-.file-field { width: 100%; min-height: 3.25rem; padding: .25rem .375rem .25rem .75rem; border: 1px dashed var(--valora-border-control); border-radius: var(--valora-radius-sm); }
+.file-field { width: 100%; min-height: 3.25rem; padding: .25rem .375rem .25rem .75rem; border: 1px solid var(--valora-border-control); border-radius: var(--valora-radius-sm); }
 :is(.file-field, .file-list > li) > svg { color: var(--valora-muted); }
 :is(.file-field, .file-list > li) > div:not(.record-actions) { display: grid; flex: 1; min-width: 0; }
 :is(.file-field, .file-list) strong { overflow: hidden; color: var(--valora-text-strong); font-weight: var(--valora-weight-medium); text-overflow: ellipsis; white-space: nowrap; }

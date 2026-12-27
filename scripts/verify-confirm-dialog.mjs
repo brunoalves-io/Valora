@@ -28,7 +28,7 @@ function Fixture() {
     React.createElement('div', {className: 'primary', id: 'container-probe'}, 'Container não interativo'),
     React.createElement('button', {className: 'primary', id: 'button-probe'}, 'Controle primário'),
     React.createElement(ConfirmDialog, {
-      open: tone !== null, tone: tone || 'danger', showWarningIcon: tone !== 'primary',
+      open: tone !== null, tone: tone || 'danger',
       title: tone === 'primary' ? 'Fechar este mês?' : 'Excluir registro?',
       description: 'Confirmação de teste com o componente real e os estilos completos do aplicativo.',
       warning: 'Nenhum lançamento será bloqueado ou alterado.',
@@ -104,7 +104,7 @@ try {
       assert(warningLayout.textWidth >= warningLayout.availableWidth - 1, 'Warning text does not use the available width: ' + JSON.stringify(warningLayout));
       assert(!warningLayout.overflow, 'Warning text overflows');
       if (width >= 640) assert.equal(warningLayout.lines, 1, 'Short warning should fit on one line');
-      for (const target of [dialog.locator('h2'), dialog.locator('.confirm-dialog-icon'), dialog.locator('.confirm-dialog-warning')]) {
+      for (const target of [dialog.locator('h2'), dialog.locator('.confirm-dialog-warning')]) {
         const before = await colors(target);
         await target.hover(); await settle();
         assert.equal((await colors(dialog)).background, initial.background, 'Dialog background changed during hover');

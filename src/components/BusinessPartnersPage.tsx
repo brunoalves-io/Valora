@@ -423,7 +423,7 @@ export function BusinessPartnersPage({ view }: { view: ViewKind }) {
         }
       />
 
-      {!loading && !loadFailed && (
+      {!loading && !loadFailed && metrics.total > 0 && (
         <MetricStrip label={`Resumo de ${plainTitle}`}>
           <Metric label="Total cadastrado" value={metrics.total} note={plural(metrics.active, "ativo", "ativos")} />
           <Metric
@@ -431,7 +431,7 @@ export function BusinessPartnersPage({ view }: { view: ViewKind }) {
             value={money.format(metrics.pending)}
             note="Lançamentos pendentes vinculados"
           />
-          <Metric label={isCustomer ? "Recebido" : "Pago"} value={money.format(metrics.realized)} note="Histórico realizado" />
+          <Metric label={isCustomer ? "Recebido" : "Pago"} value={money.format(metrics.realized)} note="Desde o início" />
         </MetricStrip>
       )}
 
@@ -440,11 +440,7 @@ export function BusinessPartnersPage({ view }: { view: ViewKind }) {
           <div className="form-section">
             <div className="form-section-heading">
               <h2>{editingId ? "Editar " + singular : "Novo " + singular}</h2>
-              <p>
-                {editingId
-                  ? "Atualize os dados deste relacionamento."
-                  : "Só o nome é obrigatório. O restante pode vir depois."}
-              </p>
+              {!editingId && <p>Só o nome é obrigatório. O restante pode vir depois.</p>}
             </div>
             <div className="form-grid">
               <label className="col-8">
@@ -563,7 +559,6 @@ export function BusinessPartnersPage({ view }: { view: ViewKind }) {
           <LoadErrorState title={`Não foi possível carregar os ${plainTitle}`} message={error} onRetry={() => void load()} />
         ) : metrics.total === 0 ? (
           <EmptyState
-            icon={isCustomer ? "person" : "truck"}
             title={`Nenhum ${singular} cadastrado`}
             action={!showForm && (
               <button type="button" className="ghost write-action" onClick={openNewPartner}>Cadastrar primeiro {singular}</button>
@@ -575,7 +570,6 @@ export function BusinessPartnersPage({ view }: { view: ViewKind }) {
           </EmptyState>
         ) : filtered.length === 0 ? (
           <EmptyState
-            icon="search"
             title={`Nenhum resultado para “${query.trim()}”`}
             action={<button type="button" className="ghost" onClick={() => setQuery("")}>Limpar busca</button>}
           >

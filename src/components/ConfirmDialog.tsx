@@ -1,6 +1,5 @@
 // TSX · ConfirmDialog.tsx · short decision before an action that matters · React
 import type { ReactNode } from "react";
-import { StatusIcon } from "./StatusIcon";
 import { useModal } from "./ui/useModal";
 
 type ConfirmDialogProps = {
@@ -8,7 +7,6 @@ type ConfirmDialogProps = {
   title: string;
   description: string;
   warning?: string;
-  showWarningIcon?: boolean;
   confirmLabel?: string;
   cancelLabel?: string;
   busyLabel?: string;
@@ -25,7 +23,6 @@ export function ConfirmDialog({
   title,
   description,
   warning,
-  showWarningIcon = true,
   confirmLabel = "Confirmar",
   cancelLabel = "Cancelar",
   busyLabel = "Processando...",
@@ -53,9 +50,6 @@ export function ConfirmDialog({
         aria-describedby={"confirm-dialog-description" + (children ? " confirm-dialog-details" : "")}
       >
         <div className="confirm-dialog-content">
-          <div className={"confirm-dialog-icon confirm-dialog-icon--" + tone} aria-hidden="true">
-            <StatusIcon kind={tone === "danger" ? "attention" : "check"} />
-          </div>
           <div className="confirm-dialog-copy">
             <h2 id="confirm-dialog-title">{title}</h2>
             <p id="confirm-dialog-description">{description}</p>
@@ -65,8 +59,7 @@ export function ConfirmDialog({
         {children && <div id="confirm-dialog-details" className="confirm-dialog-details">{children}</div>}
 
         {warning && (
-          <div className={"confirm-dialog-warning confirm-dialog-warning--" + tone + (showWarningIcon ? "" : " confirm-dialog-warning--no-icon")}>
-            {showWarningIcon && <span aria-hidden="true"><StatusIcon kind="info" /></span>}
+          <div className="confirm-dialog-warning">
             <p>{warning}</p>
           </div>
         )}

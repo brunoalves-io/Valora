@@ -1,6 +1,6 @@
 // TSX · ui/feedback.tsx · notices, empty, loading and failure states · React
 import type { ReactNode } from "react";
-import { InterfaceIcon, type InterfaceIconName } from "../InterfaceIcon";
+import { InterfaceIcon } from "../InterfaceIcon";
 import { StatusIcon } from "../StatusIcon";
 import { dropSecondClick } from "./dropSecondClick";
 import { innermostPlace } from "./rowFocus";
@@ -118,19 +118,16 @@ export function SignalList({
 
 /** What this area is, why it has nothing yet and what to do next. */
 export function EmptyState({
-  icon = "inbox",
   title,
   children,
   action,
 }: {
-  icon?: InterfaceIconName;
   title: string;
   children?: ReactNode;
   action?: ReactNode;
 }) {
   return (
     <div className="empty-state">
-      <span className="empty-state-icon"><InterfaceIcon name={icon} /></span>
       <strong>{title}</strong>
       {children && <p>{children}</p>}
       {action && <div className="empty-state-action">{action}</div>}

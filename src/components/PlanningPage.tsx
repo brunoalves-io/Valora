@@ -905,7 +905,6 @@ export function PlanningPage() {
 
             {budgetRows.length === 0 ? (
               <EmptyState
-                icon="target"
                 title={`Nenhum orçamento em ${period}`}
                 action={!openForm && newBudgetButton("ghost")}
               >
@@ -1011,7 +1010,6 @@ export function PlanningPage() {
 
             {goalRows.length === 0 ? (
               <EmptyState
-                icon="target"
                 title={`Nenhuma meta em ${period}`}
                 action={!openForm && canConfigure && (
                   <button type="button" className="ghost" onClick={() => openNew("goal")}>

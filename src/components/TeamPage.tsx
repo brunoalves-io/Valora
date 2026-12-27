@@ -251,7 +251,7 @@ export function TeamPage() {
         <PageHeader title={title} />
         {success && <Notice tone="success">{success}</Notice>}
         <section className="panel table-panel">
-          <EmptyState icon="lock" title="Área restrita">
+          <EmptyState title="Área restrita">
             Somente Líder e Administrador podem gerenciar a equipe. Peça acesso a quem administra a empresa.
           </EmptyState>
         </section>

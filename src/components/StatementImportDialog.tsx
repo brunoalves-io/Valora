@@ -382,7 +382,7 @@ export function StatementImportDialog({
           <div className="file-field">
             <InterfaceIcon name="document" />
             <div>
-              <strong>{fileName || "CSV, Excel ou OFX"}</strong>
+              <strong>{fileName || "Nenhum arquivo escolhido"}</strong>
               <small>
                 {statement
                   ? `${statement.format} · ${plural(rows.length, "lançamento encontrado", "lançamentos encontrados")}`

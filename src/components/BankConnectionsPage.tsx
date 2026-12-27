@@ -658,11 +658,7 @@ export function BankConnectionsPage() {
             value={`${stats.linked} de ${stats.accounts}`}
             note="Prontas para conciliar"
           />
-          <Metric
-            label="Movimentações"
-            value={stats.transactions.toLocaleString("pt-BR")}
-            note="Recebidas dos bancos"
-          />
+          <Metric label="Movimentações" value={stats.transactions.toLocaleString("pt-BR")} />
         </MetricStrip>
       )}
 
@@ -681,7 +677,6 @@ export function BankConnectionsPage() {
       ) : connections.length === 0 ? (
         <section className="panel">
           <EmptyState
-            icon="bank"
             title="Nenhum banco conectado"
             action={
               canManage &&

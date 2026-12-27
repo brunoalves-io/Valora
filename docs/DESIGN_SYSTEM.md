@@ -40,6 +40,18 @@ permissão faz parte desta camada.
    que a tela serve, quem conta é o estado vazio. O Início também responde uma vez só: a
    faixa, os números e os orçamentos não se repetem em outro resumo.
 
+## O que não entra
+
+Escolhas de reflexo, que caberiam em qualquer programa, já retiradas daqui:
+
+- **Símbolo dentro de um quadrado colorido.** O símbolo fica solto, e só onde diz um estado
+  (alerta, falha). A exceção é a faixa de situação (`StatusBanner`).
+- **Números antes de haver o que contar.** A faixa de métricas só aparece com registros.
+- **Legenda que repete o rótulo.** `note` traz uma conta, um período ou uma regra; sem isso, fica
+  de fora. O mesmo vale para a frase sob o título de um formulário.
+- **Ponto dentro da etiqueta,** contorno tracejado onde não se arrasta nada, porcentagem de
+  cadastro preenchido e o mesmo aviso dito duas vezes na tela.
+
 ## Onde fica cada coisa
 
 | Arquivo | Papel |
@@ -178,7 +190,7 @@ Importados de `"./ui"`.
 | Veredito com símbolo e atalho para agir | `StatusBanner` |
 | Aviso, sucesso ou erro em linha | `Notice`; com `onClose`, a resposta ao que foi feito mais abaixo na tela |
 | Lista curta de achados | `SignalList` |
-| Nada cadastrado ainda | `EmptyState`: o que é, por que está vazio, o que fazer |
+| Nada cadastrado ainda | `EmptyState`: o que é, por que está vazio, o que fazer. Em palavras, sem ícone |
 | Falha ao ler dados | `LoadErrorState`, sempre com "Tentar novamente" |
 | Carregando | `LoadingState` com a forma do que vem (`table`, `lines`, `page`) |
 | Abas e filtros curtos | `Segmented` |
@@ -378,13 +390,13 @@ está digitando.
 
 ```tsx
 <PageHeader title="…" actions={…} />
-{!loading && !loadFailed && <MetricStrip label="…">…</MetricStrip>}
+{!loading && !loadFailed && items.length > 0 && <MetricStrip label="…">…</MetricStrip>}
 {showForm && <form className="panel form-panel">…{formError && <Notice tone="error">…</Notice>}</form>}
 {!loadFailed && error && <Notice tone="error" onClose={() => setError("")}>{error}</Notice>}
 <section className="panel table-panel">
   {loading ? <LoadingState label="…" />
     : loadFailed ? <LoadErrorState title="…" message={error} onRetry={load} />
-    : items.length === 0 ? <EmptyState icon="…" title="…" action={…}>…</EmptyState>
+    : items.length === 0 ? <EmptyState title="…" action={…}>…</EmptyState>
     : <div className="table-scroll table-scroll--sticky"><table>…</table></div>}
 </section>
 ```

@@ -73,7 +73,8 @@
 .reconciliation-help span { color: var(--valora-muted); text-wrap: pretty; }
 
 .reconciliation-step { display: grid; grid-template-columns: 1.75rem minmax(0, 1fr); align-items: center; column-gap: var(--valora-space-3); min-width: 0; }
-.reconciliation-step > b { display: grid; grid-row: span 2; place-items: center; width: 1.75rem; height: 1.75rem; border-radius: 50%; background-color: var(--valora-surface-sunken); color: var(--valora-text); font-size: var(--valora-text-small); font-weight: var(--valora-weight-semibold); }
+.reconciliation-step:has(> span) > b { grid-row: span 2; }
+.reconciliation-step > b { display: grid; place-items: center; width: 1.75rem; height: 1.75rem; border-radius: 50%; background-color: var(--valora-surface-sunken); color: var(--valora-text); font-size: var(--valora-text-small); font-weight: var(--valora-weight-semibold); }
 .reconciliation-step > :is(strong, h2) { color: var(--valora-text-strong); font-size: var(--valora-text-body); font-weight: var(--valora-weight-semibold); line-height: 1.4; }
 .reconciliation-step > h2 { font-size: var(--valora-text-section); }
 .reconciliation-step > span { color: var(--valora-muted); font-size: var(--valora-text-small); overflow-wrap: anywhere; }
@@ -128,11 +129,11 @@
 .reconciliation-source-detail > button { flex: none; min-height: var(--valora-field-height); padding-inline: var(--valora-space-5); }
 
 .reconciliation-premium-empty { display: flex; align-items: center; gap: var(--valora-space-4); }
-.reconciliation-premium-empty > span { display: grid; flex: none; place-items: center; width: 2.75rem; height: 2.75rem; border-radius: var(--valora-radius-md); background-color: var(--valora-surface-sunken); color: var(--valora-muted); }
+.reconciliation-premium-empty > span { display: grid; flex: none; color: var(--valora-muted); }
 .reconciliation-premium-empty svg { width: 1.5rem; height: 1.5rem; }
 .reconciliation-premium-empty strong { color: var(--valora-text-strong); font-size: var(--valora-text-lead); font-weight: var(--valora-weight-semibold); }
 .reconciliation-premium-empty p { max-width: 48rem; color: var(--valora-muted); text-wrap: pretty; }
-.reconciliation-premium-empty[data-state="error"] > span { background-color: var(--valora-danger-soft); color: var(--valora-danger); }
+.reconciliation-premium-empty[data-state="error"] > span { color: var(--valora-danger); }
 .reconciliation-premium-empty:is([data-state="loading"], [data-state="account-loading"]) svg { animation: valora-pulse 1.4s ease-in-out infinite; }
 
 /* The automation acts on the list, so its state and settings live in the list's header. */

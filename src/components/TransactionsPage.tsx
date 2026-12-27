@@ -643,11 +643,6 @@ export function TransactionsPage() {
           <div className="form-section">
             <div className="form-section-heading">
               <h2>{editing ? "Editar lançamento" : "Novo lançamento"}</h2>
-              <p>
-                {editing
-                  ? "Atualize os dados deste lançamento sem criar um novo registro."
-                  : "Cadastre uma receita ou despesa, à vista ou parcelada."}
-              </p>
             </div>
             <div className="form-grid">
               <div className="field col-4">
@@ -849,7 +844,6 @@ export function TransactionsPage() {
           <LoadErrorState title="Não foi possível carregar os lançamentos" message={error} onRetry={() => void load()} />
         ) : transactions.length === 0 && !tagFilter ? (
           <EmptyState
-            icon="transactions"
             title="Nenhum lançamento ainda"
             action={!showForm && (
               <button type="button" className="ghost write-action" onClick={openNewTransaction}>
@@ -863,7 +857,6 @@ export function TransactionsPage() {
           <LoadingState label="Procurando lançamentos com esta tag" rows={5} />
         ) : displayedTransactions.length === 0 ? (
           <EmptyState
-            icon="tag"
             title="Nenhum lançamento com esta tag"
             action={<button type="button" className="ghost" onClick={() => void filterByTag("")}>Mostrar todos</button>}
           >

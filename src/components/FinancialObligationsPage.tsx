@@ -296,7 +296,7 @@ export function FinancialObligationsPage({ type }: { type: ObligationType }) {
         }
       />
 
-      {!loading && !loadFailed && (
+      {!loading && !loadFailed && items.length > 0 && (
         <MetricStrip label={`Resumo de ${title.toLocaleLowerCase("pt-BR")}`}>
           <Metric
             label="Pendente"
@@ -309,7 +309,7 @@ export function FinancialObligationsPage({ type }: { type: ObligationType }) {
             tone={summary.overdueCount ? "negative" : "neutral"}
             note={summary.overdueCount ? plural(summary.overdueCount, "vencido", "vencidos") : "Nenhum vencido"}
           />
-          <Metric label={paidLabel} value={money.format(summary.paid)} note="Histórico realizado" />
+          <Metric label={paidLabel} value={money.format(summary.paid)} note="Desde o início" />
         </MetricStrip>
       )}
 
@@ -417,7 +417,8 @@ export function FinancialObligationsPage({ type }: { type: ObligationType }) {
               ]}
               onChange={setFilter}
             />
-            <span className="toolbar-count" role="status">{plural(filteredItems.length, "lançamento", "lançamentos")}</span>
+            {/* These two tabs already show their count; the text stays for who hears the filter change. */}
+            <span className={filter === "pending" || filter === "overdue" ? "visually-hidden" : "toolbar-count"} role="status">{plural(filteredItems.length, "lançamento", "lançamentos")}</span>
           </div>
         )}
 
@@ -427,7 +428,6 @@ export function FinancialObligationsPage({ type }: { type: ObligationType }) {
           <LoadErrorState title={`Não foi possível carregar as ${title.toLocaleLowerCase("pt-BR")}`} message={error} onRetry={() => void load()} />
         ) : items.length === 0 ? (
           <EmptyState
-            icon={isExpense ? "payable" : "receivable"}
             title={`Nenhuma ${itemLabel} ainda`}
             action={!showForm && (
               <button type="button" className="ghost write-action" onClick={toggleForm}>
@@ -440,7 +440,7 @@ export function FinancialObligationsPage({ type }: { type: ObligationType }) {
               : "Registre o que a empresa tem a receber para ver prazos, atrasos e o efeito no caixa."}
           </EmptyState>
         ) : filteredItems.length === 0 ? (
-          <EmptyState icon={filter === "paid" ? "inbox" : "check"} title={emptyCopy[filter].title}>
+          <EmptyState title={emptyCopy[filter].title}>
             {emptyCopy[filter].text}
           </EmptyState>
         ) : (

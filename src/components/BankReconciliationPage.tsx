@@ -869,6 +869,8 @@ export function BankReconciliationPage() {
     parsing, linkedCount: linkedBankAccounts.length,
     parsedRows: parsed ? parsed.rows.length : null, error,
   });
+  const guidanceRepeats = ["file-ready", "feed-ready"].includes(guidance.state)
+    || (guidance.state === "account" && accounts.length > 0);
 
   const filteredRecommendations = useMemo(() => {
     const normalizedQuery = normalizeSearch(search);
@@ -1682,7 +1684,6 @@ export function BankReconciliationPage() {
           <div className="reconciliation-step">
             <b aria-hidden="true">1</b>
             <strong id="reconciliation-account-label">Conta ou caixa</strong>
-            <span id="reconciliation-account-help">A conta que será conferida</span>
           </div>
 
           <div className="input-group reconciliation-account-select">
@@ -1694,7 +1695,6 @@ export function BankReconciliationPage() {
               onChange={(event) => setAccountId(event.target.value)}
               disabled={saving}
               aria-labelledby="reconciliation-account-label"
-              aria-describedby="reconciliation-account-help"
             >
               <option value="">Selecione uma conta</option>
               {accounts.map((account) => (
@@ -1745,13 +1745,11 @@ export function BankReconciliationPage() {
           <div className="reconciliation-step">
             <b aria-hidden="true">2</b>
             <strong id="reconciliation-source-label">Origem dos dados</strong>
-            <span id="reconciliation-source-help">De onde vêm as movimentações</span>
           </div>
 
           <fieldset
             className="reconciliation-source-tabs"
             aria-labelledby="reconciliation-source-label"
-            aria-describedby="reconciliation-source-help"
           >
             <label className={"reconciliation-source-option" + (activeSource === "open-finance" ? " active" : "")}>
               <span className="source-tab-icon" aria-hidden="true">
@@ -1888,7 +1886,7 @@ export function BankReconciliationPage() {
               label="Para revisar"
               value={summary.review.toLocaleString("pt-BR")}
               tone={summary.review > 0 ? "warning" : "neutral"}
-              note={summary.review > 0 ? "Esperam a sua decisão" : "Nada pendente"}
+              note={summary.review > 0 ? "Esperam a sua decisão" : undefined}
             />
           </MetricStrip>
           {fileNote && <PageNote>{fileNote}</PageNote>}
@@ -2138,7 +2136,6 @@ export function BankReconciliationPage() {
             <div className="reconciliation-list">
             {filteredRecommendations.length === 0 ? (
               <EmptyState
-                icon="search"
                 title="Nenhuma movimentação com estes filtros"
                 action={
                   <button type="button" className="ghost" onClick={clearFilters}>
@@ -2417,7 +2414,8 @@ export function BankReconciliationPage() {
 
       {(!parsed || parsed.rows.length === 0) && (
         <section
-          className="panel reconciliation-premium-empty"
+          // When the steps above already say it, and hold the button, this is only for who hears the page.
+          className={(guidanceRepeats ? "visually-hidden" : "panel") + " reconciliation-premium-empty"}
           role="status"
           aria-atomic="true"
           data-state={guidance.state}

@@ -800,7 +800,7 @@ export function ReportsPage({ initialView = "cashflow" }: { initialView?: Report
       ) : view === "cashflow" ? (
         filteredTransactions.length === 0 ? (
           <section className="panel">
-            <EmptyState icon="chart" title="Nenhuma movimentação com estes filtros">
+            <EmptyState title="Nenhuma movimentação com estes filtros">
               {paid
                 ? "O fluxo realizado usa lançamentos já pagos ou recebidos no período. Amplie as datas ou veja o previsto."
                 : "O fluxo previsto usa a data de vencimento dos lançamentos. Amplie as datas ou limpe os filtros."}
@@ -819,12 +819,12 @@ export function ReportsPage({ initialView = "cashflow" }: { initialView?: Report
             <Metric
               label="Receitas"
               value={money.format(summary.income)}
-              note={paid ? "Recebidas no período" : "Previstas no período"}
+              note={paid ? undefined : "Previstas no período"}
             />
             <Metric
               label="Despesas"
               value={money.format(summary.expense)}
-              note={paid ? "Pagas no período" : "Previstas no período"}
+              note={paid ? undefined : "Previstas no período"}
             />
             <Metric
               label="Margem gerencial"

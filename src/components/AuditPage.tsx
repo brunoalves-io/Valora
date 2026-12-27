@@ -200,7 +200,7 @@ export function AuditPage() {
       <>
         <PageHeader title={title} />
         <section className="panel table-panel">
-          <EmptyState icon="lock" title="Área restrita">
+          <EmptyState title="Área restrita">
             Somente Líder e Administrador podem consultar a auditoria. Peça acesso a quem administra a empresa.
           </EmptyState>
         </section>
@@ -281,12 +281,11 @@ export function AuditPage() {
         ) : loadFailed ? (
           <LoadErrorState title="Não foi possível carregar a auditoria" message={error} onRetry={() => void load()} />
         ) : logs.length === 0 ? (
-          <EmptyState icon="shield" title="Nenhum evento registrado">
+          <EmptyState title="Nenhum evento registrado">
             Cada criação, alteração ou exclusão feita na empresa passa a aparecer aqui, com autor e horário.
           </EmptyState>
         ) : filteredLogs.length === 0 ? (
           <EmptyState
-            icon="search"
             title="Nada encontrado com estes filtros"
             action={hasFilters && <button type="button" className="ghost" onClick={clearFilters}>Mostrar tudo</button>}
           >

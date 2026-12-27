@@ -562,24 +562,16 @@ export function RecurrencesPage() {
         }
       />
 
-      {!loading && !loadFailed && (
+      {!loading && !loadFailed && rules.length > 0 && (
         <MetricStrip label="Resumo das recorrências">
           <Metric
             label="Recorrências ativas"
             value={summary.active}
             tone={stopped.length > 0 ? "warning" : "neutral"}
-            note={stopped.length > 0 ? `${stopped.length} sem gerar lançamentos` : "Regras em execução"}
+            note={stopped.length > 0 ? `${stopped.length} sem gerar lançamentos` : undefined}
           />
-          <Metric
-            label="Receitas mensais fixas"
-            value={money.format(summary.monthlyIncome)}
-            note="Regras que se repetem todo mês"
-          />
-          <Metric
-            label="Despesas mensais fixas"
-            value={money.format(summary.monthlyExpense)}
-            note="Regras que se repetem todo mês"
-          />
+          <Metric label="Receitas mensais fixas" value={money.format(summary.monthlyIncome)} />
+          <Metric label="Despesas mensais fixas" value={money.format(summary.monthlyExpense)} />
         </MetricStrip>
       )}
 
@@ -813,7 +805,6 @@ export function RecurrencesPage() {
           <LoadErrorState title="Não foi possível carregar as recorrências" message={error} onRetry={() => void load()} />
         ) : rules.length === 0 ? (
           <EmptyState
-            icon="repeat"
             title="Nenhuma recorrência ainda"
             action={!showForm && (
               <button type="button" className="ghost write-action" onClick={openNewRule}>

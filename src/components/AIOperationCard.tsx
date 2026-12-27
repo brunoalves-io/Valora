@@ -146,7 +146,7 @@ export function AIOperationCard({
       <header className="ai-operation-header">
         <div>
           <h3>{title}</h3>
-          <p>{draft.summary || "Revise os dados antes de confirmar."}</p>
+          {draft.summary && <p>{draft.summary}</p>}
         </div>
         <strong className="ai-operation-amount" data-type={draft.type ?? undefined}>
           {draft.type && <StatusIcon kind={draft.type === "income" ? "flow-in" : "flow-out"} />}
@@ -214,7 +214,7 @@ export function AIOperationCard({
       </dl>
 
       {draft.warnings.length > 0 && status === "proposed" && (
-        <Notice tone="warning" title="Confira antes de confirmar">
+        <Notice tone="warning" title="Confira estes pontos">
           {draft.warnings.length === 1 ? draft.warnings[0] : (
             <ul>{draft.warnings.map((warning) => <li key={warning}>{warning}</li>)}</ul>
           )}

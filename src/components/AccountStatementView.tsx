@@ -307,12 +307,11 @@ export function AccountStatementView({
         )}
 
         {accountTransactions.length === 0 ? (
-          <EmptyState icon="transactions" title="Nenhuma movimentação nesta conta">
+          <EmptyState title="Nenhuma movimentação nesta conta">
             Quando um lançamento desta conta for pago ou recebido, ele aparece aqui com o saldo do momento.
           </EmptyState>
         ) : filteredTransactions.length === 0 ? (
           <EmptyState
-            icon="search"
             title="Nada encontrado com estes filtros"
             action={<button type="button" className="ghost" onClick={clearFilters}>Mostrar tudo</button>}
           >

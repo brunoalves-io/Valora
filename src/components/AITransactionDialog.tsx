@@ -304,11 +304,7 @@ export function AITransactionDialog({
       busy={working}
       closeOnBackdrop={!text.trim() && !draft}
       onClose={onClose}
-      note={
-        draft
-          ? "O lançamento só será criado depois da sua confirmação."
-          : "A IA usa os dados e o histórico desta empresa para sugerir os campos."
-      }
+      note={draft ? undefined : "A IA usa os dados e o histórico desta empresa para sugerir os campos."}
       actions={
         <>
           <button type="button" className="ghost" onClick={onClose} disabled={saving}>
@@ -346,7 +342,6 @@ export function AITransactionDialog({
           aria-describedby="ai-transaction-hint"
           value={text}
           onChange={(event) => setText(event.target.value)}
-          placeholder="Ex.: Paguei R$ 189,90 de internet hoje pela conta Nubank"
           rows={draft ? 2 : 3}
           maxLength={2000}
           disabled={working}

@@ -802,10 +802,11 @@ export function MonthlyClosingPage() {
         </section>
 
         <section className="panel monthly-ai">
+          <PanelHeader
+            title="Resumo da Valora IA"
+            description="Resultado, mudanças desde o fechamento anterior e prioridades para o próximo mês."
+          />
           <div className="monthly-ai-copy">
-            <h2><InterfaceIcon name="sparkle" /> Resumo da Valora IA</h2>
-            <p>Resultado, mudanças desde o fechamento anterior e prioridades para o próximo mês.</p>
-
             {selectedClosing?.ai_summary ? (
               <div className="monthly-ai-summary">{selectedClosing.ai_summary}</div>
             ) : (
@@ -817,37 +818,23 @@ export function MonthlyClosingPage() {
             )}
           </div>
 
-          <div className="monthly-ai-side">
-            <div>
-              <span>Resultado</span>
-              <strong className={result < 0 ? "is-negative" : undefined}>{money.format(result)}</strong>
+          {selectedClosing && canManage && (
+            <div className="monthly-ai-actions">
+              <button
+                className="ghost write-action"
+                type="button"
+                disabled={generatingAI}
+                aria-busy={generatingAI || undefined}
+                onClick={() => void generateAISummary()}
+              >
+                {generatingAI
+                  ? "Analisando"
+                  : selectedClosing.ai_summary
+                    ? "Atualizar resumo"
+                    : "Gerar resumo"}
+              </button>
             </div>
-            <div>
-              <span>Maior despesa</span>
-              <strong>{displayed.top_expense_category?.name ?? "Sem dados"}</strong>
-              {displayed.top_expense_category && (
-                <small>{money.format(numberValue(displayed.top_expense_category.amount))}</small>
-              )}
-            </div>
-
-            {selectedClosing && canManage && (
-              <div className="monthly-ai-actions">
-                <button
-                  className="ghost write-action"
-                  type="button"
-                  disabled={generatingAI}
-                  aria-busy={generatingAI || undefined}
-                  onClick={() => void generateAISummary()}
-                >
-                  {generatingAI
-                    ? "Analisando"
-                    : selectedClosing.ai_summary
-                      ? "Atualizar resumo"
-                      : "Gerar resumo"}
-                </button>
-              </div>
-            )}
-          </div>
+          )}
         </section>
       </div>
 
@@ -925,7 +912,6 @@ export function MonthlyClosingPage() {
             ? `O fechamento de ${monthLabel(selectedStart)} será recalculado com os dados atuais.`
             : `O Valora registrará os números de ${monthLabel(selectedStart)} no histórico.`
         }
-        showWarningIcon={false}
         warning={
           selectedClosing
             ? "O resumo da Valora IA será limpo para evitar manter uma análise baseada em números antigos."

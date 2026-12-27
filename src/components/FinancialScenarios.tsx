@@ -397,7 +397,7 @@ export function FinancialScenarios() {
   if (nothingToSimulate) {
     return (
       <section className="panel">
-        <EmptyState icon="chart" title="Ainda não há base para simular">
+        <EmptyState title="Ainda não há base para simular">
           Os cenários partem do saldo das contas e dos lançamentos pendentes. Cadastre uma conta em
           Contas e caixas e registre os próximos compromissos para comparar hipóteses.
         </EmptyState>

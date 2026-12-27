@@ -47,7 +47,6 @@ export function HelpDrawer({ open, onClose }: Props) {
         <header className="dialog-header">
           <div className="dialog-heading">
             <h2 id="help-drawer-title">Como se orientar no Valora</h2>
-            <p>Atalhos e referências para concluir tarefas sem decorar caminhos.</p>
           </div>
           <button type="button" className="icon-button dialog-close" onClick={onClose} aria-label="Fechar ajuda" title="Fechar (Esc)">
             <InterfaceIcon name="close" />
@@ -82,11 +81,6 @@ export function HelpDrawer({ open, onClose }: Props) {
             </dl>
           </section>
         </div>
-
-        <footer className="dialog-footer">
-          <p className="dialog-note">O Valora prioriza a confirmação antes de ações com impacto financeiro.</p>
-          <button type="button" className="ghost" onClick={onClose}>Entendi</button>
-        </footer>
       </aside>
     </div>
   );

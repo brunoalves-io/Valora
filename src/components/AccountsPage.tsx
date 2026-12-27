@@ -375,7 +375,6 @@ export function AccountsPage() {
           <LoadErrorState title="Não foi possível carregar as contas" message={error} onRetry={() => void load()} />
         ) : accounts.length === 0 ? (
           <EmptyState
-            icon="wallet"
             title="Nenhuma conta ou caixa ainda"
             action={!showForm && (
               <button type="button" className="ghost write-action" onClick={openNewAccount}>Cadastrar primeira conta</button>

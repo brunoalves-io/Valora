@@ -713,11 +713,7 @@ export function CardsPage() {
           <div className="form-section">
             <div className="form-section-heading">
               <h2>{editingCardId ? "Editar cartão" : "Novo cartão"}</h2>
-              <p>
-                {editingCardId
-                  ? "Atualize os dados do cartão sem alterar as compras já registradas."
-                  : "Cadastre os dados usados para montar as faturas automaticamente."}
-              </p>
+              {editingCardId && <p>As compras já registradas não mudam.</p>}
             </div>
             <div className="form-grid">
               <label className="col-5">
@@ -844,7 +840,6 @@ export function CardsPage() {
       ) : cards.length === 0 ? (
         <section className="panel table-panel">
           <EmptyState
-            icon="card"
             title="Nenhum cartão ainda"
             action={!showCardForm && (
               <button type="button" className="ghost write-action" onClick={openNewCard}>
@@ -953,7 +948,7 @@ export function CardsPage() {
             <PanelHeader title="Faturas em aberto" description="Parcelas agrupadas pelo vencimento da fatura." />
 
             {statements.length === 0 ? (
-              <EmptyState icon="check" title="Nenhuma fatura em aberto">
+              <EmptyState title="Nenhuma fatura em aberto">
                 As próximas compras no cartão aparecem aqui, agrupadas por vencimento.
               </EmptyState>
             ) : (
@@ -1046,7 +1041,6 @@ export function CardsPage() {
             ? `A fatura de “${cardNames.get(pendingPayment.cardId) ?? "Cartão"}” passa a constar como paga e o valor sai do saldo da conta.`
             : ""
         }
-        showWarningIcon={false}
         warning="O Valora só registra o pagamento. Nenhum dinheiro é movimentado no banco."
         confirmLabel="Pagar fatura"
         busyLabel="Registrando..."

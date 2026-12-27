@@ -507,8 +507,8 @@ export function CompanyGate({ children }: { children: ReactNode }) {
 
       {step === 3 && (
         <div className="entry-form">
-          <EntryHeading title="Tudo pronto para começar">
-            Confira o resumo. A empresa e a primeira conta são criadas juntas quando você concluir.
+          <EntryHeading title="Confira antes de criar">
+            A empresa e a primeira conta são criadas juntas quando você concluir.
           </EntryHeading>
 
           <dl className="fact-list">

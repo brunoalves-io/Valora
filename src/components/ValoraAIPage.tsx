@@ -910,7 +910,7 @@ export function ValoraAIPage() {
                   aria-describedby="ai-composer-help"
                   value={question}
                   onChange={(event) => setQuestion(event.target.value)}
-                  placeholder='Ex.: "Crie uma conta a pagar de R$ 780 para sexta-feira"'
+                  placeholder="Escreva uma pergunta ou um lançamento"
                   maxLength={5000}
                   rows={2}
                   readOnly={sending}

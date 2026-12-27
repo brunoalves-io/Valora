@@ -370,11 +370,7 @@ export function CategoriesPage() {
           <div className="form-section">
             <div className="form-section-heading">
               <h2>{editingId ? "Editar categoria" : "Nova categoria"}</h2>
-              <p>
-                {editingId
-                  ? "Atualize nome, tipo ou vínculo com a categoria principal."
-                  : "Para criar uma subcategoria, selecione uma categoria principal."}
-              </p>
+              {!editingId && <p>Para criar uma subcategoria, selecione uma categoria principal.</p>}
             </div>
             <div className="form-grid">
               <label className="col-6">
@@ -448,7 +444,6 @@ export function CategoriesPage() {
           <LoadErrorState title="Não foi possível carregar as categorias" message={error} onRetry={() => void load()} />
         ) : categories.length === 0 ? (
           <EmptyState
-            icon="tag"
             title="Nenhuma categoria ainda"
             action={!showForm && (
               <button type="button" className="ghost write-action" onClick={openNewCategory}>Criar primeira categoria</button>

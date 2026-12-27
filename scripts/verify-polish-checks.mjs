@@ -125,7 +125,7 @@ export async function verifyPolish({ page, nav, assert, dir, results }) {
   await performance.locator('.monthly-close-empty').waitFor();
   const performanceHeight=await performance.evaluate(n=>n.getBoundingClientRect().height);
   assert(performanceHeight<300,'Empty performance panel stretched: '+performanceHeight);
-  const monthlyContrast=await contrastOf(page.locator('.monthly-ai-copy > p, .monthly-ai-empty, .monthly-ai-side span, .monthly-ai-side small, .monthly-ai-side strong'));
+  const monthlyContrast=await contrastOf(page.locator('.monthly-ai .panel-header p, .monthly-ai-empty'));
   assert(monthlyContrast.every(ratio=>ratio>=4.5),JSON.stringify(monthlyContrast));
   const dreFont=await page.locator('.monthly-dre-row > span, .monthly-dre-row > strong').evaluateAll(nodes=>nodes.map(n=>parseFloat(getComputedStyle(n).fontSize)));
   assert(dreFont.every(font=>font>=13));

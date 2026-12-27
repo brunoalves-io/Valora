@@ -223,11 +223,7 @@ export function CostCentersPage() {
           <div className="form-section">
             <div className="form-section-heading">
               <h2>{editingId ? "Editar centro de custo" : "Novo centro de custo"}</h2>
-              <p>
-                {editingId
-                  ? "Atualize o nome ou a descrição deste centro de custo."
-                  : "Ex.: Administrativo, Marketing ou Loteamento A."}
-              </p>
+              {!editingId && <p>Ex.: Administrativo, Marketing ou Loteamento A.</p>}
             </div>
             <div className="form-grid">
               <label className="col-5">
@@ -259,7 +255,6 @@ export function CostCentersPage() {
           <LoadErrorState title="Não foi possível carregar os centros de custo" message={error} onRetry={() => void load()} />
         ) : items.length === 0 ? (
           <EmptyState
-            icon="pie"
             title="Nenhum centro de custo ainda"
             action={!showForm && (
               <button type="button" className="ghost write-action" onClick={openNewCostCenter}>Criar primeiro centro</button>

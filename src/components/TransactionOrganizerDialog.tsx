@@ -480,7 +480,6 @@ export function TransactionOrganizerDialog({
               <div className="dialog-section-heading">
                 <div>
                   <h3 id="organizer-tags-title">Tags</h3>
-                  <p>Classificações reutilizáveis para localizar e agrupar lançamentos.</p>
                 </div>
                 {selectedTags.length > 0 && (
                   <span>{plural(selectedTags.length, "selecionada", "selecionadas")}</span>

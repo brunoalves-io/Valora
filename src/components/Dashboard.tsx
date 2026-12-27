@@ -474,7 +474,6 @@ export function Dashboard({
       ) : nothingYet ? (
         <section className="panel">
           <EmptyState
-            icon="wallet"
             title="Nenhuma conta ativa nesta empresa"
             action={
               <button type="button" className="primary write-action" onClick={() => onNavigate("accounts")}>
@@ -682,8 +681,11 @@ export function Dashboard({
 
                   {(executive.overdue.receivable > 0 || executive.overdue.payable > 0) && (
                     <p className="dash-note">
-                      Em atraso: {money.format(executive.overdue.receivable)} a receber e{" "}
-                      {money.format(executive.overdue.payable)} a pagar. Esses valores não entram no saldo previsto.
+                      Em atraso, fora do saldo previsto:{" "}
+                      {[
+                        executive.overdue.payable > 0 && `${money.format(executive.overdue.payable)} a pagar`,
+                        executive.overdue.receivable > 0 && `${money.format(executive.overdue.receivable)} a receber`,
+                      ].filter(Boolean).join(" e ")}.
                     </p>
                   )}
                 </div>

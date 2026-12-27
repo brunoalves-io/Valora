@@ -610,18 +610,9 @@ input.switch:disabled { opacity: .55; }
 }
 .empty-state > strong { color: var(--valora-text-strong); font-size: var(--valora-text-lead); }
 .empty-state > :is(p, span:not(.empty-state-icon)) { max-width: 30rem; font-size: var(--valora-text-body); text-wrap: pretty; }
-.empty-state-icon {
-  display: grid;
-  place-items: center;
-  width: 3rem;
-  height: 3rem;
-  margin-block-end: var(--valora-space-3);
-  border-radius: var(--valora-radius-lg);
-  background: var(--valora-surface-sunken);
-  color: var(--valora-muted);
-}
+/* Only a failed reading has a symbol; an empty list says it in words. */
+.empty-state-icon { display: grid; margin-block-end: var(--valora-space-2); color: var(--valora-danger); }
 .empty-state-icon svg { width: 1.5rem; height: 1.5rem; }
-.empty-state--error .empty-state-icon { background: var(--valora-danger-soft); color: var(--valora-danger); }
 .empty-state-action { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--valora-space-2); margin-block-start: var(--valora-space-4); }
 .empty-inline { padding: var(--valora-space-3) 0; color: var(--valora-muted); font-size: var(--valora-text-body); }
 
@@ -751,40 +742,11 @@ input.switch:disabled { opacity: .55; }
 @media (min-width: 760px) { .dialog-table { overflow: visible; } }
 
 .confirm-dialog { --size: 28rem; overflow-y: auto; }
-.confirm-dialog-content {
-  display: grid;
-  grid-template-columns: 2.5rem minmax(0, 1fr);
-  gap: var(--valora-space-4);
-  padding: var(--valora-space-6) var(--valora-space-6) var(--valora-space-4);
-}
-.confirm-dialog-icon {
-  display: grid;
-  place-items: center;
-  width: 2.5rem;
-  height: 2.5rem;
-  border-radius: var(--valora-radius-md);
-}
-.confirm-dialog-icon svg { width: 1.5rem; height: 1.5rem; }
-.confirm-dialog-icon--danger { background-color: var(--valora-danger-soft); color: var(--valora-danger); }
-.confirm-dialog-icon--primary { background-color: var(--valora-success-soft); color: var(--valora-success); }
-.confirm-dialog-copy { display: grid; align-content: center; gap: var(--valora-space-1); min-height: 2.5rem; }
+.confirm-dialog-content { padding: var(--valora-space-6) var(--valora-space-6) var(--valora-space-4); }
+.confirm-dialog-copy { display: grid; gap: var(--valora-space-1); }
 .confirm-dialog-copy p { color: var(--valora-text); font-size: var(--valora-text-body); overflow-wrap: anywhere; }
 .confirm-dialog-details { margin: 0 var(--valora-space-6) var(--valora-space-4); }
-.confirm-dialog-warning {
-  display: grid;
-  grid-template-columns: 1.125rem minmax(0, 1fr);
-  gap: var(--valora-space-2);
-  margin: 0 var(--valora-space-6) var(--valora-space-2);
-  padding: var(--valora-space-3);
-  border-radius: var(--valora-radius-sm);
-  background-color: var(--valora-surface-sunken);
-  color: var(--valora-text);
-  font-size: var(--valora-text-small);
-  line-height: 1.45;
-}
-.confirm-dialog-warning--no-icon { grid-template-columns: minmax(0, 1fr); }
-.confirm-dialog-warning > span { color: var(--valora-muted); }
-.confirm-dialog-warning svg { display: block; width: 1.125rem; height: 1.125rem; }
+.confirm-dialog-warning { margin: 0 var(--valora-space-6) var(--valora-space-2); color: var(--valora-text); text-wrap: pretty; }
 .confirm-dialog-actions {
   display: flex;
   flex-wrap: wrap;
@@ -793,9 +755,9 @@ input.switch:disabled { opacity: .55; }
   padding: var(--valora-space-3) var(--valora-space-6) var(--valora-space-6);
 }
 @media (max-height: 420px), (max-width: 420px) {
-  .confirm-dialog-content { gap: var(--valora-space-3); padding: var(--valora-space-3) var(--valora-space-4) var(--valora-space-2); }
+  .confirm-dialog-content { padding: var(--valora-space-3) var(--valora-space-4) var(--valora-space-2); }
   .confirm-dialog-details { margin: 0 var(--valora-space-4) var(--valora-space-2); }
-  .confirm-dialog-warning { margin-inline: var(--valora-space-4); padding: var(--valora-space-2) var(--valora-space-3); }
+  .confirm-dialog-warning { margin-inline: var(--valora-space-4); }
   .confirm-dialog-actions { padding: var(--valora-space-2) var(--valora-space-4) var(--valora-space-3); }
   .dialog-header { padding: var(--valora-space-3) var(--valora-space-3) var(--valora-space-2) var(--valora-space-4); }
   .dialog-body { padding-inline: var(--valora-space-4); padding-block-end: var(--valora-space-4); }

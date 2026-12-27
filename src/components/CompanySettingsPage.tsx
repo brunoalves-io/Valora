@@ -1,11 +1,11 @@
 // TSX · CompanySettingsPage.tsx · company record, contact, address and logo · React
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useCompany } from "../contexts/CompanyContext";
 import { supabase } from "../lib/supabase";
 import { AppearanceSettings } from "./AppearanceSettings";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { InterfaceIcon } from "./InterfaceIcon";
-import { Badge, LoadErrorState, LoadingState, Meter, Notice, PageHeader } from "./ui";
+import { LoadErrorState, LoadingState, Notice, PageHeader } from "./ui";
 
 type CompanySettings = {
   name: string;
@@ -174,23 +174,6 @@ export function CompanySettingsPage() {
 
     void load();
   }, [activeCompany?.id, attempt]);
-
-  const completeness = useMemo(() => {
-    const fields = [
-      form.name,
-      form.legal_name,
-      form.tax_id,
-      form.email,
-      form.phone,
-      form.whatsapp,
-      form.address_street,
-      form.address_city,
-      form.address_state,
-      form.postal_code,
-    ];
-    const filled = fields.filter((value) => value.trim().length > 0).length;
-    return Math.round((filled / fields.length) * 100);
-  }, [form]);
 
   function update<K extends keyof CompanySettings>(
     field: K,
@@ -363,19 +346,7 @@ export function CompanySettingsPage() {
 
   const header = (
     <>
-      <PageHeader
-        title="Configurações da empresa"
-        actions={!loading && !loadFailed && (
-          completeness === 100 ? (
-            <Badge tone="success">Cadastro completo</Badge>
-          ) : (
-            <div className="completeness">
-              <span>Cadastro {completeness}% preenchido</span>
-              <Meter label="Cadastro preenchido" value={completeness} />
-            </div>
-          )
-        )}
-      />
+      <PageHeader title="Configurações da empresa" />
       <AppearanceSettings />
     </>
   );

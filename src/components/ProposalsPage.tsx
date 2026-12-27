@@ -788,16 +788,12 @@ export function ProposalsPage() {
         }
       />
 
-      {!loading && !loadFailed && (
+      {!loading && !loadFailed && proposals.length > 0 && (
         <MetricStrip label="Resumo das propostas">
           <Metric label="Total de propostas" value={summary.total} note={`${summary.open} em aberto`} />
-          <Metric label="Aprovadas" value={money.format(summary.approvedValue)} note="Valor aprovado" />
-          <Metric label="Emitidas no mês" value={money.format(summary.monthValue)} note="Volume comercial" />
-          <Metric
-            label="Viraram conta a receber"
-            value={convertedCount}
-            note={convertedCount ? "Cobrança já lançada" : "Nenhuma até agora"}
-          />
+          <Metric label="Aprovadas" value={money.format(summary.approvedValue)} />
+          <Metric label="Emitidas no mês" value={money.format(summary.monthValue)} />
+          <Metric label="Viraram conta a receber" value={convertedCount} />
         </MetricStrip>
       )}
 
@@ -806,11 +802,7 @@ export function ProposalsPage() {
           <div className="form-section">
             <div className="form-section-heading">
               <h2>{editingId ? "Editar proposta" : "Nova proposta"}</h2>
-              <p>
-                {editingId
-                  ? "Atualize dados e itens. O número e o histórico da proposta são preservados."
-                  : "Monte os itens e o Valora calcula o total automaticamente."}
-              </p>
+              {editingId && <p>O número e o histórico da proposta são preservados.</p>}
             </div>
             <div className="form-grid">
               <label className="col-7">
@@ -1022,7 +1014,6 @@ export function ProposalsPage() {
           <LoadErrorState title="Não foi possível carregar as propostas" message={error} onRetry={() => void load()} />
         ) : proposals.length === 0 ? (
           <EmptyState
-            icon="document"
             title="Nenhuma proposta ainda"
             action={!showForm && (
               <button type="button" className="ghost write-action" onClick={openNewProposal}>
@@ -1034,7 +1025,6 @@ export function ProposalsPage() {
           </EmptyState>
         ) : visibleProposals.length === 0 ? (
           <EmptyState
-            icon="search"
             title="Nada encontrado com estes filtros"
             action={
               <button type="button" className="ghost" onClick={() => { setFilter("all"); setQuery(""); }}>

@@ -632,7 +632,6 @@ export function AlertsPage({
         ) : filteredAlerts.length === 0 ? (
           listedAlerts.length === 0 ? (
             <EmptyState
-              icon="bell"
               title="Nenhum alerta na lista"
               action={
                 dismissedCount > 0 && (
@@ -654,7 +653,6 @@ export function AlertsPage({
             </EmptyState>
           ) : (
             <EmptyState
-              icon="check"
               title="Nenhum alerta neste filtro"
               action={<button type="button" className="ghost" onClick={() => setFilter("all")}>Mostrar todos</button>}
             >
