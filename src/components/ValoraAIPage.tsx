@@ -57,11 +57,21 @@ type NamedItem = {
 };
 
 const suggestions = [
-  { kind: "Análise", icon: "sparkle", text: "Analise em poucos pontos o caixa, o mês e o planejamento da empresa" },
-  { kind: "Consulta", icon: "chart", text: "Quanto gastei com alimentação nos últimos 90 dias?" },
-  { kind: "Lançamento", icon: "transactions", text: "Paguei R$ 189,90 de internet hoje pelo Nubank" },
-  { kind: "Conta a pagar", icon: "payable", text: "Crie uma conta a pagar de R$ 780 para sexta-feira" },
-  { kind: "Recorrência", icon: "repeat", text: "Cadastre uma despesa mensal de R$ 99 com software" },
+  {
+    title: "Perguntar",
+    items: [
+      { icon: "wallet", text: "Analise em poucos pontos o caixa, o mês e o planejamento da empresa" },
+      { icon: "chart", text: "Quanto gastei com alimentação nos últimos 90 dias?" },
+    ],
+  },
+  {
+    title: "Registrar",
+    items: [
+      { icon: "transactions", text: "Paguei R$ 189,90 de internet hoje pelo Nubank" },
+      { icon: "payable", text: "Crie uma conta a pagar de R$ 780 para sexta-feira" },
+      { icon: "repeat", text: "Cadastre uma despesa mensal de R$ 99 com software" },
+    ],
+  },
 ] as const;
 
 const actionStatusTone: Record<AIActionStatus, BadgeTone> = {
@@ -745,16 +755,11 @@ export function ValoraAIPage() {
         </aside>
 
         <section className="ai-chat" aria-label="Conversa atual">
-          <header className="ai-chat-topbar">
-            <h2>
-              {activeConversationId
-                ? conversationMap.get(activeConversationId)?.title ?? "Conversa"
-                : "Nova conversa"}
-            </h2>
-            <span title="As respostas usam somente os dados desta empresa">
-              <InterfaceIcon name="shield" /> Dados da empresa
-            </span>
-          </header>
+          {activeConversationId && (
+            <header className="ai-chat-topbar">
+              <h2>{conversationMap.get(activeConversationId)?.title ?? "Conversa"}</h2>
+            </header>
+          )}
 
           {pendingElsewhere.length > 0 && historyView !== "actions" && (
             <div className="ai-pending">
@@ -787,22 +792,24 @@ export function ValoraAIPage() {
                 />
               ) : !hasMessages ? (
                 <div className="ai-welcome">
-                  <div className="ai-mark" aria-hidden="true"><InterfaceIcon name="sparkle" /></div>
                   <h2>O que você quer saber ou registrar?</h2>
+                  <p>As respostas usam somente os dados desta empresa.</p>
 
-                  <div className="ai-suggestions">
-                    {suggestions.map((suggestion) => (
-                      <button
-                        type="button"
-                        key={suggestion.text}
-                        onClick={() => void ask(suggestion.text)}
-                        disabled={sending}
-                      >
-                        <span><InterfaceIcon name={suggestion.icon} /> {suggestion.kind}</span>
-                        <strong>{suggestion.text}</strong>
-                      </button>
-                    ))}
-                  </div>
+                  {suggestions.map((group) => (
+                    <section className="ai-suggestions" key={group.title}>
+                      <h3>{group.title}</h3>
+                      <ul>
+                        {group.items.map((suggestion) => (
+                          <li key={suggestion.text}>
+                            <button type="button" onClick={() => void ask(suggestion.text)} disabled={sending}>
+                              <InterfaceIcon name={suggestion.icon} />
+                              <span>{suggestion.text}</span>
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    </section>
+                  ))}
                 </div>
               ) : (
                 messages.map((message) => {
@@ -826,19 +833,12 @@ export function ValoraAIPage() {
                     typeof message.metadata?.action_error === "string"
                       ? message.metadata.action_error
                       : "";
-                  const isAction = Boolean(action && actionId && actionStatus);
 
                   return (
                     <article className={"ai-message " + message.role} key={message.id}>
-                      {message.role === "assistant" && (
-                        <div className="ai-mark" aria-hidden="true"><InterfaceIcon name="sparkle" /></div>
-                      )}
                       <div className="ai-message-body">
                         <div className="ai-message-author">
                           <strong>{message.role === "user" ? "Você" : "Valora IA"}</strong>
-                          {message.role === "assistant" && (
-                            <span>{isAction ? "Proposta de ação" : "Resposta"}</span>
-                          )}
                           <time dateTime={message.created_at}>{formatTime(message.created_at)}</time>
                         </div>
                         <div className="ai-message-content">{message.content}</div>
@@ -870,11 +870,10 @@ export function ValoraAIPage() {
 
               {sending && (
                 <article className="ai-message assistant">
-                  <div className="ai-mark" aria-hidden="true"><InterfaceIcon name="sparkle" /></div>
                   <div className="ai-message-body">
                     <div className="ai-message-author"><strong>Valora IA</strong></div>
                     <p className="ai-thinking">
-                      <span aria-hidden="true"><i /><i /><i /></span>
+                      <span className="spinner" aria-hidden="true" />
                       Analisando os dados financeiros
                     </p>
                   </div>

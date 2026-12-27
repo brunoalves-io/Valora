@@ -412,6 +412,21 @@ salvo: o formulário recebe o que é novo, mantém o que a pessoa mudou, e ela c
 novo. Uma proposta que mudou, nela ou nos itens, precisa ser aberta de novo, porque o total dela
 é o deles.
 
+### Telas de entrada
+
+Login, escolha da empresa e primeiro acesso usam `EntryLayout`: uma coluna, com a marca, uma
+pergunta por vez num quadro e, abaixo dele, `notes` com o que vale saber naquele momento. Quem
+chega aqui já tem o programa: nada de frase de venda nem lista de recursos.
+
+### Valora IA
+
+- A conversa vazia é uma pergunta e duas listas de exemplos, "Perguntar" e "Registrar". Tocar
+  num exemplo envia. Sem ícone grande, sem cartões e sem barra de título: o título só aparece
+  quando há uma conversa aberta.
+- A resposta é texto na página, sem avatar nem balão; o que a pessoa escreveu fica à direita,
+  num fundo leve. Só uma ação proposta ganha moldura.
+- A espera usa o mesmo `.spinner` do resto do programa.
+
 ### Extrato do banco
 
 `lib/statementImport.ts` lê o que os bancos exportam: data com ou sem o ano, o sinal antes ou

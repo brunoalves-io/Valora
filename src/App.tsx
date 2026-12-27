@@ -117,9 +117,7 @@ const adminNavSection: NavSection<Page> = {
 function MissingConfiguration() {
   return (
     <EntryLayout
-      headline="Falta pouco para abrir o Valora."
-      description="Esta instalação ainda não sabe em qual banco de dados guardar as informações."
-      points={[
+      notes={[
         { icon: "lock", text: "As chaves ficam somente neste computador" },
         { icon: "document", text: "O passo a passo completo está no README do projeto" },
       ]}

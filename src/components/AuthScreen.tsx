@@ -5,12 +5,6 @@ import { EntryHeading, EntryLayout } from "./EntryLayout";
 import { StatusIcon } from "./StatusIcon";
 import { Notice } from "./ui";
 
-const points = [
-  { icon: "wallet", text: "Caixa, contas a pagar e a receber em dia" },
-  { icon: "reconcile", text: "Extrato do banco conferido com os seus lançamentos" },
-  { icon: "chart", text: "Orçamento, fechamento e relatórios prontos para decidir" },
-] as const;
-
 function translateAuthError(error: unknown) {
   const raw = error instanceof Error ? error.message : "";
   const message = raw.toLowerCase();
@@ -143,11 +137,7 @@ export function AuthScreen() {
   }
 
   return (
-    <EntryLayout
-      headline="Veja o negócio inteiro sem caçar números em planilhas."
-      description="O financeiro da empresa em um só lugar, do lançamento ao fechamento do mês."
-      points={points}
-    >
+    <EntryLayout>
       <form className="entry-form" onSubmit={submit}>
         <EntryHeading title={isLogin ? "Entrar no Valora" : "Criar sua conta"}>
           {isLogin

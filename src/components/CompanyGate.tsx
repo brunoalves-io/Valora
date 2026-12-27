@@ -267,9 +267,7 @@ export function CompanyGate({ children }: { children: ReactNode }) {
   if (!companies) {
     return (
       <EntryLayout
-        headline="Seus dados continuam guardados."
-        description="Eles ficam no servidor, e não neste computador. Por isso o Valora precisa da internet para abrir."
-        points={[
+        notes={[
           { icon: "lock", text: "Uma falha ao abrir não apaga nem muda nada" },
           { icon: "repeat", text: "Quando der certo, você volta para a última empresa usada" },
         ]}
@@ -295,9 +293,7 @@ export function CompanyGate({ children }: { children: ReactNode }) {
   if (companies.length > 0 && !onboardingActive && !activeCompany) {
     return (
       <EntryLayout
-        headline="Cada empresa com o seu próprio financeiro."
-        description="Lançamentos, equipe e relatórios de uma empresa nunca se misturam com os de outra."
-        points={[
+        notes={[
           { icon: "repeat", text: "Troque de empresa quando quiser, pelo menu lateral" },
           { icon: "people", text: "O que você pode fazer depende do seu papel em cada uma" },
         ]}
@@ -331,9 +327,7 @@ export function CompanyGate({ children }: { children: ReactNode }) {
   return (
     <EntryLayout
       wide
-      headline="Vamos deixar sua empresa pronta."
-      description="Três passos rápidos e você já pode registrar o primeiro lançamento."
-      points={[
+      notes={[
         { icon: "lock", text: "Seus dados ficam separados por empresa" },
         { icon: "shield", text: "Você será o Líder da empresa criada" },
         { icon: "settings", text: "Tudo pode ser ajustado depois" },

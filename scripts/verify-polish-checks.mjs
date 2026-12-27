@@ -80,8 +80,7 @@ export async function verifyPolish({ page, nav, assert, dir, results }) {
     await page.getByRole('button',{name:'Conversas',exact:true}).click();
     const heights=await page.locator('.ai-suggestions button').evaluateAll(nodes=>nodes.map(n=>n.getBoundingClientRect().height));
     assert.equal(heights.length,5);
-    const pairs=heights.slice(1); // the first one, the analysis, has a row of its own
-    assert(Math.max(...pairs)-Math.min(...pairs)<1,'Unequal suggestion heights');
+    assert(Math.max(...heights)-Math.min(...heights)<1,'Unequal suggestion heights');
     if(width>=1280) {
       const composer=await page.locator('.ai-composer').boundingBox();
       assert(composer && composer.y+composer.height<=height,'Desktop composer clipped');
