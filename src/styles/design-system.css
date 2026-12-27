@@ -10,6 +10,7 @@
   --valora-chart-expense: #64748b;
   --valora-chart-balance: #3b6ea8;
   --valora-chart-reference: #7f8da1;
+  --valora-chart-zero: #b4bfcc;
   --valora-sidebar: #101a2b;
 
   /* Accent: the brand green deep enough for white text (5.3:1) */
@@ -19,6 +20,10 @@
   --valora-on-primary: #ffffff;
   --valora-primary-soft: #e9f5ef;
   --valora-primary-ink: #176849;
+  --valora-primary-ink-hover: #14593d;
+  --valora-accent: #1d7a55;                  /* the same green where it is a line, a symbol or a small mark, not a button */
+  --valora-on-accent: #ffffff;
+  --valora-accent-tint: rgb(29 122 85 / 8%);
 
   /* Neutral surfaces: canvas → surface → raised */
   --valora-bg: #eff1f4;
@@ -27,6 +32,15 @@
   --valora-surface-sunken: #eff1f4;
   --valora-surface-hover: #f5f7f9;
   --valora-surface-selected: #eef6f2;
+  --valora-raised: #ffffff;                  /* what floats: section 6 hands these to the pieces inside it */
+  --valora-raised-soft: #f9fafb;
+  --valora-raised-sunken: #eff1f4;
+  --valora-raised-hover: #f5f7f9;
+  --valora-raised-border: #e1e5eb;
+  --valora-raised-border-subtle: #ebeef2;
+  --valora-raised-skeleton: #e9ecf0;
+  --valora-raised-skeleton-glow: #f3f5f7;
+  --valora-ink: 15 27 45;                    /* for a light tint of any strength: rgb(var(--valora-ink) / 7%) */
   --valora-fill: rgb(15 27 45 / 6%);         /* secondary buttons, the search box, a row under the pointer */
   --valora-fill-hover: rgb(15 27 45 / 10%);
   --valora-fill-pressed: rgb(15 27 45 / 14%);
@@ -34,23 +48,45 @@
   --valora-border-subtle: #ebeef2;
   --valora-border-strong: #c9d1db;
   --valora-border-control: #8492a5;
+  --valora-track: #e7ebf0;                   /* a choice between a few options, and the piece that slides on it */
+  --valora-piece: #ffffff;
+  --valora-piece-shadow: 0 0 0 .5px rgb(15 27 45 / 9%), 0 1px 2px rgb(15 27 45 / 10%), 0 3px 8px rgb(15 27 45 / 9%);
+  --valora-bar-track: #e6e9ee;
+  --valora-bar-track-soft: #edf0f3;
+  --valora-skeleton: #e9ecf0;
+  --valora-skeleton-glow: #f3f5f7;
+  --valora-edge: rgb(15 27 45 / 14%);        /* the side of a table that goes on */
+  --valora-avatar: var(--valora-sidebar);
 
   /* Text */
   --valora-text-strong: #0f1b2d;
   --valora-text: #243145;
   --valora-muted: #505d70;
   --valora-muted-soft: #5a677a;
+  --valora-disabled: #a7b0bd;
 
   /* Meaning */
   --valora-success: #1d7a55;
   --valora-success-soft: #e9f5ef;
+  --valora-success-line: #c5e3d5;
+  --valora-success-bar: #2b8f66;
   --valora-warning: #8a5a0b;
+  --valora-warning-ink: #6f4806;
+  --valora-warning-symbol: #a96d0d;
   --valora-warning-fill: #d29a2f;
   --valora-warning-soft: #fcf4e3;
+  --valora-warning-line: #eddcb4;
   --valora-danger: #a82f41;
   --valora-danger-soft: #fcf0f2;
+  --valora-danger-line: #f0cdd3;
+  --valora-danger-bar: #bf4456;
+  --valora-danger-fill: #a82f41;
+  --valora-danger-fill-hover: #8e2334;
+  --valora-danger-fill-pressed: #7a1c2b;
   --valora-info: #2f5f88;
   --valora-info-soft: #edf3f9;
+  --valora-info-line: #cfdfec;
+  --valora-neutral-bar: #64748b;
   --valora-income: #176849;
   --valora-expense: var(--valora-text-strong); /* spending is not a problem: the minus sign tells it, red is kept for what went wrong */
 
@@ -107,6 +143,9 @@
 
   --valora-check-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='m3 8.5 3.25 3.25L13 5' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
 
+  --valora-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23526074' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6.25 4 4 4-4'/%3E%3C/svg%3E");
+  --valora-calendar: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23526074' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6.5 5.5h11A2.5 2.5 0 0 1 20 8v9.5a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 17.5V8a2.5 2.5 0 0 1 2.5-2.5ZM8 3.75v3.5M16 3.75v3.5M4 10h16'/%3E%3C/svg%3E");
+
   /* Motion */
   --valora-duration-fast: 110ms;
   --valora-duration: 170ms;
@@ -130,14 +169,38 @@
   }
 }
 
-/* Opt-in dark tokens for shared controls; there is no automatic dark mode yet. */
+/* Dark: the same names, other values. src/lib/theme.ts turns it on, from the choice in Configurações or from
+   Windows. Depth comes from lighter surfaces, canvas → surface → raised, not from shadow. Brand, buttons, sizes
+   and shapes stay as they are. */
 :root[data-valora-theme="dark"] {
-  --valora-bg: #101a2b;
-  --valora-surface: #17253a;
-  --valora-surface-soft: #1b2b43;
-  --valora-surface-sunken: #132037;
-  --valora-surface-hover: #24364e;
+  --valora-chart-income: #3fb286;
+  --valora-chart-expense: #71829a;  /* darker than the green, so the bars differ without the colour too */
+  --valora-chart-balance: #6ea3df;
+  --valora-chart-reference: #8090a6;
+  --valora-chart-zero: #5b6d86;
+
+  --valora-primary-soft: #183d34;
+  --valora-primary-ink: #83dfb4;
+  --valora-primary-ink-hover: #a9ecd0;
+  --valora-accent: #49c390;
+  --valora-on-accent: #0f1825;
+  --valora-accent-tint: rgb(73 195 144 / 14%);
+
+  --valora-bg: #0f1825;
+  --valora-surface: #1a2738;
+  --valora-surface-soft: #1f2d40;
+  --valora-surface-sunken: #121c2a;
+  --valora-surface-hover: #24344a;
   --valora-surface-selected: #1c3a38;
+  --valora-raised: #223247;
+  --valora-raised-soft: #283a51;
+  --valora-raised-sunken: #1a2738;
+  --valora-raised-hover: #2d4059;
+  --valora-raised-border: #42546d;
+  --valora-raised-border-subtle: #36475e;
+  --valora-raised-skeleton: #30435b;
+  --valora-raised-skeleton-glow: #3d526d;
+  --valora-ink: 255 255 255;
   --valora-fill: rgb(255 255 255 / 8%);
   --valora-fill-hover: rgb(255 255 255 / 13%);
   --valora-fill-pressed: rgb(255 255 255 / 18%);
@@ -145,22 +208,48 @@
   --valora-border-subtle: #2a3a51;
   --valora-border-strong: #4d607a;
   --valora-border-control: #8194ad;
+  --valora-track: rgb(255 255 255 / 8%);
+  --valora-piece: rgb(255 255 255 / 16%);
+  --valora-piece-shadow: none;
+  --valora-bar-track: rgb(255 255 255 / 14%);
+  --valora-bar-track-soft: rgb(255 255 255 / 10%);
+  --valora-skeleton: #26364b;
+  --valora-skeleton-glow: #30435b;
+  --valora-edge: rgb(0 0 0 / 45%);
+  --valora-avatar: #33445a;
+
   --valora-text-strong: #f5f8fc;
   --valora-text: #e5ecf4;
-  --valora-muted: #bdc9d8;
-  --valora-muted-soft: #aabace;
-  --valora-primary-soft: #183d34;
-  --valora-primary-ink: #83dfb4;
+  --valora-muted: #b3c0d0;
+  --valora-muted-soft: #a3b2c5;
+  --valora-disabled: #66788f;
+
   --valora-success: #83dfb4;
   --valora-success-soft: #183d34;
+  --valora-success-line: #2b5c4c;
+  --valora-success-bar: #3fb286;
   --valora-warning: #f1cc80;
-  --valora-warning-soft: #382f23;
+  --valora-warning-ink: #f1cc80;
+  --valora-warning-symbol: #e0ab4a;
+  --valora-warning-soft: #3a3125;
+  --valora-warning-line: #5f4f2e;
   --valora-danger: #ff9cab;
   --valora-danger-soft: #402432;
+  --valora-danger-line: #6d3b4a;
+  --valora-danger-bar: #e8708a;
   --valora-info: #a5cee9;
   --valora-info-soft: #20354b;
+  --valora-info-line: #365572;
+  --valora-neutral-bar: #8fa0b6;
   --valora-income: #83dfb4;
+
+  --valora-shadow-xs: 0 1px 2px rgb(0 0 0 / 24%);
+  --valora-shadow-md: 0 1px 3px rgb(0 0 0 / 30%), 0 10px 28px rgb(0 0 0 / 38%);
+  --valora-shadow-lg: 0 2px 6px rgb(0 0 0 / 30%), 0 28px 64px rgb(0 0 0 / 55%);
+  --valora-overlay: rgb(4 9 16 / 62%);
   --valora-focus-color: #49c390;
+  --valora-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23b3c0d0' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6.25 4 4 4-4'/%3E%3C/svg%3E");
+  --valora-calendar: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23b3c0d0' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6.5 5.5h11A2.5 2.5 0 0 1 20 8v9.5a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 17.5V8a2.5 2.5 0 0 1 2.5-2.5ZM8 3.75v3.5M16 3.75v3.5M4 10h16'/%3E%3C/svg%3E");
   color-scheme: dark;
 }
 
@@ -213,11 +302,11 @@ button.ghost:hover:not(:disabled), .confirm-dialog-cancel:hover:not(:disabled) {
 button.ghost:active:not(:disabled), .confirm-dialog-cancel:active:not(:disabled) { background-color: var(--valora-fill-pressed); }
 
 .confirm-dialog-confirm--danger {
-  background-color: #a82f41;
-  color: #ffffff;
+  background-color: var(--valora-danger-fill);
+  color: var(--valora-on-primary);
 }
-.confirm-dialog-confirm--danger:hover:not(:disabled) { background-color: #8e2334; }
-.confirm-dialog-confirm--danger:active:not(:disabled) { background-color: #7a1c2b; }
+.confirm-dialog-confirm--danger:hover:not(:disabled) { background-color: var(--valora-danger-fill-hover); }
+.confirm-dialog-confirm--danger:active:not(:disabled) { background-color: var(--valora-danger-fill-pressed); }
 
 /* Unavailable looks unavailable: no faded brand colour that still invites a click. */
 button.primary:disabled, .confirm-dialog-confirm:disabled,
@@ -231,8 +320,8 @@ button.primary[aria-busy="true"], .confirm-dialog-confirm--primary[aria-busy="tr
   color: var(--valora-on-primary);
 }
 .confirm-dialog-confirm--danger[aria-busy="true"] {
-  background-color: #a82f41;
-  color: #ffffff;
+  background-color: var(--valora-danger-fill);
+  color: var(--valora-on-primary);
 }
 button[aria-busy="true"] { cursor: progress; }
 button[aria-busy="true"]::before, .spinner {
@@ -264,11 +353,11 @@ button.table-action, button.text-button {
 }
 button.text-button { color: var(--valora-primary-ink); font-weight: var(--valora-weight-semibold); }
 button.table-action:hover:not(:disabled), button.text-button:hover:not(:disabled) {
-  background-color: rgb(15 27 45 / 6%);
+  background-color: rgb(var(--valora-ink) / 6%);
   color: var(--valora-text-strong);
 }
-button.text-button:hover:not(:disabled) { background-color: var(--valora-primary-soft); color: var(--valora-primary-pressed); }
-button.table-action:active:not(:disabled), button.text-button:active:not(:disabled) { background-color: rgb(15 27 45 / 10%); }
+button.text-button:hover:not(:disabled) { background-color: var(--valora-primary-soft); color: var(--valora-primary-ink-hover); }
+button.table-action:active:not(:disabled), button.text-button:active:not(:disabled) { background-color: rgb(var(--valora-ink) / 10%); }
 button.table-action.danger:hover:not(:disabled), button.table-action.danger:focus-visible {
   background-color: var(--valora-danger-soft);
   color: var(--valora-danger);
@@ -285,8 +374,8 @@ button.icon-button {
   color: var(--valora-muted);
   transition: background-color var(--valora-duration-fast) var(--valora-ease), color var(--valora-duration-fast) var(--valora-ease);
 }
-button.icon-button:hover:not(:disabled) { background-color: rgb(15 27 45 / 7%); color: var(--valora-text-strong); }
-button.icon-button:active:not(:disabled) { background-color: rgb(15 27 45 / 12%); }
+button.icon-button:hover:not(:disabled) { background-color: rgb(var(--valora-ink) / 7%); color: var(--valora-text-strong); }
+button.icon-button:active:not(:disabled) { background-color: rgb(var(--valora-ink) / 12%); }
 button.icon-button:disabled { opacity: .45; }
 button.icon-button[aria-busy="true"] > .icon { display: none; }
 
@@ -323,7 +412,7 @@ button.icon-button[aria-busy="true"] > .icon { display: none; }
 :where(select) {
   padding-inline-end: 2.25rem;
   appearance: none;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23526074' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6.25 4 4 4-4'/%3E%3C/svg%3E");
+  background-image: var(--valora-chevron);
   background-position: right .75rem center;
   background-size: 1rem;
   background-repeat: no-repeat;
@@ -346,6 +435,14 @@ button.icon-button[aria-busy="true"] > .icon { display: none; }
   }
   select::picker-icon { content: ""; position: absolute; inset: calc(50% + .5lh) 0 0; background-color: inherit; }
   ::picker(select) {
+    --valora-surface: var(--valora-raised);
+    --valora-surface-soft: var(--valora-raised-soft);
+    --valora-surface-sunken: var(--valora-raised-sunken);
+    --valora-surface-hover: var(--valora-raised-hover);
+    --valora-border: var(--valora-raised-border);
+    --valora-border-subtle: var(--valora-raised-border-subtle);
+    --valora-skeleton: var(--valora-raised-skeleton);
+    --valora-skeleton-glow: var(--valora-raised-skeleton-glow);
     min-width: anchor-size(width);
     max-width: min(32rem, calc(100vw - 2rem));
     /* Below the field when it fits there, above it otherwise; never taller than the larger side. */
@@ -373,10 +470,10 @@ button.icon-button[aria-busy="true"] > .icon { display: none; }
     line-height: 1.4;
     white-space: normal;
   }
-  select option:is(:hover, :focus-visible):not(:disabled) { outline: none; background-color: rgb(15 27 45 / 7%); color: var(--valora-text-strong); }
+  select option:is(:hover, :focus-visible):not(:disabled) { outline: none; background-color: rgb(var(--valora-ink) / 7%); color: var(--valora-text-strong); }
   select option:checked { color: var(--valora-text-strong); font-weight: var(--valora-weight-semibold); }
   select option:disabled { color: var(--valora-muted-soft); }
-  select option::checkmark { flex: none; width: 1rem; height: 1rem; background: currentColor; mask: var(--valora-check-mask) center / contain no-repeat; content: ""; color: var(--valora-primary); }
+  select option::checkmark { flex: none; width: 1rem; height: 1rem; background: currentColor; mask: var(--valora-check-mask) center / contain no-repeat; content: ""; color: var(--valora-accent); }
 }
 :where(input, select, textarea):hover:not(:disabled, :focus) { border-color: var(--valora-muted); }
 :is(input:not([type="checkbox"], [type="radio"], [type="file"], [type="range"]), select, textarea):focus {
@@ -397,7 +494,7 @@ button.icon-button[aria-busy="true"] > .icon { display: none; }
   flex: none;
   width: 1.125rem;
   height: 1.125rem;
-  accent-color: var(--valora-primary);
+  accent-color: var(--valora-accent);
   cursor: pointer;
 }
 input[type="search"]::-webkit-search-cancel-button { display: none; }
@@ -468,8 +565,8 @@ input.switch::after {
   background: var(--valora-muted);
   transition: transform var(--valora-duration) var(--valora-ease-out), background-color var(--valora-duration) var(--valora-ease);
 }
-input.switch:checked { border-color: var(--valora-primary); background-color: var(--valora-primary); }
-input.switch:checked::after { background: #ffffff; transform: translateX(1rem); }
+input.switch:checked { border-color: var(--valora-accent); background-color: var(--valora-accent); }
+input.switch:checked::after { background: var(--valora-on-accent); transform: translateX(1rem); }
 input.switch:disabled { opacity: .55; }
 
 /* --- 5. Messages ------------------------------------------------------------- */
@@ -492,13 +589,13 @@ input.switch:disabled { opacity: .55; }
 .notice-copy { display: grid; gap: .125rem; min-width: 0; overflow-wrap: anywhere; }
 .notice-copy strong { color: var(--valora-text-strong); }
 .notice ul:not(.plain-list) { display: grid; gap: .25rem; padding-inline-start: 1.125rem; }
-.notice--error { border-color: #f0cdd3; background: var(--valora-danger-soft); }
+.notice--error { border-color: var(--valora-danger-line); background: var(--valora-danger-soft); }
 .notice--error > svg { color: var(--valora-danger); }
-.notice--warning { border-color: #eddcb4; background: var(--valora-warning-soft); }
+.notice--warning { border-color: var(--valora-warning-line); background: var(--valora-warning-soft); }
 .notice--warning > svg { color: var(--valora-warning); }
-.notice--success { border-color: #c5e3d5; background: var(--valora-success-soft); }
+.notice--success { border-color: var(--valora-success-line); background: var(--valora-success-soft); }
 .notice--success > svg { color: var(--valora-success); }
-.notice--info { border-color: #cfdfec; background: var(--valora-info-soft); }
+.notice--info { border-color: var(--valora-info-line); background: var(--valora-info-soft); }
 .notice--info > svg { color: var(--valora-info); }
 
 .empty-state {
@@ -533,7 +630,7 @@ input.switch:disabled { opacity: .55; }
 .loading-state i {
   display: block;
   border-radius: .375rem;
-  background: linear-gradient(90deg, #e9ecf0 25%, #f3f5f7 45%, #e9ecf0 65%) 0 0 / 300% 100%;
+  background: linear-gradient(90deg, var(--valora-skeleton) 25%, var(--valora-skeleton-glow) 45%, var(--valora-skeleton) 65%) 0 0 / 300% 100%;
   animation: valora-shimmer 1.6s linear infinite;
 }
 .loading-rows { display: grid; }
@@ -557,6 +654,14 @@ input.switch:disabled { opacity: .55; }
 .page-header::after, .save-bar::after, .skip-link,
 .company-menu, .row-menu, .month-picker-popover, .date-picker, .chart-tooltip,
 .dialog, .confirm-dialog, .command-palette, .help-drawer {
+  --valora-surface: var(--valora-raised);
+  --valora-surface-soft: var(--valora-raised-soft);
+  --valora-surface-sunken: var(--valora-raised-sunken);
+  --valora-surface-hover: var(--valora-raised-hover);
+  --valora-border: var(--valora-raised-border);
+  --valora-border-subtle: var(--valora-raised-border-subtle);
+  --valora-skeleton: var(--valora-raised-skeleton);
+  --valora-skeleton-glow: var(--valora-raised-skeleton-glow);
   border: 1px solid var(--valora-border-strong);
   background-color: var(--valora-surface);
   color: var(--valora-text);

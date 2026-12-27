@@ -6,6 +6,16 @@
     <meta name="theme-color" content="#111827" />
     <link rel="icon" type="image/svg+xml" href="/src/assets/valora-logo.svg" />
 <title>Valora</title>
+    <script>
+      // Before the first paint. The rest of the theme is in src/lib/theme.ts.
+      (function () {
+        var choice = null;
+        try { choice = localStorage.getItem("valora.theme"); } catch (error) { /* as Windows */ }
+        if (choice === "dark" || (choice !== "light" && matchMedia("(prefers-color-scheme: dark)").matches)) {
+          document.documentElement.dataset.valoraTheme = "dark";
+        }
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

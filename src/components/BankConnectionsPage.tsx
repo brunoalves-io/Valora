@@ -4,6 +4,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { useCompany } from "../contexts/CompanyContext";
 import { readRows } from "../lib/readRows";
 import { supabase } from "../lib/supabase";
+import { isDarkTheme } from "../lib/theme";
 import { InterfaceIcon } from "./InterfaceIcon";
 import { StatusIcon } from "./StatusIcon";
 import {
@@ -472,7 +473,7 @@ export function BankConnectionsPage() {
         updateItem: itemId || undefined,
         includeSandbox: Boolean(token.includeSandbox),
         forceOauthInBrowser: true,
-        theme: "light",
+        theme: isDarkTheme() ? "dark" : "light",
         onEvent: async (payload) => {
           if (!payload?.item) return;
 

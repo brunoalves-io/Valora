@@ -52,6 +52,7 @@ permissão faz parte desta camada.
 | `src/styles/screens.css` | composição de telas específicas, Valora IA e telas de entrada |
 | `src/components/ui/` | os mesmos padrões como componentes React |
 | `src/lib/dates.ts` | dias no calendário de quem usa |
+| `src/lib/theme.ts` | claro ou escuro: a escolha guardada no computador, ou a do Windows |
 | `src/lib/readRows.ts` | leitura de listas longas até o fim |
 | `src/lib/cashProjection.ts` | saldo do caixa dia a dia: a mesma conta no Início e nos Relatórios |
 | `src/lib/alerts.ts` | alertas da empresa e quais deles pedem atenção |
@@ -89,6 +90,29 @@ não redefine a aparência delas.
   `danger`, `info`, `income`, `expense`), sempre com o prefixo `--valora-`. Todo
   texto tem contraste mínimo de 4,5:1. O fundo da página e os botões têm cor chapada,
   sem gradiente nem brilho.
+
+### Tema escuro
+
+O Valora segue o claro ou escuro do Windows. Em Configurações, "Aparência" deixa fixar um
+dos dois; a escolha vale na hora, só naquele computador, e não depende de permissão na
+empresa. `index.html` lê a escolha antes da primeira pintura, para a janela não abrir
+branca e depois escurecer; `src/lib/theme.ts` cuida do resto, inclusive de avisar a barra
+de título.
+
+- **Um só lugar.** As cores do escuro são os mesmos tokens com outros valores, no bloco
+  `[data-valora-theme="dark"]` de `design-system.css`. Nenhuma tela tem regra própria para
+  o escuro. Cor escrita à mão só onde ela é igual nos dois temas: o fundo branco das logos
+  e o verde do texto selecionado.
+- **A profundidade vem da luz:** fundo `#0f1825`, grupo `#1a2738`, o que flutua `#223247`.
+  A sombra só ajuda. A regra do que flutua entrega aos itens de dentro as cores
+  `--valora-raised`, então um campo ou uma tabela numa janela não precisa saber onde está.
+- **`--valora-primary` é botão; `--valora-accent` é traço, símbolo ou marca pequena.** No
+  claro são o mesmo verde. No escuro, o do botão continua fundo, com letra branca, e o
+  outro clareia para aparecer.
+- **Tinta leve** (ponteiro em cima, teclas de atalho): `rgb(var(--valora-ink) / 7%)`, que é
+  azul-escuro no claro e branco no escuro.
+- Texto com 4,5:1 (3:1 a partir de 24 px), símbolo e contorno de campo com 3:1, medidos
+  também no escuro.
 
 ## O que flutua
 
@@ -453,6 +477,7 @@ linha nova. Em Importar extrato são marcadas tantas linhas quantas já estão n
 - Os scripts `scripts/verify-*.mjs` e `scripts/test-*.mjs`.
 - Olhar a tela em 1000, 1280, 1920, 2560 e 3440 px de largura, no topo e rolada,
   e nos estados carregando, vazio, erro e somente leitura.
+- Olhar no claro e no escuro. Uma cor nova entra nos dois blocos de tokens.
 - Olhar com o alto contraste do Windows ligado: o que flutua continua com contorno e
   o item aberto continua marcado.
 - Percorrer com Tab: todo controle tem foco visível e nome, e nenhum fica embaixo de

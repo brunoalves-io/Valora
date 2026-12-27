@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useCompany } from "../contexts/CompanyContext";
 import { supabase } from "../lib/supabase";
+import { AppearanceSettings } from "./AppearanceSettings";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { InterfaceIcon } from "./InterfaceIcon";
 import { Badge, LoadErrorState, LoadingState, Meter, Notice, PageHeader } from "./ui";
@@ -361,19 +362,22 @@ export function CompanySettingsPage() {
   }
 
   const header = (
-    <PageHeader
-      title="Configurações da empresa"
-      actions={!loading && !loadFailed && (
-        completeness === 100 ? (
-          <Badge tone="success">Cadastro completo</Badge>
-        ) : (
-          <div className="completeness">
-            <span>Cadastro {completeness}% preenchido</span>
-            <Meter label="Cadastro preenchido" value={completeness} />
-          </div>
-        )
-      )}
-    />
+    <>
+      <PageHeader
+        title="Configurações da empresa"
+        actions={!loading && !loadFailed && (
+          completeness === 100 ? (
+            <Badge tone="success">Cadastro completo</Badge>
+          ) : (
+            <div className="completeness">
+              <span>Cadastro {completeness}% preenchido</span>
+              <Meter label="Cadastro preenchido" value={completeness} />
+            </div>
+          )
+        )}
+      />
+      <AppearanceSettings />
+    </>
   );
 
   if (loading) {

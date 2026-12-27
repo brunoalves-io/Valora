@@ -258,6 +258,15 @@ fn open_external_url(url: String) -> Result<(), String> {
     }
 }
 
+/// The title bar follows Windows; `None` gives it back after a light or dark choice in the app.
+#[tauri::command]
+fn set_window_theme(
+    window: tauri::WebviewWindow,
+    theme: Option<tauri::Theme>,
+) -> Result<(), String> {
+    window.set_theme(theme).map_err(|error| error.to_string())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let mut context = tauri::generate_context!();
@@ -287,7 +296,8 @@ pub fn run() {
             check_for_update,
             install_update,
             save_attachment_file,
-            open_external_url
+            open_external_url,
+            set_window_theme
         ])
         .run(context)
         .expect("error while running Valora");

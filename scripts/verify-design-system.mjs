@@ -149,9 +149,9 @@ try {
   // Wait for computed styles after theme/viewport updates instead of sampling a transient frame.
   await page.waitForFunction(()=>getComputedStyle(document.querySelector('button.ghost')).color==='rgb(229, 236, 244)',{},{timeout:3000});
   const dark=await page.evaluate(()=>({surface:getComputedStyle(document.documentElement).getPropertyValue('--valora-surface').trim(),foreground:getComputedStyle(document.querySelector('button.ghost')).color}));
-  assert.equal(dark.surface,'#17253a');assert.equal(dark.foreground,'rgb(229, 236, 244)');
+  assert.equal(dark.surface,'#1a2738');assert.equal(dark.foreground,'rgb(229, 236, 244)');
   await page.evaluate(()=>delete document.documentElement.dataset.valoraTheme);
-  results.push('Tokens escuros opt-in aplicados ao botão compartilhado; modo escuro global permanece desativado');
+  results.push('Tema escuro aplicado ao botão compartilhado');
   const densitySession=await context.newCDPSession(page);
   for(const factor of [1,1.25,1.5,2]) {
     await densitySession.send('Emulation.setDeviceMetricsOverride',{width:1280,height:800,deviceScaleFactor:factor,mobile:false});

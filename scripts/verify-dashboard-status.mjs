@@ -4337,6 +4337,100 @@ const scenarios = {
     assert.deepEqual(await app.seen(), []);
   },
 
+  'the theme follows Windows until the person chooses one, and the choice is there before the first paint': async app => {
+    const { page } = app;
+    const dark = 'rgb(15, 24, 37)', light = 'rgb(239, 241, 244)';
+    const canvas = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+    const turns = async (expected, what) => {
+      await page.waitForFunction(color => getComputedStyle(document.body).backgroundColor === color, expected, { timeout: 3000 })
+        .catch(async () => assert.fail(`${what}: ${await canvas()} instead of ${expected}`));
+    };
+    const settings = () => page.getByRole('button', { name: 'Configurações', exact: true }).click();
+    const choose = name => page.getByRole('group', { name: 'Tema do Valora' }).getByRole('button', { name }).click();
+    let go = () => {};
+    try {
+      await page.emulateMedia({ colorScheme: 'light' });
+      await app.open({ balance: 1000 });
+      await turns(light, 'Windows light');
+      await page.emulateMedia({ colorScheme: 'dark' });
+      await turns(dark, 'Windows goes dark with Valora open');
+      await settings();
+      await choose('Claro');
+      await turns(light, 'light chosen, Windows dark');
+      await choose('Escuro');
+      await page.emulateMedia({ colorScheme: 'light' });
+      await turns(dark, 'dark chosen, Windows light');
+
+      // The program itself is held back: whatever is on the screen by then is the first paint.
+      const held = new Promise(resolve => { go = resolve; });
+      await page.route('**/assets/*.js', async route => { await held; await route.continue(); });
+      await page.reload({ waitUntil: 'commit' });
+      await page.waitForFunction(() => document.body && document.styleSheets.length > 0);
+      assert.equal(await page.locator('#root > *').count(), 0);
+      await turns(dark, 'before the program starts');
+      go();
+      await settings();
+      assert.equal(await page.getByRole('button', { name: 'Escuro', exact: true }).getAttribute('aria-pressed'), 'true');
+      await choose('Igual ao Windows');
+      await turns(light, 'back to Windows, light');
+      assert.equal(await page.evaluate(() => localStorage.getItem('valora.theme')), null);
+    } finally {
+      // The window goes on to other scenarios as it came: light, whatever Windows is using, and with nothing held back.
+      go();
+      await page.unrouteAll({ behavior: 'wait' });
+      await page.emulateMedia({ colorScheme: 'light' });
+      await page.evaluate(() => localStorage.removeItem('valora.theme'));
+    }
+  },
+
+  'in the dark every text can be read, and nothing stays white': async app => {
+    const { page } = app;
+    const faults = () => page.evaluate(() => {
+      const channels = color => { const [r, g, b, a = 1] = color.match(/[\d.]+/g).map(Number); return [r, g, b, a]; };
+      const over = (top, under) => [0, 1, 2].map(i => top[i] * top[3] + under[i] * (1 - top[3]));
+      const light = color => color.slice(0, 3).map(v => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4)).reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
+      const behind = element => {
+        const layers = [];
+        for (let at = element; at; at = at.parentElement) {
+          if (at.matches('.segmented') && element.closest('[aria-pressed="true"]')) layers.push(channels(getComputedStyle(at, '::before').backgroundColor));
+          layers.push(channels(getComputedStyle(at).backgroundColor));
+        }
+        return layers.reverse().reduce((under, layer) => over(layer, under), [255, 255, 255]);
+      };
+      const shown = element => element.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && !element.closest('.visually-hidden, .button-plus, :disabled');
+      const found = [];
+      let texts = 0;
+      const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        const element = node.parentElement;
+        if (!node.data.trim() || element.closest('script, style, option') || !shown(element)) continue;
+        texts += 1;
+        const under = behind(element), style = getComputedStyle(element);
+        const [a, b] = [light(over(channels(style.color), under)), light(under)];
+        const ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+        if (ratio < (parseFloat(style.fontSize) >= 24 ? 3 : 4.5)) found.push(`${node.data.trim()}: ${ratio.toFixed(2)}`);
+      }
+      for (const element of document.querySelectorAll('.shell *')) {
+        const color = channels(getComputedStyle(element).backgroundColor), { width, height } = element.getBoundingClientRect();
+        if (shown(element) && !element.matches('.sidebar-logo-mark') && color[3] > 0.5 && light(color) > 0.5 && width * height > 400) found.push(`white: ${element.className || element.tagName}`);
+      }
+      return { texts, found };
+    });
+    try {
+      await page.emulateMedia({ colorScheme: 'dark' });
+      await app.open({ entries: [pay(500, -3), receive(2000, 10)], goals: [spending(1.2)] });
+      for (const name of ['Início', 'Alertas', 'Lançamentos', 'Contas a pagar', 'Planejamento', 'Relatórios', 'Valora IA']) {
+        await app.go(name);
+        await page.locator('.workspace h1').getByText(name === 'Início' ? /./ : name).waitFor();
+        await page.locator('.loading-state').first().waitFor({ state: 'detached' });
+        const { texts, found } = await faults();
+        assert(texts > 40, `${name}: only ${texts} texts were read`);
+        assert.deepEqual(found, [], name);
+      }
+    } finally {
+      await page.emulateMedia({ colorScheme: 'light' });
+    }
+  },
 
   'each company has its own alerts, even when the answer of the last one arrives late': async app => {
     const select = async name => {
