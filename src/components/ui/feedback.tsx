@@ -2,6 +2,8 @@
 import type { ReactNode } from "react";
 import { InterfaceIcon, type InterfaceIconName } from "../InterfaceIcon";
 import { StatusIcon } from "../StatusIcon";
+import { dropSecondClick } from "./dropSecondClick";
+import { innermostPlace } from "./rowFocus";
 import { describeError } from "./text";
 
 type NoticeTone = "error" | "warning" | "success" | "info";
@@ -12,20 +14,45 @@ export function Notice({
   title,
   children,
   action,
+  onClose,
 }: {
   tone?: NoticeTone;
   title?: ReactNode;
   children?: ReactNode;
   action?: ReactNode;
+  /** For the answer to something done further down: it stays in sight there, over the list, until it is closed. */
+  onClose?: () => void;
 }) {
   return (
-    <div className={`notice notice--${tone}`} role={tone === "error" ? "alert" : "status"}>
+    <div className={`notice notice--${tone}${onClose ? " notice--held" : ""}`} role={tone === "error" ? "alert" : "status"}>
       <StatusIcon kind={tone === "success" ? "check" : tone === "info" ? "info" : "attention"} />
       <div className="notice-copy">
         {title && <strong>{title}</strong>}
         {children && <div>{typeof children === "string" ? describeError(children) : children}</div>}
       </div>
-      {action && <div className="notice-action">{action}</div>}
+      {(action || onClose) && (
+        <div className="notice-action">
+          {action}
+          {onClose && (
+            <button
+              type="button"
+              className="icon-button"
+              aria-label="Fechar aviso"
+              title="Fechar aviso"
+              // With the mouse, the focus stays in the row it is in. With the keyboard, it goes on from the page.
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={(event) => {
+                // What comes to be under the pointer does not answer to a second click.
+                dropSecondClick(event);
+                if (document.activeElement === event.currentTarget) innermostPlace()?.focus({ preventScroll: true });
+                onClose();
+              }}
+            >
+              <InterfaceIcon name="close" />
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
 }
@@ -127,7 +154,7 @@ export function LoadErrorState({
     <div className="empty-state empty-state--error" role="alert">
       <span className="empty-state-icon"><StatusIcon kind="attention" /></span>
       <strong>{title}</strong>
-      <p>{detail.replace(/\.$/, "") === title ? "Verifique sua internet e tente de novo em instantes." : detail}</p>
+      <p>{!detail || detail.replace(/\.$/, "") === title ? "Verifique sua internet e tente de novo em instantes." : detail}</p>
       <div className="empty-state-action">
         <button type="button" className="ghost" onClick={onRetry}>
           <InterfaceIcon name="sync" /> Tentar novamente

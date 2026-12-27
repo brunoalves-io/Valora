@@ -1,15 +1,17 @@
 // TSX · FinancialObligationsPage.tsx · payables and receivables share this screen · React
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useCompany } from "../contexts/CompanyContext";
+import { classification, readLists, useFirstAccount, type Lists } from "../lib/classification";
 import { localDate, settledNow } from "../lib/dates";
+import { parseMoney } from "../lib/money";
 import { readRows } from "../lib/readRows";
 import { supabase } from "../lib/supabase";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { DateInput } from "./DateInput";
 import { useAfterRecurringSync } from "./RecurringSyncGate";
 import {
-  Badge,
   EmptyState,
+  EntryStatus,
   LoadErrorState,
   LoadingState,
   Metric,
@@ -18,15 +20,13 @@ import {
   Notice,
   PageHeader,
   plural,
+  RowActions,
+  SAVED_UNREAD,
   Segmented,
 } from "./ui";
 
 type ObligationType = "income" | "expense";
 type StatusFilter = "all" | "pending" | "paid" | "overdue";
-type Account = { id: string; name: string };
-type Category = { id: string; name: string; type: "income" | "expense" | "both" };
-type CostCenter = { id: string; name: string };
-type Partner = { id: string; name: string; kind: "customer" | "supplier" | "both"; active: boolean };
 type Transaction = {
   id: string;
   description: string;
@@ -39,19 +39,10 @@ type Transaction = {
 };
 
 
-function parseMoney(value: string) {
-  const clean = value.trim().replace(/\s/g, "");
-  if (clean.includes(",")) return Number(clean.replace(/\./g, "").replace(",", "."));
-  return Number(clean);
-}
-
 export function FinancialObligationsPage({ type }: { type: ObligationType }) {
   const { activeCompany } = useCompany();
   const [items, setItems] = useState<Transaction[]>([]);
-  const [accounts, setAccounts] = useState<Account[]>([]);
-  const [categories, setCategories] = useState<Category[]>([]);
-  const [costCenters, setCostCenters] = useState<CostCenter[]>([]);
-  const [partners, setPartners] = useState<Partner[]>([]);
+  const [lists, setLists] = useState<Lists>({ accounts: [], categories: [], costCenters: [], partners: [] });
   const [filter, setFilter] = useState<StatusFilter>("pending");
   const [settlementAccounts, setSettlementAccounts] = useState<Record<string, string>>({});
   const [pendingSettlement, setPendingSettlement] = useState<Transaction | null>(null);
@@ -60,12 +51,14 @@ export function FinancialObligationsPage({ type }: { type: ObligationType }) {
   const [saving, setSaving] = useState(false);
   const [showForm, setShowForm] = useState(false);
   const [error, setError] = useState("");
+  // What the form refuses is said in it. The rest is said above the list, with the form open too.
+  const [formError, setFormError] = useState("");
   const [form, setForm] = useState({
     description: "",
     amount: "",
     due_date: localDate(),
     status: "pending" as "pending" | "paid",
-    account_id: "",
+    account_id: null as string | null,
     category_id: "",
     cost_center_id: "",
     partner_id: "",
@@ -79,8 +72,11 @@ export function FinancialObligationsPage({ type }: { type: ObligationType }) {
 
   // An older read that answers after a newer one is dropped.
   const latestRead = useRef(0);
-  // Whether the last read worked: the next one can then replace it in place.
-  const loaded = useRef(false);
+  // Whether the last read worked: the next one can then replace it in place. After one that did not, nothing in the
+  // list does not mean that there is nothing.
+  const [loaded, setLoaded] = useState(false);
+  // Something was saved here since then. The read that follows may be the one of the update of the recurrences.
+  const saved = useRef(false);
 
   /** `quiet` keeps what is on the screen, messages included, while it is read again. */
   async function load({ quiet = false } = {}) {
@@ -93,7 +89,7 @@ export function FinancialObligationsPage({ type }: { type: ObligationType }) {
       setError("");
     }
 
-    const [txResult, accountResult, categoryResult, costCenterResult, partnerResult] = await Promise.all([
+    const [txResult, listResult] = await Promise.all([
       readRows<Transaction>((from, to) =>
         client
           .from("transactions")
@@ -106,65 +102,27 @@ export function FinancialObligationsPage({ type }: { type: ObligationType }) {
           .order("id")
           .range(from, to),
       ),
-      supabase
-        .from("financial_accounts")
-        .select("id, name")
-        .eq("company_id", activeCompany.id)
-        .eq("active", true)
-        .order("name"),
-      supabase
-        .from("categories")
-        .select("id, name, type")
-        .eq("company_id", activeCompany.id)
-        .eq("active", true)
-        .order("name"),
-      supabase
-        .from("cost_centers")
-        .select("id, name")
-        .eq("company_id", activeCompany.id)
-        .eq("active", true)
-        .order("name"),
-      readRows<Partner>((from, to) =>
-        client
-          .from("business_partners")
-          .select("id, name, kind, active", { count: "exact" })
-          .eq("company_id", companyId)
-          .order("name")
-          .order("id")
-          .range(from, to),
-      ),
+      readLists(client, companyId),
     ]);
     if (read !== latestRead.current) return;
 
-    const firstError =
-      txResult.error ||
-      accountResult.error ||
-      categoryResult.error ||
-      costCenterResult.error ||
-      partnerResult.error;
+    const firstError = txResult.error || listResult.error;
 
-    loaded.current = !firstError;
     if (firstError) {
-      setError(firstError.message);
+      setError(saved.current ? SAVED_UNREAD : firstError.message);
     } else {
+      saved.current = false;
       setItems(txResult.data);
-      const loadedAccounts = (accountResult.data ?? []) as Account[];
-      setAccounts(loadedAccounts);
-      setForm((current) => ({
-        ...current,
-        account_id: current.account_id || loadedAccounts[0]?.id || "",
-      }));
-      setCategories((categoryResult.data ?? []) as Category[]);
-      setCostCenters((costCenterResult.data ?? []) as CostCenter[]);
-      setPartners(partnerResult.data);
+      setLists(listResult.lists);
     }
+    setLoaded(!firstError);
     setLoading(false);
   }
 
   useEffect(() => {
     void load();
   }, [activeCompany?.id]);
-  useAfterRecurringSync(() => void load({ quiet: loaded.current }));
+  useAfterRecurringSync(() => void load({ quiet: loaded }));
 
   const today = localDate();
 
@@ -189,22 +147,21 @@ export function FinancialObligationsPage({ type }: { type: ObligationType }) {
     return items.filter((item) => item.status === filter);
   }, [filter, items, today]);
 
-  const visibleCategories = categories.filter(
-    (category) => category.type === type || category.type === "both",
-  );
-
-  const visiblePartners = partners.filter(
-    (partner) =>
-      partner.active &&
-      (partner.kind === "both" ||
-      (type === "income" && partner.kind === "customer") ||
-      (type === "expense" && partner.kind === "supplier")),
-  );
+  const activeAccounts = lists.accounts.filter((account) => account.active);
+  // The form saves what its fields show.
+  const firstAccount = useFirstAccount(lists.accounts);
+  const links = classification("a conta", { ...form, type, account_id: form.account_id ?? firstAccount }, null, lists);
 
   const partnerNames = useMemo(
-    () => new Map(partners.map((partner) => [partner.id, partner.name])),
-    [partners],
+    () => new Map(lists.partners.map((partner) => [partner.id, partner.name])),
+    [lists],
   );
+
+  function toggleForm() {
+    setFormError("");
+    setShowForm(!showForm);
+    if (!showForm) window.scrollTo({ top: 0, behavior: "smooth" });
+  }
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -212,12 +169,13 @@ export function FinancialObligationsPage({ type }: { type: ObligationType }) {
 
     const amount = parseMoney(form.amount);
     if (!Number.isFinite(amount) || amount <= 0) {
-      setError("Informe um valor válido.");
+      setFormError("Informe um valor válido.");
       return;
     }
 
     setSaving(true);
     setError("");
+    setFormError("");
 
     const { error: insertError } = await supabase.from("transactions").insert({
       company_id: activeCompany.id,
@@ -227,14 +185,14 @@ export function FinancialObligationsPage({ type }: { type: ObligationType }) {
       due_date: form.due_date,
       status: form.status,
       paid_at: form.status === "paid" ? settledNow() : null,
-      account_id: form.account_id || null,
-      category_id: form.category_id || null,
-      cost_center_id: form.cost_center_id || null,
-      partner_id: form.partner_id || null,
+      account_id: links.account.id || null,
+      category_id: links.category.id || null,
+      cost_center_id: links.costCenter.id || null,
+      partner_id: links.partner.id || null,
     });
 
     if (insertError) {
-      setError(insertError.message);
+      setFormError(insertError.message);
       setSaving(false);
       return;
     }
@@ -244,20 +202,27 @@ export function FinancialObligationsPage({ type }: { type: ObligationType }) {
       amount: "",
       due_date: localDate(),
       status: "pending",
-      account_id: accounts[0]?.id ?? "",
+      account_id: null,
       category_id: "",
       cost_center_id: "",
       partner_id: "",
     });
+    saved.current = true;
     setShowForm(false);
     setSaving(false);
+    // It is not in the list yet: on the screen, it would seem not to have been saved.
     await load();
+  }
+
+  /** The account that the bill has, or the one picked on its row while it is still active. */
+  function settlementAccount(item: Transaction) {
+    return item.account_id || (activeAccounts.find((account) => account.id === settlementAccounts[item.id])?.id ?? "");
   }
 
   async function markAsPaid(item: Transaction) {
     if (!supabase || settling) return;
 
-    const settlementAccountId = item.account_id || settlementAccounts[item.id];
+    const settlementAccountId = settlementAccount(item);
     if (!settlementAccountId) {
       setError("Selecione uma conta ou caixa para concluir a baixa.");
       return;
@@ -272,6 +237,8 @@ export function FinancialObligationsPage({ type }: { type: ObligationType }) {
         status: "paid",
         paid_at: settledNow(),
         account_id: settlementAccountId,
+        // An edit of it that is open somewhere else then knows that it changed.
+        updated_at: new Date().toISOString(),
       })
       .eq("id", item.id);
 
@@ -282,11 +249,17 @@ export function FinancialObligationsPage({ type }: { type: ObligationType }) {
       setError(updateError.message);
       return;
     }
-    await load();
+
+    saved.current = true;
+    setItems((current) =>
+      current.map((row) => (row.id === item.id ? { ...row, status: "paid", account_id: settlementAccountId } : row)),
+    );
+    await load({ quiet: true });
   }
 
-  const pendingAccountId = pendingSettlement && (pendingSettlement.account_id || settlementAccounts[pendingSettlement.id]);
-  const loadFailed = Boolean(error) && !loading && !showForm && items.length === 0;
+  const pendingAccountId = pendingSettlement && settlementAccount(pendingSettlement);
+  const pendingAccount = lists.accounts.find((account) => account.id === pendingAccountId);
+  const loadFailed = !loaded && !loading && items.length === 0;
   const emptyCopy: Record<StatusFilter, { title: string; text: string }> = {
     pending: {
       title: isExpense ? "Nenhuma conta pendente" : "Nenhum valor pendente",
@@ -311,15 +284,12 @@ export function FinancialObligationsPage({ type }: { type: ObligationType }) {
     <>
       <PageHeader
         title={title}
-        description={isExpense ? "Acompanhe vencimentos, atrasos e pagamentos." : "Acompanhe valores previstos, atrasados e recebidos."}
         actions={
           <button
             type="button"
             className={showForm ? "ghost write-action" : "primary"}
-            onClick={() => {
-              setShowForm(!showForm);
-              if (!showForm) window.scrollTo({ top: 0, behavior: "smooth" });
-            }}
+            onClick={toggleForm}
+            disabled={saving}
           >
             {showForm ? "Fechar" : <><span className="button-plus">+</span> Nova {itemLabel}</>}
           </button>
@@ -369,7 +339,7 @@ export function FinancialObligationsPage({ type }: { type: ObligationType }) {
               </label>
               <label className="col-4">
                 Vencimento
-                <DateInput value={form.due_date} onChange={(event) => setForm({ ...form, due_date: event.target.value })} required />
+                <DateInput value={form.due_date} onChange={(due_date) => setForm({ ...form, due_date })} required />
               </label>
               <label className="col-4">
                 Situação
@@ -380,9 +350,9 @@ export function FinancialObligationsPage({ type }: { type: ObligationType }) {
               </label>
               <label className="col-4">
                 Conta / caixa
-                <select value={form.account_id} onChange={(event) => setForm({ ...form, account_id: event.target.value })} required>
+                <select value={links.account.id} onChange={(event) => setForm({ ...form, account_id: event.target.value })} required>
                   <option value="" disabled>Selecione uma conta</option>
-                  {accounts.map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}
+                  {links.account.options.map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}
                 </select>
               </label>
             </div>
@@ -396,31 +366,34 @@ export function FinancialObligationsPage({ type }: { type: ObligationType }) {
             <div className="form-grid">
               <label className="col-4">
                 Categoria
-                <select value={form.category_id} onChange={(event) => setForm({ ...form, category_id: event.target.value })}>
+                <select value={links.category.id} onChange={(event) => setForm({ ...form, category_id: event.target.value })}>
                   <option value="">Sem categoria</option>
-                  {visibleCategories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}
+                  {links.category.options.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}
                 </select>
+                {links.category.note && <small>{links.category.note}</small>}
               </label>
               <label className="col-4">
                 Centro de custo
-                <select value={form.cost_center_id} onChange={(event) => setForm({ ...form, cost_center_id: event.target.value })}>
+                <select value={links.costCenter.id} onChange={(event) => setForm({ ...form, cost_center_id: event.target.value })}>
                   <option value="">Sem centro de custo</option>
-                  {costCenters.map((center) => <option key={center.id} value={center.id}>{center.name}</option>)}
+                  {links.costCenter.options.map((center) => <option key={center.id} value={center.id}>{center.name}</option>)}
                 </select>
+                {links.costCenter.note && <small>{links.costCenter.note}</small>}
               </label>
               <label className="col-4">
                 {isExpense ? "Fornecedor" : "Cliente"}
-                <select value={form.partner_id} onChange={(event) => setForm({ ...form, partner_id: event.target.value })}>
+                <select value={links.partner.id} onChange={(event) => setForm({ ...form, partner_id: event.target.value })}>
                   <option value="">Sem vínculo</option>
-                  {visiblePartners.map((partner) => <option key={partner.id} value={partner.id}>{partner.name}</option>)}
+                  {links.partner.options.map((partner) => <option key={partner.id} value={partner.id}>{partner.name}</option>)}
                 </select>
+                {links.partner.note && <small>{links.partner.note}</small>}
               </label>
             </div>
           </div>
 
-          {error && <Notice tone="error">{error}</Notice>}
+          {formError && <Notice tone="error">{formError}</Notice>}
           <div className="form-actions">
-            <button type="button" className="ghost" onClick={() => setShowForm(false)}>Cancelar</button>
+            <button type="button" className="ghost" onClick={toggleForm} disabled={saving}>Cancelar</button>
             <button className="primary" disabled={saving} aria-busy={saving || undefined}>
               {saving ? "Salvando..." : `Salvar ${itemLabel}`}
             </button>
@@ -428,7 +401,7 @@ export function FinancialObligationsPage({ type }: { type: ObligationType }) {
         </form>
       )}
 
-      {!showForm && !loadFailed && error && <Notice tone="error">{error}</Notice>}
+      {!loadFailed && error && <Notice tone="error" onClose={() => setError("")}>{error}</Notice>}
 
       <section className="panel table-panel">
         {!loading && items.length > 0 && (
@@ -457,7 +430,7 @@ export function FinancialObligationsPage({ type }: { type: ObligationType }) {
             icon={isExpense ? "payable" : "receivable"}
             title={`Nenhuma ${itemLabel} ainda`}
             action={!showForm && (
-              <button type="button" className="ghost write-action" onClick={() => setShowForm(true)}>
+              <button type="button" className="ghost write-action" onClick={toggleForm}>
                 Cadastrar primeira conta
               </button>
             )}
@@ -481,16 +454,13 @@ export function FinancialObligationsPage({ type }: { type: ObligationType }) {
               </thead>
               <tbody>
                 {filteredItems.map((item) => {
-                  const overdue = item.status === "pending" && item.due_date < today;
                   return (
                     <tr key={item.id}>
                       <td><strong>{item.description}</strong></td>
                       <td className="cell-muted">{item.partner_id ? partnerNames.get(item.partner_id) ?? "—" : "—"}</td>
                       <td className="num-date">{new Date(item.due_date + "T12:00:00").toLocaleDateString("pt-BR")}</td>
                       <td>
-                        <Badge tone={overdue ? "danger" : item.status === "paid" ? "success" : "neutral"}>
-                          {overdue ? "Em atraso" : item.status === "paid" ? paidLabel : "Pendente"}
-                        </Badge>
+                        <EntryStatus entry={{ ...item, type }} today={today} />
                       </td>
                       <td className="amount">{money.format(Number(item.amount))}</td>
                       <td>
@@ -498,12 +468,12 @@ export function FinancialObligationsPage({ type }: { type: ObligationType }) {
                           <div className="record-actions cell-muted">Pagar pela fatura do cartão</div>
                         )}
                         {item.status === "pending" && !item.credit_card_id && (
-                          <div className="record-actions">
+                          <RowActions>
                             {!item.account_id && (
                               <select
                                 className="write-action"
                                 aria-label={`Conta usada na baixa de ${item.description}`}
-                                value={settlementAccounts[item.id] || ""}
+                                value={settlementAccount(item)}
                                 onChange={(event) =>
                                   setSettlementAccounts((current) => ({
                                     ...current,
@@ -512,7 +482,7 @@ export function FinancialObligationsPage({ type }: { type: ObligationType }) {
                                 }
                               >
                                 <option value="">Escolha a conta</option>
-                                {accounts.map((account) => (
+                                {activeAccounts.map((account) => (
                                   <option key={account.id} value={account.id}>{account.name}</option>
                                 ))}
                               </select>
@@ -520,13 +490,13 @@ export function FinancialObligationsPage({ type }: { type: ObligationType }) {
                             <button
                               type="button"
                               className="table-action"
-                              disabled={!item.account_id && !settlementAccounts[item.id]}
-                              title={!item.account_id && !settlementAccounts[item.id] ? "Escolha a conta para dar baixa" : undefined}
+                              disabled={!settlementAccount(item)}
+                              title={!settlementAccount(item) ? "Escolha a conta para dar baixa" : undefined}
                               onClick={() => setPendingSettlement(item)}
                             >
                               {actionLabel}
                             </button>
-                          </div>
+                          </RowActions>
                         )}
                       </td>
                     </tr>
@@ -556,7 +526,10 @@ export function FinancialObligationsPage({ type }: { type: ObligationType }) {
         {pendingSettlement && (
           <dl className="fact-list">
             <div><dt>Valor</dt><dd><strong>{money.format(Number(pendingSettlement.amount))}</strong></dd></div>
-            <div><dt>Conta</dt><dd>{accounts.find((account) => account.id === pendingAccountId)?.name ?? "Conta inativa"}</dd></div>
+            <div>
+              <dt>Conta</dt>
+              <dd>{pendingAccount ? `${pendingAccount.name}${pendingAccount.active ? "" : " · inativa"}` : "Conta removida"}</dd>
+            </div>
             <div><dt>Vencimento</dt><dd>{new Date(pendingSettlement.due_date + "T12:00:00").toLocaleDateString("pt-BR")}</dd></div>
             {pendingSettlement.partner_id && (
               <div><dt>{isExpense ? "Fornecedor" : "Cliente"}</dt><dd>{partnerNames.get(pendingSettlement.partner_id) ?? "—"}</dd></div>

@@ -95,13 +95,12 @@ button.page-back {
   place-items: center;
   width: 2.5rem;
   height: 2.5rem;
-  border: 1px solid var(--valora-border-strong);
   border-radius: 50%;
-  background-color: var(--valora-surface);
+  background-color: var(--valora-fill);
   color: var(--valora-text-strong);
-  transition: background-color var(--valora-duration-fast) var(--valora-ease), border-color var(--valora-duration-fast) var(--valora-ease);
+  transition: background-color var(--valora-duration-fast) var(--valora-ease);
 }
-button.page-back:hover { border-color: var(--valora-border-control); background-color: var(--valora-surface-hover); }
+button.page-back:hover { background-color: var(--valora-fill-hover); }
 button.page-back svg { width: 1.25rem; height: 1.25rem; margin-inline-start: -.125rem; }
 
 /* Where title and actions share a line, the header stays in reach: it condenses into the bar, driven by the
@@ -126,17 +125,15 @@ button.page-back svg { width: 1.25rem; height: 1.25rem; margin-inline-start: -.1
   }
 }
 @keyframes valora-bar-in { from { opacity: 0; } to { opacity: 1; } }
-@keyframes valora-title-condense { to { transform: translateY(.5625rem) scale(.643); } }
+@keyframes valora-title-condense { to { transform: translateY(.5625rem) scale(.5625); } }
 @keyframes valora-note-out { to { opacity: 0; visibility: hidden; } }
 
 /* --- 3. Panels ------------------------------------------------------------------- */
 .panel {
   min-width: 0;
   padding: var(--valora-space-6);
-  border: 1px solid var(--valora-border);
   border-radius: var(--valora-radius-lg);
   background-color: var(--valora-surface);
-  box-shadow: var(--valora-shadow-xs);
 }
 .panel-header { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--valora-space-3) var(--valora-space-5); }
 .panel-header > div:first-child { min-width: 0; }
@@ -201,21 +198,24 @@ details.disclosure[open] > summary::before { transform: rotate(45deg) translate(
   container: metrics / inline-size;
   display: flex;
   flex-wrap: wrap;
-  gap: 1px;
   overflow: hidden;
-  border: 1px solid var(--valora-border);
   border-radius: var(--valora-radius-lg);
-  background-color: var(--valora-border-subtle);
-  box-shadow: var(--valora-shadow-xs);
-}
-.metric {
-  display: grid;
-  flex: 1 1 13.5rem;
-  align-content: start;
-  min-width: min-content;
-  padding: var(--valora-space-5) var(--valora-space-6);
   background-color: var(--valora-surface);
 }
+.metric {
+  --inset: var(--valora-space-6);
+  position: relative;
+  display: grid;
+  flex: 1 1 12.5rem;
+  align-content: start;
+  min-width: min-content;
+  padding: var(--valora-space-5) var(--inset);
+}
+/* A line before each figure and another above it, as long as its text. They sit just outside the figure, so
+   the strip cuts them off along its own edges, however many rows it takes. */
+.metric::before, .metric::after { content: ""; position: absolute; border: 0 solid var(--valora-border); }
+.metric::before { inset-block: var(--valora-space-5); inset-inline-start: -1px; border-inline-start-width: 1px; }
+.metric::after { inset-inline: var(--inset); inset-block-start: -1px; border-block-start-width: 1px; }
 .metrics:has(> :nth-child(5)) > .metric { flex-basis: 10.5rem; }
 
 .metric-label { color: var(--valora-muted); font-size: var(--valora-text-small); font-weight: var(--valora-weight-medium); }
@@ -238,26 +238,28 @@ details.disclosure[open] > summary::before { transform: rotate(45deg) translate(
 }
 /* A strip adapts to the room it has, beside a form as well as across the screen. */
 @container metrics (max-width: 68rem) {
-  .metrics:has(> :nth-child(5)) > .metric { padding-inline: var(--valora-space-5); }
+  .metrics:has(> :nth-child(5)) > .metric { --inset: var(--valora-space-5); }
   .metrics:has(> :nth-child(5)) > .metric[data-lead] .metric-value { margin-block: .125rem 0; font-size: 1.75rem; line-height: 1.12; }
 }
 @container metrics (max-width: 46rem) {
   .metrics:has(> :nth-child(4):last-child) > .metric { flex-basis: 40%; }
-  .metric { flex-basis: 10.5rem; padding-inline: var(--valora-space-5); }
+  .metric { --inset: var(--valora-space-5); flex-basis: 10.5rem; }
   .metric[data-lead] .metric-value { margin-block: .125rem 0; font-size: 1.75rem; line-height: 1.12; }
 }
+/* With forced colours the text gets a background of its own, which would cover the label above the large figure. */
+@media (forced-colors: active) { .metric[data-lead] .metric-value { margin-block-start: .125rem; } }
 .metric[data-tone="positive"] .metric-value { color: var(--valora-income); }
-.metric[data-tone="negative"] .metric-value { color: var(--valora-expense); }
+.metric[data-tone="negative"] .metric-value { color: var(--valora-danger); }
 .metric[data-tone="warning"] .metric-value { color: var(--valora-warning); }
 
 /* --- 5. Toolbars and segmented control ------------------------------------------------ */
 .toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--valora-space-3) var(--valora-space-4); }
-.table-panel > .toolbar { padding: var(--valora-space-4) var(--valora-space-6); border-block-end: 1px solid var(--valora-border); }
+.table-panel > .toolbar { padding: var(--valora-space-4) var(--valora-space-6) var(--valora-space-2); }
 .toolbar-group { display: flex; flex-wrap: wrap; align-items: center; gap: var(--valora-space-2) var(--valora-space-3); }
 .toolbar label:has(> .date-input) { display: flex; align-items: center; gap: var(--valora-space-2); color: var(--valora-muted); }
 .toolbar .date-input { width: 9.5rem; }
 .toolbar-count { margin-inline-start: auto; color: var(--valora-muted); font-size: var(--valora-text-small); font-variant-numeric: tabular-nums; }
-.list-more { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--valora-space-3); padding: var(--valora-space-5) var(--valora-space-6); border-block-start: 1px solid var(--valora-border-subtle); }
+.list-more { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--valora-space-3); margin-inline-start: var(--valora-space-6); padding: var(--valora-space-5) var(--valora-space-6) var(--valora-space-5) 0; border-block-start: 1px solid var(--valora-border-subtle); }
 .list-more > .notice { flex: 1 0 100%; }
 .list-more > p { margin: 0; color: var(--valora-muted); font-size: var(--valora-text-small); }
 .toolbar :is(input, select, .input-group), .compact-field { min-height: var(--valora-control-height); padding-block: .375rem; }
@@ -331,8 +333,8 @@ details.disclosure[open] > summary::before { transform: rotate(45deg) translate(
 /* --- 6. Tables --------------------------------------------------------------------------- */
 /* Positioned, so hidden column names stay inside the scroller instead of widening the page. */
 .table-scroll { position: relative; overflow-x: auto; }
-.panel > .table-scroll:last-child { border-end-start-radius: calc(var(--valora-radius-lg) - 1px); border-end-end-radius: calc(var(--valora-radius-lg) - 1px); }
-.panel > .table-scroll:first-child { border-start-start-radius: calc(var(--valora-radius-lg) - 1px); border-start-end-radius: calc(var(--valora-radius-lg) - 1px); }
+.panel > .table-scroll:last-child { border-end-start-radius: var(--valora-radius-lg); border-end-end-radius: var(--valora-radius-lg); }
+.panel > .table-scroll:first-child { border-start-start-radius: var(--valora-radius-lg); border-start-end-radius: var(--valora-radius-lg); }
 /* Wider than its panel: a shade at the edge tells that the table goes on. It leaves when there is nothing more. */
 @media (max-width: 1359px) {
   .table-scroll {
@@ -344,16 +346,26 @@ details.disclosure[open] > summary::before { transform: rotate(45deg) translate(
   }
 }
 :is(.table-scroll) :is(th, td) {
+  --line: var(--valora-border-subtle);
   padding: .625rem var(--valora-space-4);
-  border-block-end: 1px solid var(--valora-border-subtle);
+  border-block-end: 1px solid var(--line);
   vertical-align: middle;
 }
-.table-scroll :is(th, td):first-child { padding-inline-start: var(--valora-space-6); }
+/* The line between two rows starts where the text does: in the first cell it is drawn, not a border. */
+.table-scroll :is(th, td):first-child {
+  padding-inline-start: var(--valora-space-6);
+  border-block-end-color: transparent;
+  background-image: linear-gradient(var(--line), var(--line));
+  background-position: 100% 100%;
+  background-size: calc(100% - var(--valora-space-6)) 1px;
+  background-repeat: no-repeat;
+  background-origin: border-box;
+}
 .table-scroll :is(th, td):last-child { padding-inline-end: var(--valora-space-6); }
 .table-scroll th {
   height: 2.5rem;
   padding-block: 0;
-  border-block-end-color: var(--valora-border);
+  --line: var(--valora-border);
   background-color: var(--valora-surface);
   color: var(--valora-muted);
   font-size: var(--valora-text-small);
@@ -371,15 +383,16 @@ details.disclosure[open] > summary::before { transform: rotate(45deg) translate(
   .table-scroll--sticky td:first-child:has(> strong:first-child) { min-width: 10.5rem; }
 }
 .table-scroll td:has(> .record-actions) { padding-block: .25rem; }
-.table-scroll tbody tr:last-child td { border-block-end: 0; }
+.table-scroll tbody tr:last-child td { border-block-end: 0; background-image: none; }
 .table-scroll tbody tr { transition: background-color var(--valora-duration-fast) var(--valora-ease); }
-.table-scroll tbody tr:hover { background-color: var(--valora-surface-hover); }
+.table-scroll tbody tr:is(:hover, [data-menu-open]) { background-color: var(--valora-surface-hover); }
 .table-scroll tbody tr.is-selected, .table-scroll tbody tr[aria-selected="true"] { background-color: var(--valora-surface-selected); }
 .table-scroll td > strong:where(:first-child) { color: var(--valora-text-strong); font-weight: var(--valora-weight-medium); }
 .table-scroll :is(.num, .amount) { text-align: end; }
 .table-scroll td.num-date > .badge { margin-inline-start: var(--valora-space-2); vertical-align: middle; }
 .table-scroll td.amount { font-weight: var(--valora-weight-semibold); }
 .table-scroll tfoot td { height: 3rem; border-block-start: 1px solid var(--valora-border); border-block-end: 0; font-weight: var(--valora-weight-semibold); }
+.table-scroll tfoot td:first-child { background-image: none; }
 .cell-subtitle { display: block; margin-block-start: .125rem; color: var(--valora-muted); font-size: var(--valora-text-small); font-weight: var(--valora-weight-regular); }
 .cell-muted { color: var(--valora-muted); }
 :is(.table-scroll td, .sum-list, .fact-list) .is-negative, .table-scroll td.is-negative { color: var(--valora-danger); }
@@ -417,10 +430,40 @@ details.disclosure[open] > summary::before { transform: rotate(45deg) translate(
 /* Row actions wait in the text colour of the row; only the pointer or the keyboard brings them forward. */
 .record-actions { display: flex; align-items: center; justify-content: flex-end; gap: .125rem; }
 .record-actions > :last-child { margin-inline-end: -.625rem; }
-/* Only where a row offers many steps: the ones that move it forward stay together on the first line. */
-.record-actions--wrap { flex-wrap: wrap; min-width: 18.5rem; row-gap: 0; }
-.table-scroll tr:is(:hover, :focus-within) button.table-action:not(:disabled) { color: var(--valora-text); }
+/* A row that asks for a date: where all of it does not fit in one line, the date keeps the button it is for beside it. */
+@media (max-width: 1535px) {
+  .shell:not(.role-viewer) .record-actions:has(> .date-input) { flex-wrap: wrap; row-gap: 0; width: 19.5rem; margin-inline-start: auto; }
+}
+.table-scroll tr:is(:hover, :focus-within) :is(button.table-action:not(:disabled), .row-more > button) { color: var(--valora-text); }
 .table-scroll tr button.table-action.danger:is(:hover, :focus-visible):not(:disabled) { color: var(--valora-danger); }
+
+/* What else the row offers. The menu stays by the button that opened it, and goes above when it does not fit below. */
+.row-more { display: grid; }
+.row-more > button[data-menu-open] { background-color: var(--valora-fill); }
+.row-menu { min-width: 11rem; padding: .375rem; border-radius: var(--valora-radius-lg); }
+@supports (position-area: block-end) {
+  .row-menu {
+    inset: auto;
+    margin: .375rem 0;
+    position-anchor: auto;
+    position-area: block-end span-inline-start;
+    position-try-fallbacks: flip-block;
+    position-visibility: anchors-visible;
+  }
+}
+.row-menu > button {
+  display: block;
+  width: 100%;
+  min-height: 2.25rem;
+  padding: .375rem .625rem;
+  border: 0;
+  border-radius: var(--valora-radius-sm);
+  text-align: start;
+}
+.row-menu > button:is(:hover, :focus-visible) { background-color: var(--valora-fill); color: var(--valora-text-strong); }
+.row-menu > button:focus-visible { outline: 2px solid var(--valora-focus-color); outline-offset: -2px; }
+.row-menu > button.danger:is(:hover, :focus-visible) { background-color: var(--valora-danger-soft); color: var(--valora-danger); }
+.row-menu > hr { margin: .375rem .625rem; border: 0; border-block-start: 1px solid var(--valora-border); }
 
 /* Long lists keep their column names in sight. Below this width the table scrolls sideways instead. */
 @media (min-width: 1360px) {
@@ -438,24 +481,44 @@ details.disclosure[open] > summary::before { transform: rotate(45deg) translate(
   .table-scroll--sticky tbody tr:last-child > td:last-child { border-end-end-radius: var(--valora-radius-lg); }
 }
 
+/* The answer to an action is said above the list, and stays in sight there when the row is further down. In a panel it
+   is above the buttons, and while they are below the window it waits at the foot of it. */
+.notice--held { container-type: scroll-state; position: sticky; inset-block: var(--valora-dock) auto; z-index: 3; }
+.dialog-body > .notice--held { inset-block-start: 0; }
+.panel > .notice--held { inset-block: auto var(--valora-dock); }
+/* Of two, the last one stays: at the same place, it would cover the other. */
+.notice--held:has(~ .notice--held) { position: static; }
+@supports (animation-timeline: scroll()) {
+  @container style(--bar: on) { .workspace-content > .notice--held { inset-block-start: var(--valora-bar-clear); } }
+}
+/* Held there it floats, and no row shows between it and the bar cut in half. */
+@container scroll-state(stuck: top) {
+  .notice--held::before { content: ""; position: absolute; inset: calc((var(--valora-dock) + 1px) * -1) -1px calc(100% + 1px); background-color: var(--valora-surface); }
+}
+@container scroll-state(stuck: bottom) {
+  .notice--held::before { content: ""; position: absolute; inset: calc(100% + 1px) -1px calc((var(--valora-dock) + 1px) * -1); background-color: var(--valora-surface); }
+}
+@container scroll-state((stuck: top) or (stuck: bottom)) {
+  .notice--held::after { content: ""; position: absolute; inset: -1px; border-radius: inherit; box-shadow: var(--valora-shadow-md); pointer-events: none; }
+}
+/* What Tab reaches below it stops before going under it. */
+.notice--held ~ * :is(input, select, textarea, button, summary, a) { scroll-margin-block-start: 6rem; }
+.panel > :has(~ .notice--held) :is(input, select, button) { scroll-margin-block-end: 7rem; }
+
 /* --- 7. Badges and meters -------------------------------------------------------------------- */
+/* What is as expected is plain grey text; only what asks for a look gets a tint and a dot. */
 .badge {
   display: inline-flex;
   align-items: center;
   gap: .375rem;
   min-height: 1.5rem;
-  padding: 0 .5rem;
-  border-radius: .375rem;
-  background-color: var(--valora-surface-sunken);
-  color: var(--valora-text);
+  color: var(--valora-muted);
   font-size: var(--valora-text-small);
-  font-weight: var(--valora-weight-medium);
   line-height: 1.5rem;
   white-space: nowrap;
 }
-.badge::before { content: ""; flex: none; width: .375rem; height: .375rem; border-radius: 50%; background-color: var(--valora-muted); }
-.badge--success { background-color: var(--valora-success-soft); color: var(--valora-primary-ink); }
-.badge--success::before { background-color: var(--valora-success); }
+.badge:is(.badge--warning, .badge--danger, .badge--info) { padding: 0 .5625rem; border-radius: var(--valora-radius-pill); font-weight: var(--valora-weight-medium); }
+.badge:is(.badge--warning, .badge--danger, .badge--info)::before { content: ""; flex: none; width: .375rem; height: .375rem; border-radius: 50%; }
 .badge--warning { background-color: var(--valora-warning-soft); color: #6f4806; }
 .badge--warning::before { background-color: var(--valora-warning-fill); }
 .badge--danger { background-color: var(--valora-danger-soft); color: var(--valora-danger); }
@@ -467,7 +530,7 @@ details.disclosure[open] > summary::before { transform: rotate(45deg) translate(
 .flow { display: inline-flex; align-items: center; gap: .375rem; vertical-align: top; white-space: nowrap; }
 .flow svg { width: 1rem; height: 1rem; }
 .flow--income svg { color: var(--valora-income); }
-.flow--expense svg { color: var(--valora-expense); }
+.flow--expense svg { color: var(--valora-muted); }
 
 .meter { position: relative; height: .5rem; border-radius: var(--valora-radius-pill); background-color: #e6e9ee; }
 .meter > i { position: absolute; inset-block: 0; inset-inline-start: 0; }
@@ -502,7 +565,7 @@ details.disclosure[open] > summary::before { transform: rotate(45deg) translate(
 .form-grid > .col-9 { grid-column: span 9; }
 .form-grid > .col-12 { grid-column: 1 / -1; }
 .form-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--valora-space-2); }
-.row-list + .form-actions { margin-block-start: var(--valora-space-4); }
+.row-list ~ :is(.notice, .form-actions) { margin-block-start: var(--valora-space-4); }
 .form-note { flex: 1 1 16rem; margin-inline-end: auto; color: var(--valora-muted); font-size: var(--valora-text-small); }
 .field-label { color: var(--valora-text); font-size: var(--valora-text-small); font-weight: var(--valora-weight-medium); line-height: 1.4; }
 .field { display: grid; align-content: start; justify-items: start; gap: .375rem; min-width: 0; }
@@ -551,6 +614,9 @@ details.disclosure[open] > summary::before { transform: rotate(45deg) translate(
 .setting-fields > label:has(input, select) { display: flex; align-items: center; gap: var(--valora-space-3); color: var(--valora-muted); }
 .setting-fields .input-group { width: 8.5rem; min-height: var(--valora-control-height); }
 .setting-fields .input-group > input { min-height: var(--valora-control-height); }
+/* What is wrong with the value goes under it, no wider than the field. */
+.setting-fields > label:has(> small) { flex-wrap: wrap; row-gap: var(--valora-space-1); }
+.setting-fields > label > small { width: 0; min-width: 100%; margin-inline-end: calc(var(--valora-space-3) * -1); color: var(--valora-danger); }
 /* Long forms keep the main action and its result in sight, on a bar that floats over the fields. */
 .save-bar {
   position: sticky;
@@ -613,20 +679,16 @@ details.disclosure[open] > summary::before { transform: rotate(45deg) translate(
 .file-list > li:first-child { border-block-start: 0; }
 
 /* --- 9. Calendars -------------------------------------------------------------------------------- */
-/* The native date input stays (typing, validation, onChange); only its popup is drawn by us. */
-.date-input { font-variant-numeric: tabular-nums; }
-.date-input::-webkit-calendar-picker-indicator {
-  width: 1.5rem;
-  height: 1.5rem;
-  margin: 0 -.25rem 0 .25rem;
-  padding: 0;
-  border-radius: .375rem;
-  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23526074' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6.5 5.5h11A2.5 2.5 0 0 1 20 8v9.5a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 17.5V8a2.5 2.5 0 0 1 2.5-2.5ZM8 3.75v3.5M16 3.75v3.5M4 10h16'/%3E%3C/svg%3E") center / 1.125rem no-repeat;
-  opacity: 1;
-  cursor: pointer;
+.date-input {
+  padding-inline-end: 2.25rem;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23526074' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6.5 5.5h11A2.5 2.5 0 0 1 20 8v9.5a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 17.5V8a2.5 2.5 0 0 1 2.5-2.5ZM8 3.75v3.5M16 3.75v3.5M4 10h16'/%3E%3C/svg%3E");
+  background-position: right .6875rem center;
+  background-size: 1.125rem;
+  background-repeat: no-repeat;
+  font-variant-numeric: tabular-nums;
 }
-.date-input::-webkit-calendar-picker-indicator:hover { background-color: rgb(15 27 45 / 7%); }
-.date-input:disabled::-webkit-calendar-picker-indicator { opacity: .4; cursor: not-allowed; }
+/* The pointer is over the calendar. */
+.date-input[data-on-icon]:not(:disabled) { cursor: pointer; }
 .date-input[data-picker-open] { outline: 2px solid var(--valora-focus-color); outline-offset: -1px; }
 
 .month-picker { position: relative; min-width: 13rem; }
@@ -700,7 +762,6 @@ details.disclosure[open] > summary::before { transform: rotate(45deg) translate(
 :is(.month-picker-today, .date-picker-today, .date-picker-clear):disabled { opacity: .45; }
 @media (forced-colors: active) {
   :is(.month-picker-month, .date-picker-day, .date-picker-month)[aria-pressed="true"] { forced-color-adjust: none; background: Highlight; color: HighlightText; }
-  .date-input::-webkit-calendar-picker-indicator { forced-color-adjust: none; background-color: ButtonFace; }
 }
 
 /* --- 10. Verdicts and findings ------------------------------------------------------------------ */
@@ -710,34 +771,28 @@ details.disclosure[open] > summary::before { transform: rotate(45deg) translate(
   align-items: center;
   gap: var(--valora-space-4);
   padding: var(--valora-space-4) var(--valora-space-5) var(--valora-space-4) var(--valora-space-4);
-  border: 1px solid var(--valora-border);
   border-radius: var(--valora-radius-lg);
   background-color: var(--valora-surface);
-  box-shadow: var(--valora-shadow-xs);
 }
-.executive-status-banner.critical { border-color: #efd0d6; background-color: var(--valora-danger-soft); }
-.executive-status-banner.warning { border-color: #ecdcb6; background-color: var(--valora-warning-soft); }
-/* A solid tile with a white symbol: the one strong mark of the banner. */
+/* The symbol carries the colour of the verdict; the group stays white like the others. */
 .executive-status-icon {
   display: grid;
   place-items: center;
   width: 2.5rem;
   height: 2.5rem;
-  border-radius: var(--valora-radius-md);
-  background: linear-gradient(180deg, #2a9468, #1d7a55);
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 22%), 0 1px 2px rgb(15 27 45 / 14%);
-  color: #ffffff;
+  border-radius: 50%;
+  background-color: var(--valora-success-soft);
+  color: var(--valora-success);
 }
-.executive-status-banner.critical .executive-status-icon { background: linear-gradient(180deg, #c9485a, #a82f41); }
-.executive-status-banner.warning .executive-status-icon { background: linear-gradient(180deg, #cf8f22, #a96d0d); }
-.executive-status-banner.neutral .executive-status-icon { background: linear-gradient(180deg, #74839a, #5b6a80); }
+.executive-status-banner.critical .executive-status-icon { background-color: var(--valora-danger-soft); color: var(--valora-danger); }
+.executive-status-banner.warning .executive-status-icon { background-color: var(--valora-warning-soft); color: var(--valora-warning); }
+.executive-status-banner.neutral .executive-status-icon { background-color: var(--valora-fill); color: var(--valora-muted); }
 .executive-status-icon > svg { display: block; width: 1.5rem; height: 1.5rem; stroke-width: 2; }
 .executive-status-copy { display: grid; gap: .125rem; min-width: 0; }
 .executive-status-copy > strong { color: var(--valora-text-strong); font-size: var(--valora-text-lead); line-height: 1.4; }
+.executive-status-banner.critical .executive-status-copy > strong { color: var(--valora-danger); }
 .executive-status-copy > p { max-width: 64rem; color: var(--valora-text); text-wrap: pretty; }
 .executive-status-action { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--valora-space-2) var(--valora-space-4); font-variant-numeric: tabular-nums; }
-.executive-status-action > .text-button { color: var(--valora-text-strong); }
-.executive-status-action > .text-button:hover { background-color: rgb(15 27 45 / 6%); color: var(--valora-text-strong); }
 @media (max-width: 720px) {
   .executive-status-banner { grid-template-columns: 2.5rem minmax(0, 1fr); }
   .executive-status-action { grid-column: 2; justify-content: flex-start; }
@@ -794,14 +849,14 @@ details.disclosure[open] > summary::before { transform: rotate(45deg) translate(
 .statement { display: grid; font-variant-numeric: tabular-nums; }
 .panel--flush:has(> .statement) { display: flex; flex-direction: column; }
 .panel--flush > .statement { flex: 1; }
-.statement-row { display: grid; grid-template-columns: minmax(11rem, 1fr) repeat(3, minmax(7rem, 10.5rem)); align-items: center; min-height: 2.5rem; padding-inline: var(--valora-space-6); border-block-end: 1px solid var(--valora-border-subtle); }
+.statement-row { display: grid; grid-template-columns: minmax(11rem, 1fr) repeat(3, minmax(7rem, 10.5rem)); align-items: center; min-height: 2.5rem; padding-inline: var(--valora-space-6); border-block-end: 1px solid transparent; background: linear-gradient(var(--line, var(--valora-border-subtle)), var(--line, var(--valora-border-subtle))) 100% 100% / calc(100% - var(--valora-space-6)) 1px no-repeat border-box; }
 .statement[data-columns="1"] .statement-row { grid-template-columns: minmax(11rem, 1fr) minmax(7rem, 10.5rem); }
-.statement-row:last-child { border-block-end: 0; }
+.statement-row:last-child { border-block-end: 0; background-image: none; }
 .statement-row > :not(:first-child) { text-align: end; }
 .statement-row > span:first-child { padding-inline-start: var(--valora-space-3); color: var(--valora-text); }
 .statement-row > span { color: var(--valora-muted); }
 .statement-row > strong { color: var(--valora-text-strong); font-weight: var(--valora-weight-medium); }
-.statement-row.head { min-height: 2.25rem; border-block-end-color: var(--valora-border); }
+.statement-row.head { --line: var(--valora-border); min-height: 2.25rem; }
 .statement-row.head > span { padding-inline-start: 0; color: var(--valora-muted); font-size: var(--valora-text-small); font-weight: var(--valora-weight-medium); }
 .statement-row:is(.subtotal, .total) { background-color: var(--valora-surface-soft); }
 .statement-row:is(.subtotal, .total) > :is(strong, span:first-child) { padding-inline-start: 0; color: var(--valora-text-strong); font-weight: var(--valora-weight-semibold); }
@@ -815,7 +870,7 @@ details.disclosure[open] > summary::before { transform: rotate(45deg) translate(
 }
 
 /* --- 11. Charts ----------------------------------------------------------------------------------- */
-/* Green and red are apart in lightness too, so they stay apart for colour-blind readers. */
+/* Green in, slate out: apart in lightness too, so they stay apart for colour-blind readers. Red marks only a balance below zero. */
 .chart {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

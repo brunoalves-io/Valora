@@ -1,13 +1,27 @@
 // TSX · StatementImportDialog.tsx · read a bank file, review its rows, import them · React
 import { useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
 import { InterfaceIcon } from "./InterfaceIcon";
-import { Badge, Dialog, Flow, flowMoney, Metric, MetricStrip, money, Notice, plural } from "./ui";
+import {
+  Badge,
+  Dialog,
+  Flow,
+  flowMoney,
+  leftOutOfStatement,
+  Metric,
+  MetricStrip,
+  money,
+  Notice,
+  plural,
+  sidelessStatement,
+} from "./ui";
 import { readRows } from "../lib/readRows";
 import { supabase } from "../lib/supabase";
 import {
   parseStatementFile,
+  savedSignatures,
   statementRowSignature,
   type StatementImportRow,
+  type StatementParseResult,
 } from "../lib/statementImport";
 
 type Account = {
@@ -44,14 +58,21 @@ export function StatementImportDialog({
   onImported,
 }: Props) {
   const inputRef = useRef<HTMLInputElement | null>(null);
-  const [accountId, setAccountId] = useState("");
+  const [chosenAccountId, setAccountId] = useState("");
+  // What the field shows is where the statement goes. One that was turned off meanwhile has to be chosen again.
+  const accountId = accounts.some(({ id }) => id === chosenAccountId) ? chosenAccountId : "";
   const [rows, setRows] = useState<ImportRowState[]>([]);
   const [fileName, setFileName] = useState("");
-  const [fileFormat, setFileFormat] = useState("");
-  const [skipped, setSkipped] = useState(0);
+  const [statement, setStatement] = useState<StatementParseResult | null>(null);
   const [parsing, setParsing] = useState(false);
   const [checkingDuplicates, setCheckingDuplicates] = useState(false);
+  const [unchecked, setUnchecked] = useState(false);
+  // One more for each file that is read, even with the name and the number of rows of the one before.
+  const [filesRead, setFilesRead] = useState(0);
+  const latestCheck = useRef(0);
   const [importing, setImporting] = useState(false);
+  // The import stopped, and how much of it was saved is still to be read.
+  const interrupted = useRef(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
 
@@ -64,79 +85,90 @@ export function StatementImportDialog({
     if (open) return;
     setRows([]);
     setFileName("");
-    setFileFormat("");
-    setSkipped(0);
+    setStatement(null);
     setParsing(false);
     setCheckingDuplicates(false);
+    setUnchecked(false);
     setImporting(false);
     setError("");
     setSuccess("");
   }, [open]);
 
-  useEffect(() => {
-    if (!open || !accountId || rows.length === 0 || !supabase) return;
+  /** Marks the rows that are already in the account: without that, importing could repeat them. */
+  async function checkDuplicates() {
+    const check = ++latestCheck.current;
+    const checking = Boolean(open && accountId && rows.length && supabase);
+    setCheckingDuplicates(checking);
+    setUnchecked(false);
+    if (!checking || !supabase) return;
 
     const client = supabase;
-    let cancelled = false;
+    const dates = rows.map((row) => row.date).sort();
+    const { data, error: queryError } = await readRows<ExistingEntry>((from, to) =>
+      client
+        .from("transactions")
+        .select("description, amount, type, due_date", { count: "exact" })
+        .eq("company_id", companyId)
+        .eq("account_id", accountId)
+        .gte("due_date", dates[0])
+        .lte("due_date", dates[dates.length - 1])
+        .order("id")
+        .range(from, to),
+    );
+    if (check !== latestCheck.current) return;
 
-    async function checkDuplicates() {
-      setCheckingDuplicates(true);
-
-      const dates = rows.map((row) => row.date).sort();
-      const minDate = dates[0];
-      const maxDate = dates[dates.length - 1];
-
-      const { data, error: queryError } = await readRows<ExistingEntry>((from, to) =>
-        client
-          .from("transactions")
-          .select("description, amount, type, due_date", { count: "exact" })
-          .eq("company_id", companyId)
-          .eq("account_id", accountId)
-          .gte("due_date", minDate)
-          .lte("due_date", maxDate)
-          .order("id")
-          .range(from, to),
+    setCheckingDuplicates(false);
+    if (queryError) {
+      setUnchecked(true);
+      setError(
+        `${interrupted.current ? "A importação foi interrompida. " : ""}Não foi possível conferir o que já está nesta conta. Confira de novo antes de importar, para não repetir lançamentos.`,
       );
-
-      if (cancelled) return;
-
-      if (queryError) {
-        setError("Não foi possível verificar lançamentos duplicados.");
-        setCheckingDuplicates(false);
-        return;
-      }
-
-      const existing = new Set(
-        data.map((item) =>
-          statementRowSignature({
-            date: item.due_date,
-            description: item.description,
-            amount: item.amount,
-            type: item.type,
-          }),
-        ),
-      );
-
-      setRows((current) =>
-        current.map((row) => {
-          const duplicate = existing.has(statementRowSignature(row));
-          return {
-            ...row,
-            duplicate,
-            selected: duplicate ? false : row.duplicate ? true : row.selected,
-          };
-        }),
-      );
-
-      setCheckingDuplicates(false);
+      return;
     }
 
-    void checkDuplicates();
+    // Two equal lines are two entries: only as many are marked as there are in the account, the ones sent first.
+    const inAccount = new Map<string, number>();
+    for (const { due_date: date, ...item } of data) {
+      const signature = statementRowSignature({ date, ...item });
+      inAccount.set(signature, (inAccount.get(signature) ?? 0) + 1);
+    }
+    const marked = new Set<number>();
+    const turn = (row: ImportRowState) => (row.duplicate ? 0 : row.selected ? 1 : 2);
+    const inTurn = [...rows.keys()].sort((a, b) => turn(rows[a]) - turn(rows[b]));
+    const saved = rows.map(savedSignatures);
+    // First the ones that say the same, so that no other one takes their place.
+    for (const way of [0, 1]) {
+      for (const index of inTurn) {
+        const signature = marked.has(index) ? undefined : saved[index][way].find((one) => inAccount.get(one));
+        if (!signature) continue;
+        marked.add(index);
+        inAccount.set(signature, inAccount.get(signature)! - 1);
+      }
+    }
+    const entered = rows.filter((row, index) => row.selected && !row.duplicate && marked.has(index)).length;
 
-    return () => {
-      cancelled = true;
-    };
-  }, [open, accountId, companyId, fileName, rows.length]);
+    setRows((current) =>
+      current.map((row, index) => ({
+        ...row,
+        duplicate: marked.has(index),
+        selected: marked.has(index) ? false : row.duplicate ? true : row.selected,
+      })),
+    );
+    setError(
+      !interrupted.current
+        ? ""
+        : entered
+          ? `A importação foi interrompida. ${plural(entered, "lançamento já entrou e aparece", "lançamentos já entraram e aparecem")} como “Já existe nesta conta”.`
+          : "A importação foi interrompida e nenhum lançamento entrou. Tente novamente.",
+    );
+    if (interrupted.current && entered) void onImported();
+    interrupted.current = false;
+  }
+
+  useEffect(() => {
+    interrupted.current = false;
+    void checkDuplicates();
+  }, [open, accountId, companyId, filesRead]);
 
   const selectedCount = useMemo(
     () => rows.filter((row) => row.selected && !row.duplicate).length,
@@ -165,15 +197,17 @@ export function StatementImportDialog({
     event.target.value = "";
     if (!file) return;
 
+    // The check of the file before this one is dropped: its answer would clear what is said about this one.
+    latestCheck.current += 1;
+    setCheckingDuplicates(false);
     setParsing(true);
+    setUnchecked(false);
     setError("");
-    setSuccess("");
 
     try {
       const result = await parseStatementFile(file);
       setFileName(file.name);
-      setFileFormat(result.format);
-      setSkipped(result.skipped);
+      setStatement(result);
       setRows(
         result.rows.map((row) => ({
           ...row,
@@ -181,17 +215,24 @@ export function StatementImportDialog({
           duplicate: false,
         })),
       );
+      // The check of the lines comes right after: until it ends, nothing is said about them.
+      setCheckingDuplicates(Boolean(accountId && supabase));
+      setFilesRead((count) => count + 1);
     } catch (parseError) {
+      // No line is left to check. With another account chosen meanwhile, the answer about the ones of before would clear the error.
+      latestCheck.current += 1;
+      setCheckingDuplicates(false);
       setRows([]);
       setFileName("");
-      setFileFormat("");
-      setSkipped(0);
+      setStatement(null);
       setError(
         parseError instanceof Error
           ? parseError.message
           : "Não foi possível ler este arquivo.",
       );
     } finally {
+      // Until then, what is on the screen is still of the file before this one.
+      setSuccess("");
       setParsing(false);
     }
   }
@@ -256,11 +297,10 @@ export function StatementImportDialog({
         .insert(chunk);
 
       if (insertError) {
-        setError(
-          "A importação foi interrompida. Revise os lançamentos antes de tentar novamente.",
-        );
+        // Part of them may be saved, or all of them with only the answer lost.
+        interrupted.current = true;
         setImporting(false);
-        return;
+        return checkDuplicates();
       }
     }
 
@@ -281,6 +321,7 @@ export function StatementImportDialog({
   const reading = parsing || checkingDuplicates;
   const finished = Boolean(success) && selectedCount === 0;
   const selectableRows = rows.filter((row) => !row.duplicate);
+  const leftOut = statement ? leftOutOfStatement(statement) : "";
 
   return (
     <Dialog
@@ -291,13 +332,7 @@ export function StatementImportDialog({
       busy={importing || reading}
       closeOnBackdrop={rows.length === 0}
       onClose={onClose}
-      note={
-        checkingDuplicates
-          ? "Verificando possíveis duplicados..."
-          : skipped > 0 && rows.length > 0
-            ? `${plural(skipped, "linha ignorada", "linhas ignoradas")} por falta de dados válidos.`
-            : undefined
-      }
+      note={checkingDuplicates ? "Verificando possíveis duplicados..." : leftOut || undefined}
       actions={
         finished ? (
           <button type="button" className="primary" onClick={onClose}>Concluir</button>
@@ -309,15 +344,17 @@ export function StatementImportDialog({
             <button
               type="button"
               className="primary"
-              onClick={() => void importSelected()}
-              disabled={importing || reading || !accountId || selectedCount === 0}
+              onClick={() => void (unchecked ? checkDuplicates() : importSelected())}
+              disabled={importing || reading || !accountId || (selectedCount === 0 && !unchecked)}
               aria-busy={importing || undefined}
             >
               {importing
                 ? "Importando..."
-                : selectedCount > 0
-                  ? `Importar ${plural(selectedCount, "lançamento", "lançamentos")}`
-                  : "Importar lançamentos"}
+                : unchecked
+                  ? "Conferir de novo"
+                  : selectedCount > 0
+                    ? `Importar ${plural(selectedCount, "lançamento", "lançamentos")}`
+                    : "Importar lançamentos"}
             </button>
           </>
         )
@@ -347,9 +384,9 @@ export function StatementImportDialog({
             <div>
               <strong>{fileName || "CSV, Excel ou OFX"}</strong>
               <small>
-                {fileName
-                  ? `${fileFormat} · ${plural(rows.length, "lançamento encontrado", "lançamentos encontrados")}`
-                  : "Aceita CSV, XLS, XLSX, ODS, OFX e QFX"}
+                {statement
+                  ? `${statement.format} · ${plural(rows.length, "lançamento encontrado", "lançamentos encontrados")}`
+                  : "Aceita CSV, TXT, XLS, XLSX, ODS, OFX e QFX"}
               </small>
             </div>
             <input
@@ -382,8 +419,16 @@ export function StatementImportDialog({
         </Notice>
       )}
 
+      <p className="visually-hidden" role="status" aria-atomic="true">
+        {statement && !reading && !success
+          ? `${plural(rows.length, "lançamento encontrado", "lançamentos encontrados")}${duplicateCount ? `, ${plural(duplicateCount, "já existe", "já existem")} nesta conta` : ""}. ${leftOut}`
+          : ""}
+      </p>
       {error && <Notice tone="error">{error}</Notice>}
       {success && <Notice tone="success">{success}</Notice>}
+      {statement && statement.sideless > 0 && !finished && (
+        <Notice tone="warning" title="Confira o que entrou e o que saiu">{sidelessStatement(statement.sideless)}</Notice>
+      )}
 
       {rows.length > 0 && (
         <>

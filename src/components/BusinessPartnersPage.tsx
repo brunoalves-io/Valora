@@ -5,6 +5,7 @@ import { InterfaceIcon } from "./InterfaceIcon";
 import { useAfterRecurringSync, useRecurringSync } from "./RecurringSyncGate";
 import {
   Badge,
+  describeError,
   EmptyState,
   LoadErrorState,
   LoadingState,
@@ -14,10 +15,14 @@ import {
   Notice,
   PageHeader,
   plural,
+  RowActions,
+  RowMenu,
+  SAVED_UNREAD,
 } from "./ui";
 import { useCompany } from "../contexts/CompanyContext";
+import { activeFirst } from "../lib/listOrder";
 import { readRows } from "../lib/readRows";
-import { findUse } from "../lib/recordUses";
+import { findUse, whyUnsaved } from "../lib/recordUses";
 import { supabase } from "../lib/supabase";
 import { getDeleteErrorMessage } from "../lib/deleteErrors";
 
@@ -62,6 +67,8 @@ export function BusinessPartnersPage({ view }: { view: ViewKind }) {
   const [pendingDelete, setPendingDelete] = useState<Partner | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  // What the form refuses is said in it. The rest is said above the list, with the form open too.
+  const [formError, setFormError] = useState("");
   const [form, setForm] = useState({
     name: "",
     kind: view as PartnerKind,
@@ -79,8 +86,11 @@ export function BusinessPartnersPage({ view }: { view: ViewKind }) {
 
   // An older read that answers after a newer one is dropped.
   const latestRead = useRef(0);
-  // Whether the last read worked: the next one can then replace it in place.
-  const loaded = useRef(false);
+  // Whether the last read worked: the next one can then replace it in place. After one that did not, nothing in the
+  // list does not mean that there is nothing.
+  const [loaded, setLoaded] = useState(false);
+  // Something was saved here since then. The read that follows may be the one of the update of the recurrences.
+  const saved = useRef(false);
   const openedKind = useRef<PartnerKind | null>(null);
 
   /** `quiet` keeps what is on the screen, messages included, while it is read again. */
@@ -118,26 +128,23 @@ export function BusinessPartnersPage({ view }: { view: ViewKind }) {
     ]);
     if (read !== latestRead.current) return;
 
-    if (partnerResult.error || txResult.error) {
-      setError(
-        partnerResult.error?.message ||
-          txResult.error?.message ||
-          "Erro ao carregar dados.",
-      );
-      loaded.current = false;
+    const failure = partnerResult.error || txResult.error;
+    if (failure) {
+      setError((saved.current && SAVED_UNREAD) || failure.message || "Erro ao carregar dados.");
     } else {
-      loaded.current = true;
+      saved.current = false;
       setPartners(partnerResult.data);
       setTransactions(txResult.data);
     }
 
+    setLoaded(!failure);
     setLoading(false);
   }
 
   useEffect(() => {
     void load();
   }, [activeCompany?.id]);
-  useAfterRecurringSync(() => void load({ quiet: loaded.current }));
+  useAfterRecurringSync(() => void load({ quiet: loaded }));
 
   const metrics = useMemo(() => {
     const visible = partners.filter((partner) => partnerMatchesView(partner.kind, view));
@@ -204,6 +211,7 @@ export function BusinessPartnersPage({ view }: { view: ViewKind }) {
     setEditingId(null);
     setShowForm(false);
     setError("");
+    setFormError("");
   }
 
   function openNewPartner() {
@@ -218,6 +226,7 @@ export function BusinessPartnersPage({ view }: { view: ViewKind }) {
       notes: "",
     });
     setError("");
+    setFormError("");
     setShowForm(true);
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
@@ -235,6 +244,7 @@ export function BusinessPartnersPage({ view }: { view: ViewKind }) {
       notes: partner.notes ?? "",
     });
     setError("");
+    setFormError("");
     setShowForm(true);
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
@@ -266,11 +276,11 @@ export function BusinessPartnersPage({ view }: { view: ViewKind }) {
     const relationChanged = !editingId || form.kind !== openedKind.current;
 
     setSaving(true);
-    setError("");
+    setFormError("");
 
     const relationProblem = relationChanged ? await findRelationProblem() : "";
     if (relationProblem) {
-      setError(relationProblem);
+      setFormError(relationProblem);
       setSaving(false);
       return;
     }
@@ -291,28 +301,40 @@ export function BusinessPartnersPage({ view }: { view: ViewKind }) {
           .update({ ...payload, updated_at: new Date().toISOString() })
           .eq("id", editingId)
           .eq("company_id", activeCompany.id)
+          .select("id")
       : supabase.from("business_partners").insert({
           company_id: activeCompany.id,
           ...payload,
         });
 
-    const { error: mutationError } = await mutation;
+    const { data: updated, error: mutationError } = await mutation;
+
+    if (editingId && updated?.length === 0) {
+      setFormError(await whyUnsaved(activeCompany.id, "business_partners", editingId));
+      setSaving(false);
+      await load({ quiet: true });
+      return;
+    }
 
     if (mutationError) {
-      setError(
+      setFormError(
         editingId
-          ? `Não foi possível atualizar este ${singular}.`
+          ? describeError(mutationError.message, `Não foi possível atualizar este ${singular}.`)
           : mutationError.message,
       );
       setSaving(false);
       return;
     }
 
+    saved.current = true;
+    // The row has it before the list is read again: opened from there meanwhile, the form would bring the old data back.
+    setPartners((current) => activeFirst(current.map((row) => (row.id === editingId ? { ...row, ...payload } : row))));
     setSaving(false);
     resetForm();
     // The recurrences that this relation was holding back go on from here.
     if (editingId && relationChanged && form.kind === "both") void syncRecurrences();
-    await load();
+    // One just created is not in the list yet: on the screen, it would seem not to have been saved.
+    await load({ quiet: Boolean(editingId) });
   }
 
   function requestDeletePartner(partner: Partner) {
@@ -337,7 +359,7 @@ export function BusinessPartnersPage({ view }: { view: ViewKind }) {
         getDeleteErrorMessage(
           deleteError,
           `este ${isCustomer ? "cliente" : "fornecedor"}`,
-          `Não é possível excluir este ${isCustomer ? "cliente" : "fornecedor"} porque há propostas vinculadas. Você pode desativá-lo para manter o histórico.`,
+          `Não é possível excluir este ${isCustomer ? "cliente" : "fornecedor"} porque há propostas vinculadas.${partner.active ? " Você pode desativá-lo em “Mais opções” para manter o histórico." : ""}`,
         ),
       );
       setDeletingId(null);
@@ -345,15 +367,19 @@ export function BusinessPartnersPage({ view }: { view: ViewKind }) {
       return;
     }
 
+    saved.current = true;
+    setPartners((current) => current.filter((row) => row.id !== partner.id));
     setDeletingId(null);
     setPendingDelete(null);
+    if (editingId === partner.id) resetForm();
     // A recurrence that this record was holding back goes on without it.
     void syncRecurrences();
-    await load();
+    await load({ quiet: true });
   }
 
   async function toggleActive(partner: Partner) {
     if (!supabase) return;
+    setError("");
 
     const { error: updateError } = await supabase
       .from("business_partners")
@@ -368,21 +394,20 @@ export function BusinessPartnersPage({ view }: { view: ViewKind }) {
       return;
     }
 
-    await load();
+    saved.current = true;
+    setPartners((current) =>
+      activeFirst(current.map((row) => (row.id === partner.id ? { ...row, active: !partner.active } : row))),
+    );
+    await load({ quiet: true });
   }
 
   const plainTitle = title.toLocaleLowerCase("pt-BR");
-  const loadFailed = Boolean(error) && !loading && !showForm && partners.length === 0;
+  const loadFailed = !loaded && !loading && metrics.total === 0;
 
   return (
     <>
       <PageHeader
         title={title}
-        description={
-          isCustomer
-            ? "Cadastre clientes e acompanhe quanto cada um tem a pagar."
-            : "Cadastre fornecedores e acompanhe quanto a empresa deve a cada um."
-        }
         actions={
           <button
             type="button"
@@ -391,6 +416,7 @@ export function BusinessPartnersPage({ view }: { view: ViewKind }) {
               if (showForm) resetForm();
               else openNewPartner();
             }}
+            disabled={saving}
           >
             {showForm ? "Fechar" : <><span className="button-plus">+</span> Novo {singular}</>}
           </button>
@@ -495,10 +521,10 @@ export function BusinessPartnersPage({ view }: { view: ViewKind }) {
             </div>
           </div>
 
-          {error && <Notice tone="error">{error}</Notice>}
+          {formError && <Notice tone="error">{formError}</Notice>}
 
           <div className="form-actions">
-            <button type="button" className="ghost" onClick={resetForm}>
+            <button type="button" className="ghost" onClick={resetForm} disabled={saving}>
               Cancelar
             </button>
             <button className="primary" disabled={saving} aria-busy={saving || undefined}>
@@ -512,7 +538,7 @@ export function BusinessPartnersPage({ view }: { view: ViewKind }) {
         </form>
       )}
 
-      {!showForm && !loadFailed && error && <Notice tone="error">{error}</Notice>}
+      {!loadFailed && error && <Notice tone="error" onClose={() => setError("")}>{error}</Notice>}
 
       <section className="panel table-panel">
         {!loading && !loadFailed && metrics.total > 0 && (
@@ -599,22 +625,18 @@ export function BusinessPartnersPage({ view }: { view: ViewKind }) {
                       <td className="amount">{money.format(totals.pending)}</td>
                       <td className="num cell-muted">{money.format(totals.realized)}</td>
                       <td>
-                        <div className="record-actions">
-                          <button type="button" className="table-action" onClick={() => editPartner(partner)}>
+                        <RowActions>
+                          <button type="button" className="table-action" onClick={() => editPartner(partner)} disabled={saving}>
                             Editar
                           </button>
-                          <button type="button" className="table-action" onClick={() => void toggleActive(partner)}>
-                            {partner.active ? "Desativar" : "Reativar"}
-                          </button>
-                          <button
-                            type="button"
-                            className="table-action danger"
-                            onClick={() => requestDeletePartner(partner)}
-                            disabled={deletingId === partner.id}
-                          >
-                            {deletingId === partner.id ? "Excluindo..." : "Excluir"}
-                          </button>
-                        </div>
+                          <RowMenu
+                            name={[partner.name, partner.document || partner.email || partner.phone || partner.city].filter(Boolean).join(", ")}
+                            items={[
+                              { label: partner.active ? "Desativar" : "Reativar", onSelect: () => toggleActive(partner) },
+                              { label: "Excluir", onSelect: () => requestDeletePartner(partner), danger: true },
+                            ]}
+                          />
+                        </RowActions>
                       </td>
                     </tr>
                   );
@@ -628,7 +650,7 @@ export function BusinessPartnersPage({ view }: { view: ViewKind }) {
         open={Boolean(pendingDelete)}
         title={isCustomer ? "Excluir cliente?" : "Excluir fornecedor?"}
         description={pendingDelete ? `Você está prestes a excluir “${pendingDelete.name}”.` : ""}
-        warning="Lançamentos vinculados serão mantidos sem este cadastro. Se houver proposta vinculada, a exclusão será bloqueada."
+        warning="Lançamentos e recorrências vinculados serão mantidos sem este cadastro. Se houver proposta vinculada, a exclusão será bloqueada."
         confirmLabel={isCustomer ? "Excluir cliente" : "Excluir fornecedor"}
         busy={Boolean(deletingId)}
         onCancel={() => { if (!deletingId) setPendingDelete(null); }}

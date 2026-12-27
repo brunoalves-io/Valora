@@ -260,10 +260,10 @@ const sittings = [
     await button('Equipe').click();
     const role = page.getByLabel('Papel de Ana de Teste');
     await role.waitFor();
-    for (const fails of [true, false]) await check('mudar a própria permissão' + (fails ? ', e a leitura falha' : ''), async () => {
+    for (const [fails, next] of [[true, 'member'], [false, 'viewer']]) await check('mudar a própria permissão' + (fails ? ', e a leitura falha' : ''), async () => {
       await mark();
       db.failNextReading = fails;
-      await role.selectOption('viewer');
+      await role.selectOption(next);
       if (!fails) await page.getByText('Área restrita').waitFor();
       await stayed('Equipe', 'Permissão atualizada.' + (fails ? late('A tela') : ''));
     });

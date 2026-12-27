@@ -27,35 +27,34 @@ export async function verifyPolish({ page, nav, assert, dir, results }) {
     await settle();
     const cards = await page.locator('.management-card').evaluateAll(nodes => nodes.map(card => {
       const rect = card.getBoundingClientRect();
-      return {top:rect.top,bottom:rect.bottom,actions:Array.from(card.querySelectorAll('.table-action')).map(button=>{
+      return {top:rect.top,bottom:rect.bottom,actions:Array.from(card.querySelectorAll('.table-action, [aria-haspopup="menu"]')).map(button=>{
         const r=button.getBoundingClientRect();
         const range=document.createRange(); range.selectNodeContents(button);
         const text=range.getBoundingClientRect();
-        return {label:button.textContent.trim(),x:r.x,y:r.y,right:r.right,width:r.width,height:r.height,
+        return {label:button.textContent.trim()||button.getAttribute('aria-label'),x:r.x,y:r.y,right:r.right,width:r.width,height:r.height,
           horizontalOffset:Math.abs((text.x+text.width/2)-(r.x+r.width/2)),
           verticalOffset:Math.abs((text.y+text.height/2)-(r.y+r.height/2)),display:getComputedStyle(button).display};
       })};
     }));
     assert.equal(cards.length,3);
     for (const card of cards) {
-      const [a,b,c] = card.actions;
-      assert.deepEqual(card.actions.map(a=>a.label),['Editar',card===cards[2]?'Reativar':'Desativar','Excluir']);
-      assert(card.actions.every(a=>a.height>=36 && ['inline-flex','flex'].includes(a.display) && a.horizontalOffset<1 && a.verticalOffset<2),JSON.stringify({width,card}));
-      assert(Math.abs(a.y-b.y)<1 && Math.abs(a.y-c.y)<1, 'Actions wrapped at '+width);
-      assert(Math.abs((b.x-a.right)-(c.x-b.right))<1, 'Uneven card action gaps');
+      const [a,b] = card.actions;
+      assert.deepEqual(card.actions.map(a=>a.label),['Editar','Mais opções de '+['Administrativo','Projetos e desenvolvimento','Arquivo'][cards.indexOf(card)]]);
+      assert(card.actions.every(a=>a.height>=36 && ['inline-flex','flex','grid'].includes(a.display) && a.horizontalOffset<1 && a.verticalOffset<2),JSON.stringify({width,card}));
+      assert(Math.abs(a.y-b.y)<1 && a.right<=b.x, 'Actions wrapped or overlapped at '+width);
       assert(card.actions.every(a=>a.y+a.height<=card.bottom), 'Card actions clipped');
     }
     for (let i=1;i<cards.length;i++) if(Math.abs(cards[i].top-cards[i-1].top)<1)
       assert(Math.abs(cards[i].actions[0].y-cards[i-1].actions[0].y)<1,'Different description lengths moved actions');
     if(width===1920 || width===911) await page.screenshot({path:path.join(dir,'polish-cost-centers-'+width+'.png'),fullPage:true});
   }
-  results.push('Cost-center buttons: equal heights, centered text, uniform gaps and aligned footers with different descriptions at 12 viewports');
+  results.push('Cost-center buttons: centered in one line, with aligned footers and different descriptions at 12 viewports');
 
   await page.setViewportSize({width:1920,height:1080});
   await navigate('Contas e caixas');
-  const accounts = await page.locator('.account-card .table-action').evaluateAll(nodes=>nodes.map(n=>({height:n.getBoundingClientRect().height,display:getComputedStyle(n).display})));
-  assert.equal(accounts.length,4);
-  assert(accounts.every(a=>a.height===accounts[0].height && ['inline-flex','flex'].includes(a.display)));
+  const accounts = await page.locator('.account-card :is(.table-action, [aria-haspopup="menu"])').evaluateAll(nodes=>nodes.map(n=>({height:n.getBoundingClientRect().height,display:getComputedStyle(n).display})));
+  assert.equal(accounts.length,3); // the statement, the edition and the menu
+  assert(accounts.every(a=>a.height===accounts[0].height && ['inline-flex','flex','grid'].includes(a.display)));
   results.push('Account card actions use the same centered button geometry');
 
   await navigate('Início');
@@ -80,7 +79,9 @@ export async function verifyPolish({ page, nav, assert, dir, results }) {
     assert.equal(await page.getByRole('button',{name:/^Ações IA/}).getAttribute('aria-pressed'),'true');
     await page.getByRole('button',{name:'Conversas',exact:true}).click();
     const heights=await page.locator('.ai-suggestions button').evaluateAll(nodes=>nodes.map(n=>n.getBoundingClientRect().height));
-    assert(heights.length===4 && Math.max(...heights)-Math.min(...heights)<1,'Unequal suggestion heights');
+    assert.equal(heights.length,5);
+    const pairs=heights.slice(1); // the first one, the analysis, has a row of its own
+    assert(Math.max(...pairs)-Math.min(...pairs)<1,'Unequal suggestion heights');
     if(width>=1280) {
       const composer=await page.locator('.ai-composer').boundingBox();
       assert(composer && composer.y+composer.height<=height,'Desktop composer clipped');

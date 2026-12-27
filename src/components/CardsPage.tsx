@@ -4,6 +4,7 @@ import { ConfirmDialog } from "./ConfirmDialog";
 import { DateInput } from "./DateInput";
 import {
   Badge,
+  describeError,
   EmptyState,
   LoadErrorState,
   LoadingState,
@@ -15,12 +16,19 @@ import {
   PageHeader,
   PanelHeader,
   plural,
+  RowActions,
+  RowMenu,
+  SAVED_UNREAD,
 } from "./ui";
 import { useCompany } from "../contexts/CompanyContext";
+import { classification, readLists, useFirstAccount, type Lists } from "../lib/classification";
 import { localDate } from "../lib/dates";
+import { activeFirst } from "../lib/listOrder";
+import { parseMoney } from "../lib/money";
 import { readRows } from "../lib/readRows";
 import { supabase } from "../lib/supabase";
 import { getDeleteErrorMessage } from "../lib/deleteErrors";
+import { whyUnsaved } from "../lib/recordUses";
 
 type Card = {
   id: string;
@@ -53,26 +61,12 @@ type Statement = {
   items: CardTransaction[];
 };
 
-type Named = { id: string; name: string };
-type Partner = { id: string; name: string; kind: "customer" | "supplier" | "both"; active: boolean };
-type Category = { id: string; name: string; type: "income" | "expense" | "both"; active?: boolean };
-
-
-function parseMoney(value: string) {
-  const clean = value.trim().replace(/\s/g, "");
-  if (!clean) return 0;
-  if (clean.includes(",")) return Number(clean.replace(/\./g, "").replace(",", "."));
-  return Number(clean);
-}
 
 export function CardsPage() {
   const { activeCompany } = useCompany();
   const [cards, setCards] = useState<Card[]>([]);
   const [transactions, setTransactions] = useState<CardTransaction[]>([]);
-  const [accounts, setAccounts] = useState<Named[]>([]);
-  const [categories, setCategories] = useState<Category[]>([]);
-  const [costCenters, setCostCenters] = useState<Named[]>([]);
-  const [partners, setPartners] = useState<Partner[]>([]);
+  const [lists, setLists] = useState<Lists>({ accounts: [], categories: [], costCenters: [], partners: [] });
   const [showCardForm, setShowCardForm] = useState(false);
   const [showPurchaseForm, setShowPurchaseForm] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -83,6 +77,9 @@ export function CardsPage() {
   const [pendingPayment, setPendingPayment] = useState<Statement | null>(null);
   const [paying, setPaying] = useState(false);
   const [error, setError] = useState("");
+  // What a form refuses is said in it. The rest is said above the lists, with a form open too.
+  const [cardError, setCardError] = useState("");
+  const [purchaseError, setPurchaseError] = useState("");
   const [statementAccounts, setStatementAccounts] = useState<Record<string, string>>({});
   const [cardForm, setCardForm] = useState({
     name: "",
@@ -91,7 +88,7 @@ export function CardsPage() {
     credit_limit: "",
     closing_day: "25",
     due_day: "5",
-    default_payment_account_id: "",
+    default_payment_account_id: null as string | null,
   });
   const [purchaseForm, setPurchaseForm] = useState({
     card_id: "",
@@ -106,96 +103,54 @@ export function CardsPage() {
 
   // An older read that answers after a newer one is dropped.
   const latestRead = useRef(0);
+  // Whether the last read worked. After one that did not, nothing in the list does not mean that there is nothing.
+  const [loaded, setLoaded] = useState(false);
 
-  async function load() {
+  /** `quiet` keeps what is on the screen, messages included, while it is read again; `saved` when that follows a change. */
+  async function load({ quiet = false, saved = false } = {}) {
     if (!supabase || !activeCompany) return;
     const client = supabase;
     const companyId = activeCompany.id;
     const read = ++latestRead.current;
-    setLoading(true);
-    setError("");
-
-    const [cardResult, txResult, accountResult, categoryResult, costCenterResult, partnerResult] =
-      await Promise.all([
-        supabase
-          .from("credit_cards")
-          .select("id, name, brand, last_four, credit_limit, closing_day, due_day, default_payment_account_id, active")
-          .eq("company_id", activeCompany.id)
-          .order("active", { ascending: false })
-          .order("name"),
-        readRows<CardTransaction>((from, to) =>
-          client
-            .from("transactions")
-            .select("id, description, amount, due_date, status, credit_card_id, installment_number, installment_total", { count: "exact" })
-            .eq("company_id", companyId)
-            .not("credit_card_id", "is", null)
-            .neq("status", "cancelled")
-            .order("due_date", { ascending: true })
-            .order("created_at", { ascending: true })
-            .order("id")
-            .range(from, to),
-        ),
-        supabase
-          .from("financial_accounts")
-          .select("id, name")
-          .eq("company_id", activeCompany.id)
-          .eq("active", true)
-          .order("name"),
-        supabase
-          .from("categories")
-          .select("id, name, type, active")
-          .eq("company_id", activeCompany.id)
-          .eq("active", true)
-          .order("name"),
-        supabase
-          .from("cost_centers")
-          .select("id, name")
-          .eq("company_id", activeCompany.id)
-          .eq("active", true)
-          .order("name"),
-        readRows<Partner>((from, to) =>
-          client
-            .from("business_partners")
-            .select("id, name, kind, active", { count: "exact" })
-            .eq("company_id", companyId)
-            .order("name")
-            .order("id")
-            .range(from, to),
-        ),
-      ]);
-    if (read !== latestRead.current) return;
-
-    const firstError =
-      cardResult.error ||
-      txResult.error ||
-      accountResult.error ||
-      categoryResult.error ||
-      costCenterResult.error ||
-      partnerResult.error;
-
-    if (firstError) {
-      setError(firstError.message);
-    } else {
-      const loadedCards = (cardResult.data ?? []) as Card[];
-      const loadedAccounts = (accountResult.data ?? []) as Named[];
-      setCards(loadedCards);
-      setTransactions(txResult.data);
-      setAccounts(loadedAccounts);
-      setCategories((categoryResult.data ?? []) as Category[]);
-      setCostCenters((costCenterResult.data ?? []) as Named[]);
-      setPartners(partnerResult.data);
-
-      setPurchaseForm((current) => ({
-        ...current,
-        card_id: current.card_id || loadedCards.find((card) => card.active)?.id || "",
-      }));
-      setCardForm((current) => ({
-        ...current,
-        default_payment_account_id:
-          current.default_payment_account_id || loadedAccounts[0]?.id || "",
-      }));
+    if (!quiet) {
+      setLoading(true);
+      setError("");
     }
 
+    const [cardResult, txResult, listResult] = await Promise.all([
+      supabase
+        .from("credit_cards")
+        .select("id, name, brand, last_four, credit_limit, closing_day, due_day, default_payment_account_id, active")
+        .eq("company_id", activeCompany.id)
+        .order("active", { ascending: false })
+        .order("name"),
+      readRows<CardTransaction>((from, to) =>
+        client
+          .from("transactions")
+          .select("id, description, amount, due_date, status, credit_card_id, installment_number, installment_total", { count: "exact" })
+          .eq("company_id", companyId)
+          .not("credit_card_id", "is", null)
+          .neq("status", "cancelled")
+          .order("due_date", { ascending: true })
+          .order("created_at", { ascending: true })
+          .order("id")
+          .range(from, to),
+      ),
+      readLists(client, companyId),
+    ]);
+    if (read !== latestRead.current) return;
+
+    const firstError = cardResult.error || txResult.error || listResult.error;
+
+    if (firstError) {
+      setError(saved ? SAVED_UNREAD : firstError.message);
+    } else {
+      setCards((cardResult.data ?? []) as Card[]);
+      setTransactions(txResult.data);
+      setLists(listResult.lists);
+    }
+
+    setLoaded(!firstError);
     setLoading(false);
   }
 
@@ -204,13 +159,18 @@ export function CardsPage() {
   }, [activeCompany?.id]);
 
   const activeCards = cards.filter((card) => card.active);
-  const expenseCategories = categories.filter(
-    (category) => category.type === "expense" || category.type === "both",
-  );
-  const suppliers = partners.filter(
-    (partner) =>
-      partner.active && (partner.kind === "supplier" || partner.kind === "both"),
-  );
+  const { accounts } = lists;
+  const activeAccounts = accounts.filter((account) => account.active);
+
+  // The forms save what their fields show. One that was turned off or deleted meanwhile is no longer there, except the
+  // account that the card already had. For a new card it is the first one, until another is chosen.
+  const purchaseCardId = activeCards.some((card) => card.id === purchaseForm.card_id) ? purchaseForm.card_id : "";
+  const savedAccountId = cards.find((card) => card.id === editingCardId)?.default_payment_account_id;
+  const accountOptions = accounts.filter((account) => account.active || account.id === savedAccountId);
+  const firstAccount = useFirstAccount(accounts);
+  const chosenAccountId = cardForm.default_payment_account_id ?? firstAccount;
+  const cardAccountId = accountOptions.find((account) => account.id === chosenAccountId)?.id ?? "";
+  const links = classification("a compra", { ...purchaseForm, account_id: "", type: "expense" }, null, lists);
 
   const openByCard = useMemo(() => {
     const map = new Map<string, number>();
@@ -263,11 +223,12 @@ export function CardsPage() {
       credit_limit: "",
       closing_day: "25",
       due_day: "5",
-      default_payment_account_id: accounts[0]?.id ?? "",
+      default_payment_account_id: null,
     });
     setEditingCardId(null);
     setShowCardForm(false);
     setError("");
+    setCardError("");
   }
 
   function openNewCard() {
@@ -279,10 +240,11 @@ export function CardsPage() {
       credit_limit: "",
       closing_day: "25",
       due_day: "5",
-      default_payment_account_id: accounts[0]?.id ?? "",
+      default_payment_account_id: null,
     });
     setShowPurchaseForm(false);
     setError("");
+    setCardError("");
     setShowCardForm(true);
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
@@ -300,7 +262,15 @@ export function CardsPage() {
     });
     setShowPurchaseForm(false);
     setError("");
+    setCardError("");
     setShowCardForm(true);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  function openNewPurchase() {
+    setPurchaseForm({ ...purchaseForm, card_id: purchaseCardId || activeCards[0]?.id || "" });
+    setPurchaseError("");
+    setShowPurchaseForm(true);
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
@@ -313,24 +283,24 @@ export function CardsPage() {
     const dueDay = Number(cardForm.due_day);
 
     if (!Number.isFinite(limit) || limit < 0) {
-      setError("Informe um limite válido.");
+      setCardError("Informe um limite válido.");
       return;
     }
     if (!Number.isInteger(closingDay) || closingDay < 1 || closingDay > 28) {
-      setError("O fechamento deve estar entre os dias 1 e 28.");
+      setCardError("O fechamento deve estar entre os dias 1 e 28.");
       return;
     }
     if (!Number.isInteger(dueDay) || dueDay < 1 || dueDay > 28) {
-      setError("O vencimento deve estar entre os dias 1 e 28.");
+      setCardError("O vencimento deve estar entre os dias 1 e 28.");
       return;
     }
     if (cardForm.last_four && !/^\d{4}$/.test(cardForm.last_four)) {
-      setError("Os últimos dígitos devem conter exatamente 4 números.");
+      setCardError("Os últimos dígitos devem conter exatamente 4 números.");
       return;
     }
 
     setSaving(true);
-    setError("");
+    setCardError("");
 
     const payload = {
       name: cardForm.name.trim(),
@@ -339,7 +309,7 @@ export function CardsPage() {
       credit_limit: limit,
       closing_day: closingDay,
       due_day: dueDay,
-      default_payment_account_id: cardForm.default_payment_account_id || null,
+      default_payment_account_id: cardAccountId || null,
     };
 
     const mutation = editingCardId
@@ -348,24 +318,37 @@ export function CardsPage() {
           .update({ ...payload, updated_at: new Date().toISOString() })
           .eq("id", editingCardId)
           .eq("company_id", activeCompany.id)
+          .select("id")
       : supabase.from("credit_cards").insert({
           company_id: activeCompany.id,
           ...payload,
         });
 
-    const { error: mutationError } = await mutation;
+    const { data: updated, error: mutationError } = await mutation;
+
+    if (editingCardId && updated?.length === 0) {
+      setCardError(await whyUnsaved(activeCompany.id, "credit_cards", editingCardId));
+      setSaving(false);
+      await load({ quiet: true });
+      return;
+    }
 
     if (mutationError) {
-      setError(
-        editingCardId ? "Não foi possível atualizar este cartão." : mutationError.message,
+      setCardError(
+        editingCardId
+          ? describeError(mutationError.message, "Não foi possível atualizar este cartão.")
+          : mutationError.message,
       );
       setSaving(false);
       return;
     }
 
+    // The row has it before the list is read again: opened from there meanwhile, the form would bring the old data back.
+    setCards((current) => activeFirst(current.map((row) => (row.id === editingCardId ? { ...row, ...payload } : row))));
     setSaving(false);
     resetCardForm();
-    await load();
+    // One just created is not in the list yet: on the screen, it would seem not to have been saved.
+    await load({ quiet: Boolean(editingCardId), saved: true });
   }
 
   async function createPurchase(event: FormEvent) {
@@ -375,42 +358,42 @@ export function CardsPage() {
     const total = parseMoney(purchaseForm.total_amount);
     const installments = Number(purchaseForm.installments);
 
-    if (!purchaseForm.card_id) {
-      setError("Selecione um cartão.");
+    if (!purchaseCardId) {
+      setPurchaseError("Selecione um cartão.");
       return;
     }
     if (!Number.isFinite(total) || total <= 0) {
-      setError("Informe um valor de compra válido.");
+      setPurchaseError("Informe um valor de compra válido.");
       return;
     }
     if (!Number.isInteger(installments) || installments < 1 || installments > 120) {
-      setError("A quantidade de parcelas deve estar entre 1 e 120.");
+      setPurchaseError("A quantidade de parcelas deve estar entre 1 e 120.");
       return;
     }
 
     setSaving(true);
-    setError("");
+    setPurchaseError("");
 
     const { error: rpcError } = await supabase.rpc("create_card_purchase", {
       p_company_id: activeCompany.id,
-      p_card_id: purchaseForm.card_id,
+      p_card_id: purchaseCardId,
       p_description: purchaseForm.description.trim(),
       p_total_amount: total,
       p_purchase_date: purchaseForm.purchase_date,
       p_installments: installments,
-      p_category_id: purchaseForm.category_id || null,
-      p_cost_center_id: purchaseForm.cost_center_id || null,
-      p_partner_id: purchaseForm.partner_id || null,
+      p_category_id: links.category.id || null,
+      p_cost_center_id: links.costCenter.id || null,
+      p_partner_id: links.partner.id || null,
     });
 
     if (rpcError) {
-      setError(rpcError.message);
+      setPurchaseError(rpcError.message);
       setSaving(false);
       return;
     }
 
     setPurchaseForm({
-      card_id: activeCards[0]?.id ?? "",
+      card_id: "",
       description: "",
       total_amount: "",
       purchase_date: localDate(),
@@ -421,22 +404,21 @@ export function CardsPage() {
     });
     setShowPurchaseForm(false);
     setSaving(false);
-    await load();
+    setError("");
+    // Until they are read again, the statements on the screen are the ones from before this purchase.
+    await load({ saved: true });
   }
 
-  /** The account a statement is paid from: the one picked on its row, the card's default, or the first one. */
+  /** The account a statement is paid from: the one picked on its row, the card's default, or the first one still active. */
   function paymentAccountId(cardId: string, dueDate: string) {
-    return (
-      statementAccounts[cardId + "|" + dueDate] ||
-      cardMap.get(cardId)?.default_payment_account_id ||
-      accounts[0]?.id ||
-      ""
-    );
+    const wanted = [statementAccounts[cardId + "|" + dueDate], cardMap.get(cardId)?.default_payment_account_id];
+    return wanted.find((id) => activeAccounts.some((account) => account.id === id)) ?? firstAccount;
   }
 
-  async function payStatement(cardId: string, dueDate: string) {
-    if (!supabase || paying) return;
-
+  async function payStatement({ cardId, dueDate, items, total }: Statement) {
+    if (!supabase || !activeCompany || paying) return;
+    const client = supabase;
+    const companyId = activeCompany.id;
     const accountId = paymentAccountId(cardId, dueDate);
 
     if (!accountId) {
@@ -446,6 +428,30 @@ export function CardsPage() {
 
     setPaying(true);
     setError("");
+
+    // Everything still open on that day is paid, and the question showed what it was when the list was read.
+    const { data: open, error: openError } = await readRows<{ amount: number | string }>((from, to) =>
+      client
+        .from("transactions")
+        .select("amount", { count: "exact" })
+        .match({ company_id: companyId, credit_card_id: cardId, due_date: dueDate, status: "pending" })
+        .order("id")
+        .range(from, to),
+    );
+    const cents = (value: number) => Math.round(value * 100);
+    const same = open.length === items.length && cents(open.reduce((sum, item) => sum + Number(item.amount), 0)) === cents(total);
+
+    if (openError || !same) {
+      setError(
+        openError
+          ? describeError(openError.message, "Não foi possível pagar esta fatura.")
+          : "Esta fatura mudou depois que a lista foi lida. Confira como ela está agora antes de pagar.",
+      );
+      setPaying(false);
+      setPendingPayment(null);
+      if (!openError) await load({ quiet: true });
+      return;
+    }
 
     const { error: rpcError } = await supabase.rpc("pay_card_statement", {
       p_card_id: cardId,
@@ -461,7 +467,12 @@ export function CardsPage() {
       return;
     }
 
-    await load();
+    setTransactions((current) =>
+      current.map((item) =>
+        item.credit_card_id === cardId && item.due_date === dueDate && item.status === "pending" ? { ...item, status: "paid" } : item,
+      ),
+    );
+    await load({ quiet: true, saved: true });
   }
 
   function requestDeleteCard(card: Card) {
@@ -488,13 +499,18 @@ export function CardsPage() {
       return;
     }
 
+    // Its entries stay, out of the statements from here on.
+    setTransactions((current) => current.filter((row) => row.credit_card_id !== card.id));
+    setCards((current) => current.filter((row) => row.id !== card.id));
     setDeletingId(null);
     setPendingDelete(null);
-    await load();
+    if (editingCardId === card.id) resetCardForm();
+    await load({ quiet: true, saved: true });
   }
 
   async function toggleCard(card: Card) {
     if (!supabase) return;
+    setError("");
 
     const { error: updateError } = await supabase
       .from("credit_cards")
@@ -506,11 +522,13 @@ export function CardsPage() {
       return;
     }
 
-    await load();
+    setCards((current) =>
+      activeFirst(current.map((row) => (row.id === card.id ? { ...row, active: !card.active } : row))),
+    );
+    await load({ quiet: true, saved: true });
   }
 
-  const formOpen = showCardForm || showPurchaseForm;
-  const loadFailed = Boolean(error) && !loading && !formOpen && cards.length === 0;
+  const loadFailed = !loaded && !loading && cards.length === 0;
   const nextStatement = statements[0];
   const activeLimit = activeCards.reduce((sum, card) => sum + Number(card.credit_limit), 0);
   const activeAvailable = activeCards.reduce(
@@ -522,7 +540,6 @@ export function CardsPage() {
     <>
       <PageHeader
         title="Cartões"
-        description="Controle limites, compras parceladas, faturas e pagamentos."
         actions={
           <>
             <button
@@ -532,6 +549,7 @@ export function CardsPage() {
                 if (showCardForm) resetCardForm();
                 else openNewCard();
               }}
+              disabled={saving}
             >
               {showCardForm ? "Fechar cadastro" : <><span className="button-plus">+</span> Novo cartão</>}
             </button>
@@ -539,10 +557,10 @@ export function CardsPage() {
               type="button"
               className={showPurchaseForm ? "ghost write-action" : "primary"}
               onClick={() => {
-                setShowPurchaseForm(!showPurchaseForm);
-                if (!showPurchaseForm) window.scrollTo({ top: 0, behavior: "smooth" });
+                if (showPurchaseForm) setShowPurchaseForm(false);
+                else openNewPurchase();
               }}
-              disabled={activeCards.length === 0}
+              disabled={saving || activeCards.length === 0}
               title={!loading && activeCards.length === 0 ? "Cadastre um cartão ativo para registrar compras" : undefined}
             >
               {showPurchaseForm ? "Fechar compra" : <><span className="button-plus">+</span> Nova compra</>}
@@ -562,7 +580,7 @@ export function CardsPage() {
               <label className="col-4">
                 Cartão
                 <select
-                  value={purchaseForm.card_id}
+                  value={purchaseCardId}
                   onChange={(event) =>
                     setPurchaseForm({ ...purchaseForm, card_id: event.target.value })
                   }
@@ -604,9 +622,7 @@ export function CardsPage() {
                 Data da compra
                 <DateInput
                   value={purchaseForm.purchase_date}
-                  onChange={(event) =>
-                    setPurchaseForm({ ...purchaseForm, purchase_date: event.target.value })
-                  }
+                  onChange={(purchase_date) => setPurchaseForm({ ...purchaseForm, purchase_date })}
                   required
                 />
               </label>
@@ -635,51 +651,54 @@ export function CardsPage() {
               <label className="col-4">
                 Categoria
                 <select
-                  value={purchaseForm.category_id}
+                  value={links.category.id}
                   onChange={(event) =>
                     setPurchaseForm({ ...purchaseForm, category_id: event.target.value })
                   }
                 >
                   <option value="">Sem categoria</option>
-                  {expenseCategories.map((category) => (
+                  {links.category.options.map((category) => (
                     <option key={category.id} value={category.id}>{category.name}</option>
                   ))}
                 </select>
+                {links.category.note && <small>{links.category.note}</small>}
               </label>
               <label className="col-4">
                 Centro de custo
                 <select
-                  value={purchaseForm.cost_center_id}
+                  value={links.costCenter.id}
                   onChange={(event) =>
                     setPurchaseForm({ ...purchaseForm, cost_center_id: event.target.value })
                   }
                 >
                   <option value="">Sem centro de custo</option>
-                  {costCenters.map((center) => (
+                  {links.costCenter.options.map((center) => (
                     <option key={center.id} value={center.id}>{center.name}</option>
                   ))}
                 </select>
+                {links.costCenter.note && <small>{links.costCenter.note}</small>}
               </label>
               <label className="col-4">
                 Fornecedor
                 <select
-                  value={purchaseForm.partner_id}
+                  value={links.partner.id}
                   onChange={(event) =>
                     setPurchaseForm({ ...purchaseForm, partner_id: event.target.value })
                   }
                 >
                   <option value="">Sem vínculo</option>
-                  {suppliers.map((partner) => (
+                  {links.partner.options.map((partner) => (
                     <option key={partner.id} value={partner.id}>{partner.name}</option>
                   ))}
                 </select>
+                {links.partner.note && <small>{links.partner.note}</small>}
               </label>
             </div>
           </div>
 
-          {error && <Notice tone="error">{error}</Notice>}
+          {purchaseError && <Notice tone="error">{purchaseError}</Notice>}
           <div className="form-actions">
-            <button type="button" className="ghost" onClick={() => setShowPurchaseForm(false)}>
+            <button type="button" className="ghost" onClick={() => setShowPurchaseForm(false)} disabled={saving}>
               Cancelar
             </button>
             <button className="primary" disabled={saving} aria-busy={saving || undefined}>
@@ -779,7 +798,7 @@ export function CardsPage() {
               <label className="col-3">
                 Conta para pagamento
                 <select
-                  value={cardForm.default_payment_account_id}
+                  value={cardAccountId}
                   onChange={(event) =>
                     setCardForm({
                       ...cardForm,
@@ -788,17 +807,19 @@ export function CardsPage() {
                   }
                 >
                   <option value="">Sem conta padrão</option>
-                  {accounts.map((account) => (
-                    <option key={account.id} value={account.id}>{account.name}</option>
+                  {accountOptions.map((account) => (
+                    <option key={account.id} value={account.id}>
+                      {account.name}{account.active ? "" : " · inativa"}
+                    </option>
                   ))}
                 </select>
               </label>
             </div>
           </div>
 
-          {error && <Notice tone="error">{error}</Notice>}
+          {cardError && <Notice tone="error">{cardError}</Notice>}
           <div className="form-actions">
-            <button type="button" className="ghost" onClick={resetCardForm}>
+            <button type="button" className="ghost" onClick={resetCardForm} disabled={saving}>
               Cancelar
             </button>
             <button className="primary" disabled={saving} aria-busy={saving || undefined}>
@@ -812,7 +833,7 @@ export function CardsPage() {
         </form>
       )}
 
-      {!formOpen && !loadFailed && error && <Notice tone="error">{error}</Notice>}
+      {!loadFailed && error && <Notice tone="error" onClose={() => setError("")}>{error}</Notice>}
 
       {loading ? (
         <LoadingState label="Carregando cartões" shape="page" />
@@ -907,22 +928,18 @@ export function CardsPage() {
                           <Badge tone={card.active ? "success" : "neutral"}>{card.active ? "Ativo" : "Inativo"}</Badge>
                         </td>
                         <td>
-                          <div className="record-actions">
-                            <button type="button" className="table-action" onClick={() => editCard(card)}>
+                          <RowActions>
+                            <button type="button" className="table-action" onClick={() => editCard(card)} disabled={saving}>
                               Editar
                             </button>
-                            <button type="button" className="table-action" onClick={() => void toggleCard(card)}>
-                              {card.active ? "Desativar" : "Reativar"}
-                            </button>
-                            <button
-                              type="button"
-                              className="table-action danger"
-                              onClick={() => requestDeleteCard(card)}
-                              disabled={deletingId === card.id}
-                            >
-                              {deletingId === card.id ? "Excluindo..." : "Excluir"}
-                            </button>
-                          </div>
+                            <RowMenu
+                              name={[card.name, card.last_four ? `final ${card.last_four}` : card.brand].filter(Boolean).join(", ")}
+                              items={[
+                                { label: card.active ? "Desativar" : "Reativar", onSelect: () => toggleCard(card) },
+                                { label: "Excluir", onSelect: () => requestDeleteCard(card), danger: true },
+                              ]}
+                            />
+                          </RowActions>
                         </td>
                       </tr>
                     );
@@ -985,7 +1002,7 @@ export function CardsPage() {
                               }
                             >
                               <option value="">Selecione</option>
-                              {accounts.map((account) => (
+                              {activeAccounts.map((account) => (
                                 <option key={account.id} value={account.id}>{account.name}</option>
                               ))}
                             </select>
@@ -1035,7 +1052,7 @@ export function CardsPage() {
         busyLabel="Registrando..."
         busy={paying}
         onCancel={() => { if (!paying) setPendingPayment(null); }}
-        onConfirm={() => { if (pendingPayment) void payStatement(pendingPayment.cardId, pendingPayment.dueDate); }}
+        onConfirm={() => { if (pendingPayment) void payStatement(pendingPayment); }}
       >
         {pendingPayment && (
           <dl className="fact-list">

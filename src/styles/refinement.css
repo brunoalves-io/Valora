@@ -49,7 +49,6 @@
 .bank-account-latest > small { font-variant-numeric: tabular-nums; }
 .bank-account-link { display: grid; align-content: start; gap: .375rem; min-width: 0; }
 .bank-link-status { display: flex; align-items: center; gap: .375rem; color: var(--valora-muted); font-size: var(--valora-text-small); font-weight: var(--valora-weight-medium); }
-.bank-link-status.linked { color: var(--valora-primary-ink); }
 .bank-link-status > svg { flex: none; width: 1rem; height: 1rem; }
 
 @container bank (min-width: 40rem) {
@@ -91,7 +90,6 @@
 .reconciliation-link-state > div { display: grid; }
 .reconciliation-link-state strong { color: var(--valora-text); font-weight: var(--valora-weight-medium); }
 .reconciliation-link-state small { color: var(--valora-muted); font-size: var(--valora-text-small); text-wrap: pretty; }
-.reconciliation-link-state.connected > span { color: var(--valora-success); }
 
 .reconciliation-source-tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--valora-space-3); min-width: 0; margin: 0; padding: 0; border: 0; }
 .reconciliation-source-option {

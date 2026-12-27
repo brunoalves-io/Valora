@@ -1,4 +1,4 @@
-import type { StatementImportRow } from "./statementImport";
+import { readAsSaved, type StatementImportRow } from "./statementImport";
 
 export type AutomationReconciliationRecord = {
   transaction_id: string;
@@ -116,8 +116,6 @@ export function detectPotentialDuplicate(
   reference: string,
   reconciliations: AutomationReconciliationRecord[],
 ) {
-  const normalizedCurrent = normalizeText(row.description);
-
   return reconciliations.some((item) => {
     if (!item.statement_reference || item.statement_reference === reference) {
       return false;
@@ -125,18 +123,19 @@ export function detectPotentialDuplicate(
 
     if (item.statement_type !== row.type) return false;
     if (!sameAmount(item.statement_amount, row.amount)) return false;
-    if (daysApart(item.statement_date, row.date) > 1) return false;
+    const days = daysApart(item.statement_date, row.date);
+    // With the same number of the bank it may be another one, or the same with its day changed. Zero is no number.
+    if (days <= 7 && item.statement_reference === row.sourceId?.trim() && Number(row.sourceId) !== 0) return true;
+    if (days > 1) return false;
 
-    const normalizedExisting = normalizeText(item.statement_description);
-    if (
-      normalizedCurrent &&
-      normalizedExisting &&
-      normalizedCurrent === normalizedExisting
-    ) {
-      return true;
-    }
+    // Up to the version 1.0.49 only one of the texts of a line of a sheet was saved, and the Open Finance may give only one of them.
+    // From one OFX to another the text is the same.
+    const parts = row.sourceId && !/^(?:tabular-|pluggy:)/.test(item.statement_reference) ? [] : row.description.split(" • ");
+    const texts = [row.description, ...parts].map((text) => readAsSaved(text, item.statement_description));
+    const existing = normalizeText(item.statement_description);
+    if (existing && texts.some((text) => normalizeText(text) === existing)) return true;
 
-    return similarity(row.description, item.statement_description) >= 0.68;
+    return similarity(texts[0], item.statement_description) >= 0.68;
   });
 }
 

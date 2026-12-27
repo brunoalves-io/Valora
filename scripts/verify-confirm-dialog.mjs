@@ -54,8 +54,15 @@ const results = [];
 const errors = [];
 const settle = () => new Promise(resolve => setTimeout(resolve, 180));
 const colors = locator => locator.evaluate(node => {
-  const style = getComputedStyle(node);
-  return {background: style.backgroundColor, color: style.color};
+  // What is seen: a translucent background is laid over whatever is behind it.
+  const layers = [];
+  for (let at = node; at; at = at.parentElement) {
+    const [r, g, b, a = 1] = getComputedStyle(at).backgroundColor.match(/[\d.]+/g).map(Number);
+    if (a > 0) layers.unshift([r, g, b, a]);
+    if (a === 1) break;
+  }
+  const seen = layers.reduce((under, [r, g, b, a]) => [r, g, b].map((v, i) => v * a + under[i] * (1 - a)), [255, 255, 255]);
+  return {background: `rgb(${seen.map(Math.round).join(', ')})`, color: getComputedStyle(node).color};
 });
 const contrast = ({background, color}) => {
   const luminance = text => text.match(/[\d.]+/g).slice(0, 3).map(Number)
@@ -141,6 +148,21 @@ try {
   await buttonProbe.hover(); await settle();
   assert.notEqual((await colors(buttonProbe)).background, buttonBefore.background);
   assert.equal(await page.evaluate(() => window.confirmations || 0), 0);
+  // The second half of the double click that opened the dialog falls on it: it neither confirms nor closes.
+  await page.getByRole('button', {name: 'Abrir exclusão', exact: true}).click();
+  const opened = page.getByRole('alertdialog');
+  for (const target of [opened.getByRole('button', {name: 'Excluir', exact: true}), opened.getByRole('button', {name: 'Cancelar', exact: true})]) {
+    await target.hover();
+    await page.mouse.down({clickCount: 2});
+    await page.mouse.up({clickCount: 2});
+  }
+  await page.mouse.move(4, 4);
+  await page.mouse.down({clickCount: 2});
+  await page.mouse.up({clickCount: 2});
+  await settle();
+  assert.deepEqual([await opened.count(), await page.evaluate(() => window.confirmations || 0)], [1, 0], 'The second half of a double click answered the dialog');
+  await opened.getByRole('button', {name: 'Excluir', exact: true}).click();
+  assert.equal(await page.evaluate(() => window.confirmations), 1);
   assert.deepEqual(errors, []);
   console.log(JSON.stringify({results, errors, artifacts}, null, 2));
 } finally {

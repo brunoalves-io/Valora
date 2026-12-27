@@ -78,4 +78,5 @@ th { font-weight: inherit; text-align: start; }
 .amount, .num { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .num, .right { text-align: end; }
 .amount.income { color: var(--valora-income); }
-.negative-value, .amount.expense { color: var(--valora-expense); }
+.amount.expense { color: var(--valora-expense); }
+.negative-value { color: var(--valora-danger); }

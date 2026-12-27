@@ -594,7 +594,6 @@ export function BankConnectionsPage() {
     <>
       <PageHeader
         title="Conexões bancárias"
-        description="Traga saldos e movimentações direto do banco, prontos para conciliar."
         actions={
           canManage && (
             <button
@@ -611,7 +610,7 @@ export function BankConnectionsPage() {
         }
       />
 
-      {error && !nothingLoaded && <Notice tone="error">{error}</Notice>}
+      {error && !nothingLoaded && <Notice tone="error" onClose={() => setError("")}>{error}</Notice>}
       {success && <Notice tone="success">{success}</Notice>}
 
       {!firstLoad && !nothingLoaded && !config && (

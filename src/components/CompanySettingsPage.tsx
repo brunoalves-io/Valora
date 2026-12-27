@@ -363,7 +363,6 @@ export function CompanySettingsPage() {
   const header = (
     <PageHeader
       title="Configurações da empresa"
-      description="Dados cadastrais e identidade usados em todo o Valora."
       actions={!loading && !loadFailed && (
         completeness === 100 ? (
           <Badge tone="success">Cadastro completo</Badge>
@@ -415,7 +414,6 @@ export function CompanySettingsPage() {
         <section className="form-section">
           <div className="form-section-heading">
             <h2>Empresa</h2>
-            <p>Dados principais usados para identificar sua operação.</p>
           </div>
           <div className="form-grid">
             <label className="col-6">
@@ -533,7 +531,6 @@ export function CompanySettingsPage() {
         <section className="form-section">
           <div className="form-section-heading">
             <h2>Endereço</h2>
-            <p>Endereço comercial ou fiscal da empresa.</p>
           </div>
           <div className="form-grid">
             <label className="col-3">

@@ -8,7 +8,7 @@ import {
   type AIActionStatus,
 } from "./AIOperationCard";
 import { useCompany } from "../contexts/CompanyContext";
-import { readRows } from "../lib/readRows";
+import { readLists, type Lists } from "../lib/classification";
 import { supabase } from "../lib/supabase";
 import { Badge, LoadErrorState, LoadingState, Notice, PageHeader, Segmented, plural, type BadgeTone } from "./ui";
 
@@ -57,6 +57,7 @@ type NamedItem = {
 };
 
 const suggestions = [
+  { kind: "Análise", icon: "sparkle", text: "Analise em poucos pontos o caixa, o mês e o planejamento da empresa" },
   { kind: "Consulta", icon: "chart", text: "Quanto gastei com alimentação nos últimos 90 dias?" },
   { kind: "Lançamento", icon: "transactions", text: "Paguei R$ 189,90 de internet hoje pelo Nubank" },
   { kind: "Conta a pagar", icon: "payable", text: "Crie uma conta a pagar de R$ 780 para sexta-feira" },
@@ -169,11 +170,10 @@ export function ValoraAIPage() {
   const [retryRequest, setRetryRequest] = useState<RetryRequest | null>(null);
   const [historyView, setHistoryView] = useState<"conversations" | "actions">("conversations");
   const [actionLogs, setActionLogs] = useState<AIActionLog[]>([]);
+  // What became of an action confirmed here, from its own answer: that does not wait for the history to be read again.
+  const [settled, setSettled] = useState<Record<string, Pick<AIActionLog, "status" | "error_message">>>({});
   const [actionBusyId, setActionBusyId] = useState("");
-  const [accounts, setAccounts] = useState<NamedItem[]>([]);
-  const [categories, setCategories] = useState<NamedItem[]>([]);
-  const [costCenters, setCostCenters] = useState<NamedItem[]>([]);
-  const [partners, setPartners] = useState<NamedItem[]>([]);
+  const [lists, setLists] = useState<Lists>({ accounts: [], categories: [], costCenters: [], partners: [] });
   const [tags, setTags] = useState<NamedItem[]>([]);
   const [error, setError] = useState("");
   const endRef = useRef<HTMLDivElement | null>(null);
@@ -208,8 +208,9 @@ export function ValoraAIPage() {
     }
   }
 
+  /** Answers whether the history could be read. */
   async function loadActionHistory() {
-    if (!supabase || !activeCompany) return;
+    if (!supabase || !activeCompany) return false;
 
     const { data, error: historyError } = await supabase
       .from("ai_action_logs")
@@ -223,54 +224,23 @@ export function ValoraAIPage() {
     if (!historyError) {
       setActionLogs((data ?? []) as AIActionLog[]);
     }
+    return !historyError;
   }
 
   async function loadActionNames() {
     if (!supabase || !activeCompany) return;
 
-    const client = supabase;
-    const companyId = activeCompany.id;
-    const [accountResult, categoryResult, centerResult, partnerResult, tagResult] =
-      await Promise.all([
-        supabase
-          .from("financial_accounts")
-          .select("id, name")
-          .eq("company_id", companyId)
-          .eq("active", true)
-          .order("name"),
-        supabase
-          .from("categories")
-          .select("id, name")
-          .eq("company_id", companyId)
-          .eq("active", true)
-          .order("name"),
-        supabase
-          .from("cost_centers")
-          .select("id, name")
-          .eq("company_id", companyId)
-          .eq("active", true)
-          .order("name"),
-        readRows<NamedItem>((from, to) =>
-          client
-            .from("business_partners")
-            .select("id, name", { count: "exact" })
-            .eq("company_id", companyId)
-            .eq("active", true)
-            .order("name")
-            .order("id")
-            .range(from, to),
-        ),
-        supabase
-          .from("transaction_tags")
-          .select("id, name")
-          .eq("company_id", companyId)
-          .order("name"),
-      ]);
+    const [listResult, tagResult] = await Promise.all([
+      readLists(supabase, activeCompany.id),
+      supabase
+        .from("transaction_tags")
+        .select("id, name")
+        .eq("company_id", activeCompany.id)
+        .order("name"),
+    ]);
 
-    if (!accountResult.error) setAccounts((accountResult.data ?? []) as NamedItem[]);
-    if (!categoryResult.error) setCategories((categoryResult.data ?? []) as NamedItem[]);
-    if (!centerResult.error) setCostCenters((centerResult.data ?? []) as NamedItem[]);
-    if (!partnerResult.error) setPartners(partnerResult.data);
+    // Each one by itself: the names that could be read are shown, and tell which records are turned off.
+    setLists((current) => ({ ...current, ...listResult.read }));
     if (!tagResult.error) setTags((tagResult.data ?? []) as NamedItem[]);
   }
 
@@ -321,11 +291,20 @@ export function ValoraAIPage() {
   }, [activeConversationId]);
 
   useEffect(() => {
+    // With nothing said yet, the question at the top is what matters, not the end of the suggestions.
+    if (messages.length === 0 && !sending) {
+      endRef.current?.closest(".ai-scroll")?.scrollTo({ top: 0 });
+      return;
+    }
     endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
   }, [messages, sending]);
 
   const hasMessages = messages.length > 0;
-  const pendingActions = actionLogs.filter((item) => item.status === "proposed");
+  const actions = useMemo(
+    () => actionLogs.map((item) => ({ ...item, ...settled[item.id] })),
+    [actionLogs, settled],
+  );
+  const pendingActions = actions.filter((item) => item.status === "proposed");
   const pendingElsewhere = pendingActions.filter(
     (item) => item.conversation_id !== activeConversationId,
   );
@@ -336,20 +315,25 @@ export function ValoraAIPage() {
   );
 
   const actionLogMap = useMemo(
-    () => new Map(actionLogs.map((item) => [item.id, item])),
-    [actionLogs],
+    () => new Map(actions.map((item) => [item.id, item])),
+    [actions],
   );
 
-  const actionNames = useMemo(
-    () => ({
-      accounts: new Map(accounts.map((item) => [item.id, item.name])),
-      categories: new Map(categories.map((item) => [item.id, item.name])),
-      costCenters: new Map(costCenters.map((item) => [item.id, item.name])),
-      partners: new Map(partners.map((item) => [item.id, item.name])),
-      tags: new Map(tags.map((item) => [item.id, item.name])),
-    }),
-    [accounts, categories, costCenters, partners, tags],
+  const turnedOff = useMemo(
+    () => new Set(Object.values(lists).flat().filter((item) => !item.active).map((item) => item.id)),
+    [lists],
   );
+  const actionNames = useMemo(() => {
+    const names = (items: Array<NamedItem & { active: boolean }>, off: string) =>
+      new Map(items.map((item) => [item.id, item.active ? item.name : `${item.name} · ${off}`]));
+    return {
+      accounts: names(lists.accounts, "inativa"),
+      categories: names(lists.categories, "inativa"),
+      costCenters: names(lists.costCenters, "inativo"),
+      partners: names(lists.partners, "inativo"),
+      tags: new Map(tags.map((item) => [item.id, item.name])),
+    };
+  }, [lists, tags]);
 
   function startNewConversation() {
     setActiveConversationId(null);
@@ -386,6 +370,7 @@ export function ValoraAIPage() {
       startNewConversation();
     }
 
+    setConversations((current) => current.filter((item) => item.id !== conversation.id));
     setDeletingConversationId(null);
     setPendingConversationDelete(null);
     await loadConversations(false);
@@ -512,6 +497,7 @@ export function ValoraAIPage() {
         .single();
 
       if (createError || !conversation) {
+        setQuestion(clean);
         setError(createError?.message || "Não foi possível criar a conversa.");
         setSending(false);
         return;
@@ -562,6 +548,7 @@ export function ValoraAIPage() {
       setMessages((current) =>
         current.filter((item) => item.id !== optimisticUser.id),
       );
+      setQuestion(clean);
       setError(userSaveError?.message || "Não foi possível salvar sua pergunta.");
       setSending(false);
       return;
@@ -598,16 +585,18 @@ export function ValoraAIPage() {
       | { success?: boolean; error?: string; entity_type?: string; entity_id?: string }
       | null;
 
-    if (actionError || result?.success === false) {
-      setError(
-        result?.error ||
-          actionError?.message ||
-          "Não foi possível confirmar esta ação da Valora IA.",
-      );
+    const refusal = result?.error || actionError?.message || "Não foi possível confirmar esta ação da Valora IA.";
+    if (actionError || result?.success === false) setError(refusal);
+    // Without an answer, nobody knows: it can be confirmed again, and is not made twice.
+    if (!actionError) {
+      const failed = result?.success === false;
+      setSettled((current) => ({
+        ...current,
+        [actionId]: { status: failed ? "failed" : "confirmed", error_message: failed ? refusal : null },
+      }));
     }
 
-    await loadActionHistory();
-    await loadActionNames();
+    await Promise.all([loadActionHistory(), loadActionNames()]);
     setActionBusyId("");
   }
 
@@ -621,11 +610,12 @@ export function ValoraAIPage() {
       p_action_id: actionId,
     });
 
-    if (cancelError) {
-      setError(cancelError.message);
+    if (cancelError) setError(cancelError.message);
+    // The answer is the same for one that was already confirmed on another computer: only the history tells.
+    const listed = await loadActionHistory();
+    if (!cancelError && !listed) {
+      setError("Não foi possível conferir se a proposta foi cancelada. Verifique sua internet e abra esta tela de novo.");
     }
-
-    await loadActionHistory();
     setActionBusyId("");
   }
 
@@ -638,7 +628,7 @@ export function ValoraAIPage() {
     <>
       <PageHeader
         title="Valora IA"
-        description="Pergunte sobre os números da empresa ou descreva um lançamento. Nada é registrado sem a sua confirmação."
+        description="Quando o pedido muda dados, a Valora IA mostra a proposta e espera você confirmar."
       />
 
       <section className="panel ai-workspace">
@@ -716,13 +706,13 @@ export function ValoraAIPage() {
                   </div>
                 ))
               )
-            ) : actionLogs.length === 0 ? (
+            ) : actions.length === 0 ? (
               <p className="ai-history-empty">
                 Lançamentos e recorrências preparados pela IA aparecem aqui, com a situação de cada um.
               </p>
             ) : (
               <ul className="ai-action-list">
-                {actionLogs.map((action) => (
+                {actions.map((action) => (
                   <li key={action.id}>
                     <button
                       type="button"
@@ -799,10 +789,6 @@ export function ValoraAIPage() {
                 <div className="ai-welcome">
                   <div className="ai-mark" aria-hidden="true"><InterfaceIcon name="sparkle" /></div>
                   <h2>O que você quer saber ou registrar?</h2>
-                  <p>
-                    Consultas voltam como resposta. Quando o pedido muda dados, a Valora IA
-                    mostra a proposta completa e espera você confirmar.
-                  </p>
 
                   <div className="ai-suggestions">
                     {suggestions.map((suggestion) => (
@@ -831,7 +817,7 @@ export function ValoraAIPage() {
                     typeof message.metadata.action === "object"
                       ? (message.metadata.action as AIOperationAction)
                       : null;
-                  const actionLog = actionId ? actionLogMap.get(actionId) : null;
+                  const actionLog = actionId ? settled[actionId] ?? actionLogMap.get(actionId) : null;
                   const actionStatus =
                     actionLog?.status ??
                     (actionId ? "proposed" : null);
@@ -868,8 +854,10 @@ export function ValoraAIPage() {
                             status={actionStatus}
                             errorMessage={actionLog?.error_message}
                             names={actionNames}
+                            turnedOff={turnedOff}
                             canManage={canManage}
                             busy={actionBusyId === actionId}
+                            waiting={Boolean(actionBusyId)}
                             onConfirm={() => void confirmAIAction(actionId)}
                             onCancel={() => void cancelAIAction(actionId)}
                           />

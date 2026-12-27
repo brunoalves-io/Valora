@@ -6,6 +6,7 @@ import { InterfaceIcon } from "./InterfaceIcon";
 import { useAfterRecurringSync, useRecurringSync } from "./RecurringSyncGate";
 import {
   Badge,
+  describeError,
   EmptyState,
   Flow,
   flowMoney,
@@ -14,16 +15,23 @@ import {
   Metric,
   MetricStrip,
   money,
+  NO_ACCESS,
   Notice,
   PageHeader,
   plural,
+  RowActions,
+  RowMenu,
+  SAVED_UNREAD,
   Segmented,
 } from "./ui";
 import { useCompany } from "../contexts/CompanyContext";
+import { classification, readLists, type Lists } from "../lib/classification";
 import { localDate, writtenDate } from "../lib/dates";
+import { parseMoney } from "../lib/money";
 import { readRows } from "../lib/readRows";
 import { supabase } from "../lib/supabase";
 import { getDeleteErrorMessage } from "../lib/deleteErrors";
+import { findUse, isOutside } from "../lib/recordUses";
 
 type RuleType = "income" | "expense";
 type Frequency = "weekly" | "monthly" | "yearly";
@@ -46,11 +54,6 @@ type RecurringRule = {
   updated_at: string;
 };
 
-type Named = { id: string; name: string; active: boolean };
-type Category = Named & { type: RuleType | "both" };
-type Partner = Named & { kind: "customer" | "supplier" | "both" };
-/** What the four fields of the classification offer. */
-type Lists = { accounts: Named[]; categories: Category[]; costCenters: Named[]; partners: Partner[] };
 /** The alert the database keeps while it refuses the entries of a recurrence: why, and how to repair it. */
 type StoppedAlert = { source_id: string; message: string };
 
@@ -69,62 +72,13 @@ const frequencyUnits: Record<Frequency, [one: string, many: string]> = {
   yearly: ["ano", "anos"],
 };
 
-/** The database refuses a recurrence older than this. It is what a year typed with two digits becomes: 26 is the year 26. */
+/** The database refuses a recurrence older than this, as one with a digit missing in the year. */
 const FIRST_START = "2000-01-01";
-
-function parseMoney(value: string) {
-  const clean = value.trim().replace(/\s/g, "");
-  if (!clean) return 0;
-  if (clean.includes(",")) return Number(clean.replace(/\./g, "").replace(",", "."));
-  return Number(clean);
-}
 
 /** "100" and "100,00" are the same amount, "02" is 2, and a space at the end changes nothing. */
 function differs(field: string, one: string, other: string) {
   const isNumber = field === "amount" || field === "interval_count";
   return isNumber ? parseMoney(one) !== parseMoney(other) : one.trim() !== other.trim();
-}
-
-/**
- * One field of the classification. It offers the active ones and the saved one, even deactivated since then. What it shows
- * is what is saved: nothing when the chosen one can no longer be there, and then `note` says why.
- */
-function choice<T extends Named>(
-  name: string,
-  items: T[],
-  chosenId: string,
-  savedId: string | null | undefined,
-  refusal: (item: T) => string = () => "",
-) {
-  const options = items.filter((item) => (item.active || item.id === savedId) && !refusal(item));
-  const id = options.some((option) => option.id === chosenId) ? chosenId : "";
-  const chosen = items.find((item) => item.id === chosenId);
-  const reason = chosen
-    ? refusal(chosen) || `O cadastro “${chosen.name}” foi desativado`
-    : "O cadastro escolhido foi excluído";
-  return { options, id, note: chosenId && !id && `${reason}. Ao salvar, a recorrência fica sem ${name}.` };
-}
-
-/** The four fields of the classification, as the form shows them. */
-function classification(form: ReturnType<typeof formOf>, saved: RecurringRule | null, lists: Lists) {
-  const income = form.type === "income";
-  return {
-    account: choice("conta", lists.accounts, form.account_id, saved?.account_id),
-    category: choice("categoria", lists.categories, form.category_id, saved?.category_id, ({ name, type }) =>
-      type === form.type || type === "both" ? "" : `“${name}” não aceita ${income ? "receitas" : "despesas"}`,
-    ),
-    costCenter: choice("centro de custo", lists.costCenters, form.cost_center_id, saved?.cost_center_id),
-    partner: choice(
-      income ? "cliente" : "fornecedor",
-      lists.partners,
-      form.partner_id,
-      saved?.partner_id,
-      ({ name, kind }) =>
-        kind === (income ? "customer" : "supplier") || kind === "both"
-          ? ""
-          : `“${name}” consta só como ${income ? "fornecedor" : "cliente"}`,
-    ),
-  };
 }
 
 /** Every entry up to the end date exists: the database keeps it inactive until that date moves, or it begins again. */
@@ -179,6 +133,8 @@ export function RecurrencesPage() {
   const [pendingDelete, setPendingDelete] = useState<RecurringRule | null>(null);
   const [syncing, setSyncing] = useState(false);
   const [error, setError] = useState("");
+  // What the form refuses is said in it. The rest is said above the list, with the form open too.
+  const [formError, setFormError] = useState("");
   // It changed elsewhere under the open form. Said until it is saved, whatever else is done or said meanwhile.
   const [changed, setChanged] = useState(false);
   const [form, setForm] = useState({
@@ -197,11 +153,15 @@ export function RecurrencesPage() {
 
   // An older read that answers after a newer one is dropped.
   const latestRead = useRef(0);
-  // Whether the last read worked: the next one can then replace it in place.
-  const loaded = useRef(false);
+  // Whether the last read worked: the next one can then replace it in place. After one that did not, nothing in the
+  // list does not mean that there is nothing.
+  const [loaded, setLoaded] = useState(false);
+  const everLoaded = useRef(false);
+  // Something was saved here since then. The read that follows may be the one of the update of the 90 days.
+  const saved = useRef(false);
 
-  /** `quiet` keeps what is on the screen, messages included, while it is read again. */
-  async function load({ quiet = false } = {}) {
+  /** `quiet` keeps what is on the screen, messages included, while it is read again; `refused` when a form already says why. */
+  async function load({ quiet = false, refused = false } = {}) {
     if (!supabase || !activeCompany) return;
     const client = supabase;
     const companyId = activeCompany.id;
@@ -210,79 +170,56 @@ export function RecurrencesPage() {
       setLoading(true);
       setError("");
     }
-    const readNamed = <T extends Named>(table: string, columns: string) =>
-      readRows<T>((from, to) =>
+
+    const [ruleResult, listResult, stoppedResult] = await Promise.all([
+      // To the end, as the lists of the form, which takes what is not here as deleted.
+      readRows<RecurringRule>((from, to) =>
         client
-          .from(table)
-          .select<string, T>(columns, { count: "exact" })
+          .from("recurring_rules")
+          .select(RULE_COLUMNS, { count: "exact" })
           .eq("company_id", companyId)
-          .order("name")
+          .order("active", { ascending: false })
+          .order("next_due_date")
           .order("id")
           .range(from, to),
-      );
-
-    const [ruleResult, accountResult, categoryResult, costCenterResult, partnerResult, stoppedResult] =
-      await Promise.all([
-        // To the end, as the lists below: the form takes what is not in them as deleted.
-        readRows<RecurringRule>((from, to) =>
-          client
-            .from("recurring_rules")
-            .select(RULE_COLUMNS, { count: "exact" })
-            .eq("company_id", companyId)
-            .order("active", { ascending: false })
-            .order("next_due_date")
-            .order("id")
-            .range(from, to),
-        ),
-        readNamed<Named>("financial_accounts", "id, name, active"),
-        readNamed<Category>("categories", "id, name, type, active"),
-        readNamed<Named>("cost_centers", "id, name, active"),
-        readNamed<Partner>("business_partners", "id, name, kind, active"),
-        supabase
-          .from("alerts")
-          .select("source_id, message")
-          .eq("company_id", activeCompany.id)
-          .eq("kind", "recurrence_stopped")
-          .eq("active", true),
-      ]);
+      ),
+      readLists(client, companyId),
+      supabase
+        .from("alerts")
+        .select("source_id, message")
+        .eq("company_id", activeCompany.id)
+        .eq("kind", "recurrence_stopped")
+        .eq("active", true),
+    ]);
     if (read !== latestRead.current) return;
 
-    const firstError =
-      ruleResult.error ||
-      accountResult.error ||
-      categoryResult.error ||
-      costCenterResult.error ||
-      partnerResult.error ||
-      stoppedResult.error;
+    const firstError = ruleResult.error || listResult.error || stoppedResult.error;
 
-    loaded.current = !firstError;
     if (firstError) {
-      setError((current) => current || firstError.message);
+      if (!refused) setError((current) => current || (saved.current ? SAVED_UNREAD : firstError.message));
     } else {
+      saved.current = false;
+      everLoaded.current = true;
       setRules(inListOrder(ruleResult.data));
-      setLists({
-        accounts: accountResult.data,
-        categories: categoryResult.data,
-        costCenters: costCenterResult.data,
-        partners: partnerResult.data,
-      });
+      setLists(listResult.lists);
       setStoppedAlerts((stoppedResult.data ?? []) as StoppedAlert[]);
     }
 
+    setLoaded(!firstError);
     setLoading(false);
   }
 
   useEffect(() => {
     void load();
   }, [activeCompany?.id]);
-  useAfterRecurringSync(() => void load({ quiet: loaded.current }));
+  useAfterRecurringSync(() => void load({ quiet: loaded }));
 
   // The list was read again under the open form: what was not changed here follows it.
   const listed = rules.find((rule) => rule.id === editing?.id);
   if (editing && listed && listed !== editing) {
     const before: Record<string, string> = formOf(editing);
     const now: Record<string, string> = formOf(listed);
-    const { account, category, costCenter, partner } = classification(form, editing, shownLists);
+    const { account, category, costCenter, partner } = classification("a recorrência", form, editing, shownLists);
     const shown: Record<string, string> = {
       ...form,
       account_id: account.id,
@@ -304,7 +241,7 @@ export function RecurrencesPage() {
     editing && editing.start_date < FIRST_START && editing.next_due_date >= FIRST_START
       ? editing.start_date
       : FIRST_START;
-  const links = classification(form, editing, lists);
+  const links = classification("a recorrência", form, editing, lists);
 
   const intervalCount = Number(form.interval_count);
   const endDate = form.end_date || null;
@@ -380,6 +317,7 @@ export function RecurrencesPage() {
     setEditing(null);
     setShowForm(false);
     setError("");
+    setFormError("");
   }
 
   function openNewRule() {
@@ -398,6 +336,7 @@ export function RecurrencesPage() {
       partner_id: "",
     });
     setError("");
+    setFormError("");
     setChanged(false);
     setShowForm(true);
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -407,15 +346,18 @@ export function RecurrencesPage() {
     setEditing(rule);
     setForm(formOf(rule));
     setError("");
+    setFormError("");
     setChanged(false);
     setShowForm(true);
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
   /** Puts in the list what the database saved. A reading already on its way has the values from before. */
-  function showSaved(saved: RecurringRule) {
+  function showSaved(row: RecurringRule) {
     latestRead.current += 1;
-    setRules((current) => inListOrder(current.map((rule) => (rule.id === saved.id ? saved : rule))));
+    // In a list that was never read, it would seem to be the only one: it comes with the others, in the reading that follows.
+    if (!everLoaded.current) return setLoading(true);
+    setRules((current) => inListOrder([...current.filter((rule) => rule.id !== row.id), row]));
   }
 
   async function syncForecast() {
@@ -423,7 +365,7 @@ export function RecurrencesPage() {
     const updated = await syncRecurrences();
     setSyncing(false);
     // After an update the list is already being read again.
-    if (!updated) await load({ quiet: loaded.current });
+    if (!updated) await load({ quiet: loaded });
   }
 
   async function submit(event: FormEvent) {
@@ -433,23 +375,23 @@ export function RecurrencesPage() {
     const amount = parseMoney(form.amount);
 
     if (!Number.isFinite(amount) || amount <= 0) {
-      setError("Informe um valor válido.");
+      setFormError("Informe um valor válido.");
       return;
     }
     if (!Number.isInteger(intervalCount) || intervalCount < 1 || intervalCount > 24) {
-      setError("O intervalo deve estar entre 1 e 24.");
+      setFormError("O intervalo deve estar entre 1 e 24.");
       return;
     }
     if (form.end_date && form.end_date < form.start_date) {
-      setError("A data final não pode ser anterior ao início.");
+      setFormError("A data final não pode ser anterior ao início.");
       return;
     }
 
     setSaving(true);
-    setError("");
+    setFormError("");
     setChanged(false);
     const refuse = (message: string) => {
-      setError(message);
+      setFormError(message);
       setSaving(false);
     };
 
@@ -464,7 +406,7 @@ export function RecurrencesPage() {
         .retry(false); // offline, it says so at once
       const lastCreated: string = created?.[0]?.recurrence_date ?? "";
 
-      if (createdError) return refuse("Não foi possível atualizar esta recorrência.");
+      if (createdError) return refuse(describeError(createdError.message, "Não foi possível atualizar esta recorrência."));
       // From before the entries it already created, it would repeat them.
       if (form.start_date <= lastCreated) {
         return refuse(
@@ -490,22 +432,29 @@ export function RecurrencesPage() {
       partner_id: links.partner.id || null,
     };
 
-    const { data: saved, error: mutationError } = editing
+    const { data: rows, error: mutationError } = editing
       ? await supabase
           .from("recurring_rules")
           .update({ ...payload, updated_at: new Date().toISOString() })
           // Only while it is as the list shows it: what another computer changed since then is not undone.
           .match({ id: editing.id, company_id: activeCompany.id, updated_at: editing.updated_at })
           .select(RULE_COLUMNS)
-      : await supabase.from("recurring_rules").insert({ company_id: activeCompany.id, ...payload });
+      : await supabase.from("recurring_rules").insert({ company_id: activeCompany.id, ...payload }).select(RULE_COLUMNS);
 
     if (mutationError) {
-      refuse(editing ? "Não foi possível atualizar esta recorrência." : mutationError.message);
+      refuse(
+        editing
+          ? describeError(mutationError.message, "Não foi possível atualizar esta recorrência.")
+          : mutationError.message,
+      );
       // It may be saved all the same, with only the answer lost, or name something that is no longer there.
-      void load({ quiet: true });
+      void load({ quiet: true, refused: true });
       return;
     }
-    if (editing && !saved?.length) {
+    if (editing && !rows?.length) {
+      const asItWas = { id: editing.id, updated_at: editing.updated_at };
+      const unchanged = await findUse(activeCompany.id, [{ label: "rule", table: "recurring_rules", where: asItWas }]);
+      if (unchanged || (await isOutside(activeCompany.id))) return refuse(NO_ACCESS);
       // Shows it as it is now, and keeps what was typed.
       await load({ quiet: true });
       setChanged(true);
@@ -513,7 +462,8 @@ export function RecurrencesPage() {
       return;
     }
 
-    if (saved) showSaved(saved[0] as RecurringRule);
+    saved.current = true;
+    if (rows?.length) showSaved(rows[0] as RecurringRule);
     setSaving(false);
     resetForm();
     await syncForecast();
@@ -546,6 +496,7 @@ export function RecurrencesPage() {
     setDeletingId(null);
     setPendingDelete(null);
     if (editing?.id === rule.id) resetForm();
+    saved.current = true;
     latestRead.current += 1;
     setRules((current) => current.filter((item) => item.id !== rule.id));
     await syncForecast();
@@ -555,7 +506,7 @@ export function RecurrencesPage() {
     if (!supabase) return;
 
     setError("");
-    const { data: saved, error: updateError } = await supabase
+    const { data: rows, error: updateError } = await supabase
       .from("recurring_rules")
       .update({ active: !rule.active, updated_at: new Date().toISOString() })
       .eq("id", rule.id)
@@ -566,11 +517,13 @@ export function RecurrencesPage() {
       return;
     }
 
-    if (saved.length) showSaved(saved[0] as RecurringRule);
-    await syncForecast();
+    saved.current = true;
+    if (rows.length) showSaved(rows[0] as RecurringRule);
+    // The menu of the row waits for the row, not for the next 90 days.
+    void syncForecast();
   }
 
-  const loadFailed = Boolean(error) && !loading && !showForm && rules.length === 0;
+  const loadFailed = !loaded && !loading && rules.length === 0;
   // Pausing or deleting this one waits for the answer, which is said in its form.
   const savingId = saving ? editing?.id : undefined;
 
@@ -578,7 +531,6 @@ export function RecurrencesPage() {
     <>
       <PageHeader
         title="Recorrências"
-        description="Transforme despesas e receitas repetitivas em previsões automáticas."
         actions={
           <>
             <button
@@ -738,16 +690,17 @@ export function RecurrencesPage() {
                 <DateInput
                   min={firstStart}
                   value={form.start_date}
-                  onChange={(event) => setForm({ ...form, start_date: event.target.value })}
+                  onChange={(start_date) => setForm({ ...form, start_date })}
                   required
                 />
               </label>
               <label className="col-3">
                 Término (opcional)
                 <DateInput
+                  key={editing?.id}
                   min={form.start_date}
                   value={form.end_date}
-                  onChange={(event) => setForm({ ...form, end_date: event.target.value })}
+                  onChange={(end_date) => setForm({ ...form, end_date })}
                 />
                 {comesBack && !restarts && (
                   <small>
@@ -834,7 +787,7 @@ export function RecurrencesPage() {
                 : "Esta recorrência acabou de mudar. Confira os dados antes de salvar."}
             </Notice>
           )}
-          {error && <Notice tone="error">{error}</Notice>}
+          {formError && <Notice tone="error">{formError}</Notice>}
 
           <div className="form-actions">
             <button type="button" className="ghost" onClick={resetForm} disabled={saving}>
@@ -851,7 +804,7 @@ export function RecurrencesPage() {
         </form>
       )}
 
-      {!showForm && !loadFailed && error && <Notice tone="error">{error}</Notice>}
+      {!loadFailed && error && <Notice tone="error" onClose={() => setError("")}>{error}</Notice>}
 
       <section className="panel table-panel">
         {loading ? (
@@ -926,35 +879,21 @@ export function RecurrencesPage() {
                       {flowMoney(rule.type, Number(rule.amount))}
                     </td>
                     <td>
-                      <div
-                        className="record-actions"
-                        onClickCapture={(event) => {
-                          // The second half of a double click: the first one already moved the row, or changed the button.
-                          if (event.detail > 1) event.stopPropagation();
-                        }}
-                      >
+                      <RowActions>
                         <button type="button" className="table-action" onClick={() => editRule(rule)} disabled={saving}>
                           Editar
                         </button>
-                        {(rule.active || !ended(rule)) && (
-                          <button
-                            type="button"
-                            className="table-action"
-                            onClick={() => void toggleRule(rule)}
-                            disabled={savingId === rule.id}
-                          >
-                            {rule.active ? "Pausar" : "Reativar"}
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          className="table-action danger"
-                          onClick={() => requestDeleteRule(rule)}
-                          disabled={deletingId === rule.id || savingId === rule.id}
-                        >
-                          {deletingId === rule.id ? "Excluindo..." : "Excluir"}
-                        </button>
-                      </div>
+                        <RowMenu
+                          name={`${rule.description}, ${partnerNames.get(rule.partner_id ?? "") ?? money.format(Number(rule.amount))}`}
+                          disabled={savingId === rule.id}
+                          items={[
+                            ...(rule.active || !ended(rule)
+                              ? [{ label: rule.active ? "Pausar" : "Reativar", onSelect: () => toggleRule(rule) }]
+                              : []),
+                            { label: "Excluir", onSelect: () => requestDeleteRule(rule), danger: true },
+                          ]}
+                        />
+                      </RowActions>
                     </td>
                   </tr>
                 ))}

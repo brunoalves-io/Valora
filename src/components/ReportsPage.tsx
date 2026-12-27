@@ -667,7 +667,6 @@ export function ReportsPage({ initialView = "cashflow" }: { initialView?: Report
     <>
       <PageHeader
         title="Relatórios"
-        description="Fluxo de caixa, projeção, cenários e DRE gerencial em uma visão integrada."
         actions={filtered && (
           <button
             type="button"
@@ -725,11 +724,11 @@ export function ReportsPage({ initialView = "cashflow" }: { initialView?: Report
               />
               <label>
                 De
-                <DateInput value={startDate} onChange={(event) => setStartDate(event.target.value)} />
+                <DateInput filter required value={startDate} onChange={setStartDate} />
               </label>
               <label>
                 Até
-                <DateInput value={endDate} min={startDate} onChange={(event) => setEndDate(event.target.value)} />
+                <DateInput filter required value={endDate} min={startDate} onChange={setEndDate} />
               </label>
             </div>
 
@@ -883,7 +882,7 @@ export function ReportsPage({ initialView = "cashflow" }: { initialView?: Report
             </section>
 
             <section className="panel">
-              <PanelHeader title="Maiores despesas" description="Categorias que mais consumiram caixa no período." />
+              <PanelHeader title="Maiores despesas" />
               {topExpenses.length === 0 ? (
                 <p className="empty-inline">Nenhuma despesa no período.</p>
               ) : (
@@ -898,7 +897,7 @@ export function ReportsPage({ initialView = "cashflow" }: { initialView?: Report
 
           <div className="split-grid">
             <section className="panel table-panel">
-              <PanelHeader title="Por categoria" description="Composição de receitas e despesas." />
+              <PanelHeader title="Por categoria" />
               <div className="table-scroll">
                 <table>
                   <thead>
@@ -924,7 +923,7 @@ export function ReportsPage({ initialView = "cashflow" }: { initialView?: Report
             </section>
 
             <section className="panel table-panel">
-              <PanelHeader title="Por centro de custo" description="Resultado por área, obra ou projeto." />
+              <PanelHeader title="Por centro de custo" />
               <div className="table-scroll">
                 <table>
                   <thead>
@@ -957,7 +956,6 @@ export function ReportsPage({ initialView = "cashflow" }: { initialView?: Report
           <section className="panel table-panel">
             <PanelHeader
               title="Lançamentos do período"
-              description="Tudo o que compõe os números acima."
               aside={plural(filteredTransactions.length, "registro", "registros")}
             />
             <div className="table-scroll table-scroll--sticky">
@@ -1077,7 +1075,7 @@ export function ReportsPage({ initialView = "cashflow" }: { initialView?: Report
             </section>
 
             <section className="panel">
-              <PanelHeader title="Maiores gastos" description="O que mais pesou no resultado do período." />
+              <PanelHeader title="Maiores gastos" />
               {topExpenses.length === 0 ? (
                 <p className="empty-inline">Nenhuma despesa no período.</p>
               ) : (
@@ -1091,10 +1089,7 @@ export function ReportsPage({ initialView = "cashflow" }: { initialView?: Report
           </div>
 
           <section className="panel table-panel">
-            <PanelHeader
-              title="Evolução mensal"
-              description="Receita líquida, lucro bruto e resultado, mês a mês."
-            />
+            <PanelHeader title="Evolução mensal" />
             {monthlyDre.length === 0 ? (
               <p className="empty-inline">Nenhum lançamento no período escolhido.</p>
             ) : (

@@ -165,9 +165,14 @@ try {
   const chosen = label => field(label).evaluate(select => select.selectedOptions[0].text);
   const row = name => page.getByRole('row', {name: new RegExp(`^${name}`)});
   const button = (name, action) => row(name).getByRole('button', {name: action, exact: true});
-  const press = (name, action) => {
+  const more = name => row(name).getByRole('button', {name: /^Mais opções de/});
+  const option = action => page.getByRole('menuitem', {name: action, exact: true});
+  /** “Editar” is in sight; the rest is in the menu of the row. */
+  const press = async (name, action) => {
     requests = [];
-    return button(name, action).click();
+    if (action === 'Editar') return button(name, action).click();
+    await more(name).click();
+    await option(action).click();
   };
   const edit = name => press(name, 'Editar');
   const warnings = () => form.getByRole('alert').allInnerTexts();
@@ -275,7 +280,8 @@ try {
     let order;
     requests = [];
     await meanwhile(async () => {
-      await row('Energia').getByRole('button', {name: action}).dblclick({delay: 150}); // the button changes between the two clicks
+      await more('Energia').click();
+      await option(action).dblclick({delay: 150}); // the menu is gone between the two clicks
       await row('Energia').getByText(label, {exact: true}).waitFor();
       order = await rows();
     });
@@ -293,10 +299,12 @@ try {
   await field('Descrição').fill('Internet');
   await field('Valor').fill('100');
   await field('Início').focus();
-  await page.keyboard.type('030326'); // the same with the month first, as in a browser in English
-  assert.equal(await field('Início').inputValue(), '0026-03-03');
+  await page.keyboard.type('030426');
+  await page.keyboard.press('Tab');
+  assert.equal(await field('Início').inputValue(), '03/04/2026'); // and not the year 26
+  await field('Início').fill('0202-03-03'); // a digit is missing
   await form.getByRole('button', {name: /^Salvar/}).click();
-  assert.equal(await field('Início').evaluate(input => input.validity.rangeUnderflow), true);
+  assert.equal(await field('Início').evaluate(input => input.validity.valid), false);
   assert.deepEqual(await query(`select id from recurring_rules where description = 'Internet'`), []);
   const start = await day(10);
   await field('Descrição').fill('Segurança');
@@ -311,7 +319,7 @@ try {
   const over = async () => {
     await row('Segurança').getByText('Encerrada').waitFor();
     assert.match(words(await row('Segurança').innerText()), /^Segurança Despesa — Mensal, até/);
-    assert.equal(await row('Segurança').getByRole('button', {name: /Pausar|Reativar/}).count(), 0);
+    assert.deepEqual(await row('Segurança').locator('[role="menuitem"]').allTextContents(), ['Excluir']); // and not "Pausar" or "Reativar"
   };
   await over();
   // It takes the place of the one paused just above it, with "Editar" under the second half of a double click.
@@ -373,7 +381,7 @@ try {
   await sent(['PATCH']);
   await row('Segurança').filter({has: active}).waitFor();
   await edit('Internet');
-  assert.equal(await field('Início').evaluate(input => input.validity.rangeUnderflow), true);
+  assert.match(await field('Início').evaluate(input => input.validationMessage), /^A data não pode ser antes de/);
   await form.getByRole('button', {name: 'Cancelar'}).click();
   const repeats = async id => `Esta recorrência já criou lançamentos até ${(await query(`select to_char(max(recurrence_date), 'DD/MM/YYYY') as day from transactions where recurring_rule_id = $1`, [id]))[0].day}. Em Início, escolha a data do próximo, depois desse dia.`;
   const elsewhere = 'Esta recorrência acabou de mudar. Confira os dados antes de salvar.';
@@ -439,7 +447,7 @@ try {
 
   // Two computers: the list on the screen is from before what the other one did.
   const changes = (name, set) => act(`update recurring_rules set ${set}, updated_at = now() + interval '7 microseconds' where description = $1`, [name]); // PGlite keeps only the milliseconds of now()
-  const inForm = async () => [await chosen('Frequência'), ...await Promise.all(['Início', 'Término', 'Valor'].map(label => field(label).inputValue()))];
+  const inForm = async () => [await chosen('Frequência'), ...(await Promise.all(['Início', 'Término', 'Valor'].map(label => field(label).inputValue()))).map(text => text.split('/').reverse().join('-'))];
   /** Saving and pausing write the time: by it, the other computer knows that its list is old. */
   const stamped = async name => (await query('select updated_at = $2 as now from recurring_rules where description = $1', [name, today]))[0].now;
   const next = await day(565), end = await day(900);
@@ -472,10 +480,11 @@ try {
       await change();
       await refresh();
       await becomes(warnings, [elsewhere]);
-      // It stays until this one is saved, whatever else is done or said.
+      // It stays until this one is saved, whatever else is done. What the list says is not about the form.
       broken = ({name, method}) => name === 'recurring_rules' && method === 'PATCH' ? {status: 500, json: {message: 'fixture'}} : undefined;
       await press('Energia', 'Pausar');
-      await becomes(warnings, [elsewhere, 'fixture']);
+      await page.locator('.notice--held').getByText('fixture').waitFor();
+      assert.deepEqual(await warnings(), [elsewhere]);
       broken = () => undefined;
       await refresh();
       await sent(['PATCH']);
@@ -573,6 +582,7 @@ try {
   assert.equal(await save(), 'salvo');
   await sent(['PATCH']);
   // Chosen here, and deactivated or deleted there before it is saved.
+  const categoryChanged = 'A categoria foi excluída ou mudou de tipo e não aceita este lançamento. Escolha outra.';
   for (const [table, data] of [['financial_accounts', {name: 'Banco Azul', kind: 'checking'}], ['cost_centers', {name: 'Obra'}], ...['Peças', 'Tarifas', 'Tecidos'].map(name => ['categories', {name, type: 'expense'}]), ...['Papelaria Norte', 'Confecção Lima'].map(name => ['business_partners', {name, kind: 'supplier'}])]) await add(table, data);
   await open('Categorias');
   await open('Recorrências');
@@ -582,7 +592,7 @@ try {
   await choose({Conta: 'Banco Azul', Categoria: 'Peças', Centro: 'Obra', Fornecedor: 'Papelaria Norte'});
   for (const [table, name] of [['financial_accounts', 'Banco Azul'], ['cost_centers', 'Obra']]) await act(`update ${table} set active = false where name = $1`, [name]);
   for (const [table, name] of [['categories', 'Peças'], ['business_partners', 'Papelaria Norte']]) await act(`delete from ${table} where name = $1`, [name]);
-  assert.equal(await save(), unanswered);
+  assert.equal(await save(), categoryChanged);
   await sent(['PATCH']);
   const nothing = ['Definir na baixa', 'Sem categoria', 'Sem centro de custo', 'Sem vínculo'];
   assert.deepEqual([await links(), await notes()], [nothing, [
@@ -624,7 +634,7 @@ try {
   await field('Início').fill(await day(200)); // after the 90 days: nothing is created from it
   await choose({Categoria: 'Tecidos', Fornecedor: 'Confecção Lima'});
   for (const [table, name, refusal, left] of [
-    ['categories', 'Tecidos', 'A categoria foi excluída ou mudou de tipo e não aceita este lançamento. Escolha outra.', ['categoria']],
+    ['categories', 'Tecidos', categoryChanged, ['categoria']],
     ['business_partners', 'Confecção Lima', relationChanged, ['categoria', 'fornecedor']],
   ]) {
     await act(`delete from ${table} where name = $1`, [name]);
@@ -655,8 +665,8 @@ try {
     await field('Valor').fill('41');
     await form.getByRole('button', {name: /^Salvar/}).click();
     await form.getByRole('button', {name: 'Salvando...'}).waitFor();
-    for (const other of [form.getByRole('button', {name: 'Cancelar'}), page.getByRole('button', {name: 'Fechar'}), button('Energia', 'Editar'), button('Garantia', 'Reativar'), button('Garantia', 'Excluir')]) assert(await other.isDisabled());
-    for (const action of ['Pausar', 'Excluir']) assert.equal(await button('Energia', action).isDisabled(), false);
+    for (const other of [form.getByRole('button', {name: 'Cancelar'}), page.getByRole('button', {name: 'Fechar'}), button('Energia', 'Editar'), more('Garantia')]) assert(await other.isDisabled());
+    assert.equal(await more('Energia').isDisabled(), false);
     writing.pass();
     await form.waitFor({state: 'detached'});
     await becomes(() => reads, 1);
@@ -855,8 +865,16 @@ try {
   }
   passed('baixa ou exclusão recusada: a tela diz como resolver, e o formulário aberto não passa de Contas a pagar para Contas a receber');
 
+  // What no longer fits when the form opens is out of it, and the form says so. What changes after that is refused.
   await open('Lançamentos');
   await edit('.*Aluguel antigo');
+  assert.deepEqual([await chosen('Fornecedor'), await notes()], ['Sem vínculo', ['“Imobiliária Central” consta só como cliente. Ao salvar, o lançamento fica sem fornecedor.']]);
+  await relation(central, 'both');
+  await open('Contas a pagar');
+  await open('Lançamentos');
+  await edit('.*Aluguel antigo');
+  assert.deepEqual([await chosen('Fornecedor'), await notes()], ['Imobiliária Central', []]);
+  await relation(central, 'customer');
   assert.equal(await save(), relationChanged);
   await row('.*Frete').first().getByRole('button', {name: 'Editar', exact: true}).click();
   await form.getByRole('button', {name: 'Receita'}).click();
@@ -867,7 +885,7 @@ try {
   const classify = group => row('.*Aluguel antigo').getByRole('combobox', {name: /categoria/i}).selectOption({label: `Grupo ${group}`});
   await classify('cost');
   await page.getByRole('button', {name: 'Confirmar 1 item'}).click();
-  await page.getByText(`A conciliação foi interrompida após 0 itens. ${relationChanged}`).waitFor();
+  await page.getByText(`A conciliação foi interrompida após 0 itens, em “Aluguel antigo”. ${relationChanged}`).waitFor();
   await relation(central, 'both');
   await page.getByRole('button', {name: 'Confirmar 1 item'}).click();
   await page.getByText('1 movimentação conciliada com sucesso.').waitFor();
@@ -985,6 +1003,7 @@ try {
       if (await dialog.count()) await dialog.getByRole('button', {name: 'Cancelar'}).click();
     }
     const said = await errors();
+    if (screen === 'Planejamento') assert.deepEqual(said, ['Não foi possível excluir esta meta. Tente novamente.']);
     await page.evaluate(() => {
       window.emptied = false;
       // The panel of alerts in Início says that it is checking them again: only the rest of the screen has to stay.
@@ -1110,7 +1129,7 @@ try {
   assert.equal(await save(), 'salvo');
   assert.equal(await kind(central), 'customer');
 
-  // A month chosen while another one is still being saved.
+  // The month is not changed while it is being saved, and what was typed in one does not go to the other.
   await add('categories', {name: 'Material', type: 'expense'});
   const [thisMonth, january] = [`${(await day(0)).slice(0, 7)}-01`, `${Number((await day(0)).slice(0, 4)) + 1}-01-01`];
   for (const [table, create, label, action, none, done] of [
@@ -1130,17 +1149,16 @@ try {
     await form.getByRole('button', {name: action}).click();
     await becomes(() => held.length, 1);
     broken = () => undefined;
-    requests = [];
-    await page.getByRole('button', {name: /^Período/}).click();
+    const period = page.getByRole('button', {name: /^Período/});
+    assert.equal(await period.isDisabled(), true);
+    release();
+    await page.getByText(/ salv[oa] em /).waitFor();
+    await period.click();
     await page.getByRole('button', {name: 'Próximo ano'}).click();
     await page.getByRole('dialog').getByRole('button', {name: /^janeiro/}).click();
-    await becomes(() => [reads().includes(table), answering], [true, 1]);
-    await loading.waitFor({state: 'detached'});
+    await page.getByText(none).waitFor();
+    assert.equal(await page.getByText(/ salv[oa] em /).count(), 0);
     await fill('700');
-    release();
-    await becomes(async () => [answering, await loading.count()], [0, 0]);
-    await page.waitForTimeout(100);
-    assert.deepEqual([await field(label).inputValue(), await page.getByText(none).count(), await page.getByText(/ salv[oa] em /).count()], ['700', 1, 0]);
     await form.getByRole('button', {name: action}).click();
     await page.getByText(done).waitFor();
     assert.deepEqual(await query(`select period_start::text as month, amount::int as amount from ${table} order by period_start`), [{month: thisMonth, amount: 900}, {month: january, amount: 700}]);

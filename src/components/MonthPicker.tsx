@@ -1,6 +1,7 @@
 // TSX · MonthPicker.tsx · month selector (replaces the unstylable native month popup) · React
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { InterfaceIcon } from "./InterfaceIcon";
+import { dropSecondClick } from "./ui/dropSecondClick";
 
 type MonthPickerProps = {
   /** Visible label shown above the field ("Período", "Competência"). */
@@ -14,6 +15,7 @@ type MonthPickerProps = {
   max?: string;
   /** Extra wrapper class, used to keep each page's existing layout rules. */
   className?: string;
+  disabled?: boolean;
 };
 
 const SHORT_MONTHS = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"];
@@ -49,7 +51,7 @@ function displayLabel(value: string) {
  * Keyboard: arrows move between months (crossing years), PageUp/PageDown change
  * the year, Home/End jump within the year, Enter/Space select, Escape closes.
  */
-export function MonthPicker({ label, value, onChange, min, max, className }: MonthPickerProps) {
+export function MonthPicker({ label, value, onChange, min, max, className, disabled }: MonthPickerProps) {
   const now = new Date();
   const today = { year: now.getFullYear(), month: now.getMonth() };
   const selected = parseMonth(value);
@@ -89,6 +91,8 @@ export function MonthPicker({ label, value, onChange, min, max, className }: Mon
   };
 
   const openPicker = () => {
+    // The second half of a double click would close it again.
+    dropSecondClick();
     const year = selected?.year ?? today.year;
     const month = selected?.month ?? today.month;
     setViewYear(year);
@@ -115,6 +119,8 @@ export function MonthPicker({ label, value, onChange, min, max, className }: Mon
   const choose = (year: number, month: number) => {
     if (isDisabled(year, month)) return;
     const next = toValue(year, month);
+    // Nor does it press what the months were covering.
+    dropSecondClick();
     closePicker(true);
     if (next !== value) onChange(next);
   };
@@ -210,6 +216,7 @@ export function MonthPicker({ label, value, onChange, min, max, className }: Mon
         aria-expanded={open}
         aria-controls={open ? popoverId : undefined}
         aria-labelledby={`${labelId} ${triggerId}`}
+        disabled={disabled}
         onClick={() => (open ? closePicker(true) : openPicker())}
         onKeyDown={onTriggerKeyDown}
       >

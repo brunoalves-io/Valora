@@ -378,7 +378,7 @@ export function CashFlowProjection() {
         </section>
 
         <section className="panel">
-          <PanelHeader title="Leitura de liquidez" description="O que pode apertar o caixa neste horizonte." />
+          <PanelHeader title="Leitura de liquidez" />
           <ul className="fact-rows">
             <li>
               <div><strong>Menor saldo</strong><small>Em {formatDate(projection.minimum.date)}</small></div>
@@ -420,7 +420,6 @@ export function CashFlowProjection() {
       <section className="panel table-panel">
         <PanelHeader
           title="Próximos impactos no caixa"
-          description="Primeiro os vencidos, depois os próximos compromissos e recebimentos."
           aside={
             projection.pending.length > 14
               ? `14 primeiros de ${projection.pending.length}`

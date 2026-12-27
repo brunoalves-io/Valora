@@ -2,6 +2,7 @@
 import { useState, type FormEvent, type ReactNode } from "react";
 import { useAuth } from "../contexts/AuthContext";
 import { useCompany } from "../contexts/CompanyContext";
+import { parseMoney } from "../lib/money";
 import { supabase } from "../lib/supabase";
 import { EntryHeading, EntryLayout } from "./EntryLayout";
 import { InterfaceIcon } from "./InterfaceIcon";
@@ -68,15 +69,6 @@ function formatPhone(value: string) {
     .replace(/(\d{5})(\d)/, "$1-$2");
 }
 
-function parseMoney(value: string) {
-  const clean = value.trim().replace(/\s/g, "");
-  if (!clean) return 0;
-  if (clean.includes(",")) {
-    return Number(clean.replace(/\./g, "").replace(",", "."));
-  }
-  return Number(clean);
-}
-
 function nullable(value: string) {
   const clean = value.trim();
   return clean || null;
@@ -107,7 +99,7 @@ export function CompanyGate({ children }: { children: ReactNode }) {
   const [accountForm, setAccountForm] = useState({
     name: "Conta principal",
     kind: "checking" as AccountKind,
-    opening_balance: "0,00",
+    opening_balance: "",
   });
 
   if (loading && !onboardingActive) {

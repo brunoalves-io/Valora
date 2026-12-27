@@ -7,16 +7,20 @@ import { InterfaceIcon } from "./InterfaceIcon";
 import { useAfterRecurringSync } from "./RecurringSyncGate";
 import { StatementImportDialog } from "./StatementImportDialog";
 import {
-  Badge,
   describeError,
   EmptyState,
+  EntryStatus,
   Flow,
   flowMoney,
   LoadErrorState,
   LoadingState,
+  NO_ACCESS,
   Notice,
   PageHeader,
   plural,
+  RowActions,
+  RowMenu,
+  SAVED_UNREAD,
   Segmented,
 } from "./ui";
 import {
@@ -24,15 +28,14 @@ import {
   type OrganizerTransaction,
 } from "./TransactionOrganizerDialog";
 import { useCompany } from "../contexts/CompanyContext";
+import { classification, readLists, useFirstAccount, type Lists } from "../lib/classification";
 import { localDate, settledNow } from "../lib/dates";
+import { parseMoney } from "../lib/money";
 import { readRows } from "../lib/readRows";
 import { supabase } from "../lib/supabase";
 import { getDeleteErrorMessage } from "../lib/deleteErrors";
+import { isOutside } from "../lib/recordUses";
 
-type Account = { id: string; name: string };
-type Category = { id: string; name: string; type: "income" | "expense" | "both" };
-type CostCenter = { id: string; name: string };
-type Partner = { id: string; name: string; kind: "customer" | "supplier" | "both"; active: boolean };
 type TransactionTag = { id: string; name: string };
 type TransactionTagLink = { transaction_id: string; tag_id: string };
 type TransactionAttachmentSummary = {
@@ -52,10 +55,13 @@ type Transaction = {
   category_id: string | null;
   cost_center_id: string | null;
   partner_id: string | null;
+  updated_at: string;
 };
 
 const TRANSACTION_COLUMNS =
-  "id, description, amount, type, status, due_date, paid_at, account_id, category_id, cost_center_id, partner_id";
+  "id, description, amount, type, status, due_date, paid_at, account_id, category_id, cost_center_id, partner_id, updated_at";
+
+const NOT_CHANGED = "Não foi possível atualizar o lançamento. Tente novamente.";
 
 /** Entries shown at first and added by each “Mostrar mais”. */
 const PAGE_SIZE = 100;
@@ -64,14 +70,36 @@ const PAGE_SIZE = 100;
 const goToForm = () =>
   window.scrollTo({ top: 0, behavior: window.scrollY > 2 * window.innerHeight ? "auto" : "smooth" });
 
+/** The form of a new entry. Until an account is chosen, it is the first one. */
+const newForm = () => ({
+  type: "expense" as "income" | "expense",
+  description: "",
+  amount: "",
+  due_date: localDate(),
+  installments: "1",
+  status: "pending" as "pending" | "paid",
+  account_id: null as string | null,
+  category_id: "",
+  cost_center_id: "",
+  partner_id: "",
+});
+
+/** What the form shows of an entry. */
+const formOf = (item: Transaction): ReturnType<typeof newForm> => ({
+  type: item.type,
+  description: item.description,
+  amount: String(item.amount).replace(".", ","),
+  due_date: item.due_date,
+  installments: "1",
+  status: item.status,
+  account_id: item.account_id ?? "",
+  category_id: item.category_id ?? "",
+  cost_center_id: item.cost_center_id ?? "",
+  partner_id: item.partner_id ?? "",
+});
+
 /** Where an entry of the list is in the window right now. */
 const rowTop = (id: string) => document.getElementById(`edit-${id}`)?.closest("tr")?.getBoundingClientRect().top;
-
-function parseMoney(value: string) {
-  const clean = value.trim().replace(/\s/g, "");
-  if (clean.includes(",")) return Number(clean.replace(/\./g, "").replace(",", "."));
-  return Number(clean);
-}
 
 export function TransactionsPage() {
   const { activeCompany, activeRole } = useCompany();
@@ -79,10 +107,7 @@ export function TransactionsPage() {
   const [total, setTotal] = useState(0);
   const [listBusy, setListBusy] = useState<"tag" | "more" | "all" | null>(null);
   const [listError, setListError] = useState("");
-  const [accounts, setAccounts] = useState<Account[]>([]);
-  const [categories, setCategories] = useState<Category[]>([]);
-  const [costCenters, setCostCenters] = useState<CostCenter[]>([]);
-  const [partners, setPartners] = useState<Partner[]>([]);
+  const [lists, setLists] = useState<Lists>({ accounts: [], categories: [], costCenters: [], partners: [] });
   const [transactionTags, setTransactionTags] = useState<TransactionTag[]>([]);
   const [tagLinks, setTagLinks] = useState<TransactionTagLink[]>([]);
   const [attachmentSummaries, setAttachmentSummaries] = useState<TransactionAttachmentSummary[]>([]);
@@ -91,33 +116,26 @@ export function TransactionsPage() {
   const [organizingTransaction, setOrganizingTransaction] = useState<OrganizerTransaction | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [editingId, setEditingId] = useState<string | null>(null);
+  // As it was when its form was filled in: what differs from it was changed here.
+  const [editing, setEditing] = useState<Transaction | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<Transaction | null>(null);
   const [error, setError] = useState("");
+  // What the form refuses is said in it. The rest is said above the list, with the form open too.
+  const [formError, setFormError] = useState("");
   const [showForm, setShowForm] = useState(false);
   const [showImport, setShowImport] = useState(false);
   const [showAITransaction, setShowAITransaction] = useState(false);
-  const [form, setForm] = useState({
-    type: "expense" as "income" | "expense",
-    description: "",
-    amount: "",
-    due_date: localDate(),
-    installments: "1",
-    status: "pending" as "pending" | "paid",
-    account_id: "",
-    category_id: "",
-    cost_center_id: "",
-    partner_id: "",
-  });
+  const [form, setForm] = useState(newForm);
 
   const canManage = activeRole === "owner" || activeRole === "admin";
+  const today = localDate();
   const latestRead = useRef(0);
   const latestExtras = useRef(0);
   // Whether the last read worked: the next one can then replace it in place.
-  const loaded = useRef(false);
+  const [loaded, setLoaded] = useState(false);
   const listEnd = useRef<HTMLParagraphElement>(null);
-  const editedRow = useRef<{ id: string; beside: string; top: number; paidAt: string | null } | null>(null);
+  const editedRow = useRef<{ id: string; beside: string; top: number } | null>(null);
 
   async function loadExtras() {
     if (!supabase || !activeCompany) return;
@@ -203,12 +221,10 @@ export function TransactionsPage() {
 
   /**
    * Everything this screen shows. `quiet` keeps the list in place, with as many entries as it had,
-   * while it is read again. Returns what went wrong, if anything did.
+   * while it is read again; `saved` when that follows a change. Returns what went wrong, if anything did.
    */
-  async function load({ quiet = false, tag = tagFilter } = {}) {
+  async function load({ quiet = false, saved = false, tag = tagFilter } = {}) {
     if (!supabase || !activeCompany) return "";
-    const client = supabase;
-    const companyId = activeCompany.id;
     const read = ++latestRead.current;
     if (!quiet) {
       setLoading(true);
@@ -217,60 +233,25 @@ export function TransactionsPage() {
     // With "show more" still on its way, this read brings those entries too.
     const shown = listBusy === "all" ? Infinity : transactions.length + (listBusy === "more" ? PAGE_SIZE : 0);
 
-    const [txResult, accountResult, categoryResult, costCenterResult, partnerResult] = await Promise.all([
+    const [txResult, listResult] = await Promise.all([
       readTransactions(quiet ? Math.max(PAGE_SIZE, shown) : PAGE_SIZE, tag),
-      supabase
-        .from("financial_accounts")
-        .select("id, name")
-        .eq("company_id", activeCompany.id)
-        .eq("active", true)
-        .order("name"),
-      supabase
-        .from("categories")
-        .select("id, name, type")
-        .eq("company_id", activeCompany.id)
-        .eq("active", true)
-        .order("name"),
-      supabase
-        .from("cost_centers")
-        .select("id, name")
-        .eq("company_id", activeCompany.id)
-        .eq("active", true)
-        .order("name"),
-      readRows<Partner>((from, to) =>
-        client
-          .from("business_partners")
-          .select("id, name, kind, active", { count: "exact" })
-          .eq("company_id", companyId)
-          .order("name")
-          .order("id")
-          .range(from, to),
-      ),
+      readLists(supabase, activeCompany.id),
     ]);
     if (read !== latestRead.current) return "";
 
-    let failure = "";
-    if (txResult.error || accountResult.error || categoryResult.error || costCenterResult.error || partnerResult.error) {
-      failure =
-        txResult.error?.message ||
-        accountResult.error?.message ||
-        categoryResult.error?.message ||
-        costCenterResult.error?.message ||
-        partnerResult.error?.message ||
-        "Erro ao carregar dados.";
+    const readError = txResult.error || listResult.error;
+    const failure = readError ? (saved && SAVED_UNREAD) || readError.message || "Erro ao carregar dados." : "";
+    if (failure) {
       setError(failure);
     } else {
       setTransactions(txResult.data);
       setTotal(txResult.total);
       setListError("");
-      setAccounts((accountResult.data ?? []) as Account[]);
-      setCategories((categoryResult.data ?? []) as Category[]);
-      setCostCenters((costCenterResult.data ?? []) as CostCenter[]);
-      setPartners(partnerResult.data);
+      setLists(listResult.lists);
       await loadExtras();
     }
 
-    loaded.current = !failure;
+    setLoaded(!failure);
     setLoading(false);
     setListBusy(null);
     return failure;
@@ -308,9 +289,12 @@ export function TransactionsPage() {
     const upTo = all ? Infinity : transactions.length + PAGE_SIZE;
     const result = await updateList(all ? "all" : "more", upTo, tagFilter);
     if (result.status === "failed") setListError(result.message);
-    // The buttons leave with the last entries: keep the keyboard where the person was.
+    // The buttons leave with the last entries: keep the keyboard where the person was, unless something else has the
+    // focus by then. The page around the list does not count.
     if (result.status === "done" && upTo >= total) {
-      requestAnimationFrame(() => listEnd.current?.focus({ preventScroll: true }));
+      requestAnimationFrame(() => {
+        if (document.activeElement?.contains(listEnd.current)) listEnd.current?.focus({ preventScroll: true });
+      });
     }
   }
 
@@ -321,7 +305,7 @@ export function TransactionsPage() {
     setListBusy(null);
     void load({ tag: "" });
   }, [activeCompany?.id]);
-  useAfterRecurringSync(() => void load({ quiet: loaded.current }));
+  useAfterRecurringSync(() => void load({ quiet: loaded }));
 
   // Closing the edit form goes back to the entry it was opened from, however far down the list. The entry
   // beside it marks the place: the edited one can move, and a new text can change the height of every row.
@@ -334,26 +318,22 @@ export function TransactionsPage() {
     document.getElementById(`edit-${id}`)?.focus({ preventScroll: true });
   }, [showForm]);
 
-  const visibleCategories = useMemo(
-    () => categories.filter((item) => item.type === form.type || item.type === "both"),
-    [categories, form.type],
+  // What a new entry can use.
+  const activeLists = useMemo<Lists>(
+    () => ({
+      accounts: lists.accounts.filter((item) => item.active),
+      categories: lists.categories.filter((item) => item.active),
+      costCenters: lists.costCenters.filter((item) => item.active),
+      partners: lists.partners.filter((item) => item.active),
+    }),
+    [lists],
   );
-
-  const visiblePartners = useMemo(
-    () =>
-      partners.filter(
-        (item) =>
-          item.active &&
-          (item.kind === "both" ||
-          (form.type === "income" && item.kind === "customer") ||
-          (form.type === "expense" && item.kind === "supplier")),
-      ),
-    [partners, form.type],
-  );
+  const firstAccount = useFirstAccount(lists.accounts);
+  const links = classification("o lançamento", { ...form, account_id: form.account_id ?? firstAccount }, editing, lists);
 
   const partnerNames = useMemo(
-    () => new Map(partners.map((partner) => [partner.id, partner.name])),
-    [partners],
+    () => new Map(lists.partners.map((partner) => [partner.id, partner.name])),
+    [lists],
   );
 
   const tagNames = useMemo(
@@ -393,61 +373,31 @@ export function TransactionsPage() {
   );
 
   function resetForm() {
-    setForm({
-      type: "expense",
-      description: "",
-      amount: "",
-      due_date: localDate(),
-      installments: "1",
-      status: "pending",
-      account_id: accounts[0]?.id ?? "",
-      category_id: "",
-      cost_center_id: "",
-      partner_id: "",
-    });
-    setEditingId(null);
+    setForm(newForm());
+    setEditing(null);
     setShowForm(false);
     setError("");
+    setFormError("");
   }
 
   function openNewTransaction() {
-    setEditingId(null);
-    setForm({
-      type: "expense",
-      description: "",
-      amount: "",
-      due_date: localDate(),
-      installments: "1",
-      status: "pending",
-      account_id: accounts[0]?.id ?? "",
-      category_id: "",
-      cost_center_id: "",
-      partner_id: "",
-    });
+    setEditing(null);
+    setForm(newForm());
     setError("");
+    setFormError("");
     setShowForm(true);
     goToForm();
   }
 
   function editTransaction(item: Transaction) {
-    setEditingId(item.id);
-    setForm({
-      type: item.type,
-      description: item.description,
-      amount: String(item.amount).replace(".", ","),
-      due_date: item.due_date,
-      installments: "1",
-      status: item.status,
-      account_id: item.account_id ?? "",
-      category_id: item.category_id ?? "",
-      cost_center_id: item.cost_center_id ?? "",
-      partner_id: item.partner_id ?? "",
-    });
+    setEditing(item);
+    setForm(formOf(item));
     setError("");
+    setFormError("");
     setShowForm(true);
     const index = displayedTransactions.indexOf(item);
     const beside = (displayedTransactions[index - 1] ?? displayedTransactions[index + 1] ?? item).id;
-    editedRow.current = { id: item.id, beside, top: rowTop(beside) ?? 0, paidAt: item.paid_at };
+    editedRow.current = { id: item.id, beside, top: rowTop(beside) ?? 0 };
     goToForm();
   }
 
@@ -467,19 +417,6 @@ export function TransactionsPage() {
       .filter((attachment) => attachment.transaction_id === item.id)
       .map((attachment) => attachment.file_path);
 
-    if (attachmentPaths.length > 0) {
-      const { error: storageError } = await supabase.storage
-        .from("transaction-attachments")
-        .remove(attachmentPaths);
-
-      if (storageError) {
-        setError("Não foi possível remover os anexos deste lançamento. Tente novamente.");
-        setDeletingId(null);
-        setPendingDelete(null);
-        return;
-      }
-    }
-
     const { error: deleteError } = await supabase
       .from("transactions")
       .delete()
@@ -493,11 +430,55 @@ export function TransactionsPage() {
       return;
     }
 
+    if (editing?.id === item.id) {
+      editedRow.current = null; // closed from down here, the form does not take the list back to where it was opened
+      resetForm();
+    }
     setTransactions((current) => current.filter((row) => row.id !== item.id));
     setTotal((current) => current - 1);
     setDeletingId(null);
     setPendingDelete(null);
-    await load({ quiet: true });
+
+    // Only now: an entry that could not be deleted keeps its files.
+    const [files] = await Promise.all([
+      attachmentPaths.length > 0
+        ? supabase.storage.from("transaction-attachments").remove(attachmentPaths)
+        : null,
+      load({ quiet: true, saved: true }),
+    ]);
+    if (files?.error) setError("O lançamento foi excluído, mas não foi possível apagar os arquivos anexados a ele.");
+  }
+
+  /**
+   * Why an edit was accepted and changed nothing, or "" when it is there already: the answer to an earlier try can be
+   * lost. When the entry is no longer as its form had it, the form takes what is new.
+   */
+  async function whyNotChanged(entry: Transaction, change: Partial<Transaction>, companyId: string) {
+    const { data: rows, error: readError } = await supabase!
+      .from("transactions")
+      .select(TRANSACTION_COLUMNS)
+      .eq("id", entry.id)
+      .eq("company_id", companyId)
+      .overrideTypes<Transaction[], { merge: false }>();
+
+    if (readError) return describeError(readError.message, NOT_CHANGED);
+    const now = rows[0];
+    if (now && JSON.stringify(formOf({ ...now, ...change })) === JSON.stringify(formOf(now))) return "";
+    if (!now && (await isOutside(companyId))) return NO_ACCESS;
+
+    // The registers too: the form would take one that is newer than its lists as deleted.
+    const unread = await load({ quiet: true });
+    if (!now) return "Este lançamento não existe mais. Ele pode ter sido excluído por outra pessoa.";
+    if (now.updated_at === entry.updated_at && now.status === entry.status) return NO_ACCESS;
+    if (unread) return describeError(unread, NOT_CHANGED);
+
+    const before: Record<string, string | null> = formOf(entry);
+    setForm((current) => ({
+      ...current,
+      ...Object.fromEntries(Object.entries(formOf(now)).filter(([name]) => (current as typeof before)[name] === before[name])),
+    }));
+    setEditing(now);
+    return "Este lançamento foi alterado em outro lugar depois que você o abriu, e nada foi salvo ainda. Confira os campos e salve de novo.";
   }
 
   async function submit(event: FormEvent) {
@@ -508,50 +489,62 @@ export function TransactionsPage() {
     const installments = Number(form.installments);
 
     if (!Number.isFinite(amount) || amount <= 0) {
-      setError("Informe um valor válido.");
+      setFormError("Informe um valor válido.");
       return;
     }
 
     if (!Number.isInteger(installments) || installments < 1 || installments > 120) {
-      setError("A quantidade de parcelas deve estar entre 1 e 120.");
+      setFormError("A quantidade de parcelas deve estar entre 1 e 120.");
       return;
     }
 
     if (installments > 1 && form.status === "paid") {
-      setError("Parcelamentos são criados como pendentes para que cada parcela seja baixada no vencimento.");
+      setFormError("Parcelamentos são criados como pendentes para que cada parcela seja baixada no vencimento.");
       return;
     }
 
     setSaving(true);
-    setError("");
+    setFormError("");
 
-    if (editingId) {
-      const { error: updateError } = await supabase
+    if (editing) {
+      const change = {
+        type: form.type,
+        description: form.description.trim(),
+        amount,
+        due_date: form.due_date,
+        status: form.status,
+        paid_at: form.status === "paid" ? editing.paid_at ?? settledNow() : null,
+        account_id: links.account.id || null,
+        category_id: links.category.id || null,
+        cost_center_id: links.costCenter.id || null,
+        partner_id: links.partner.id || null,
+      };
+      const { data: updated, error: updateError } = await supabase
         .from("transactions")
-        .update({
-          type: form.type,
-          description: form.description.trim(),
-          amount,
-          due_date: form.due_date,
-          status: form.status,
-          paid_at:
-            form.status === "paid"
-              ? editedRow.current?.paidAt ?? settledNow() // the list may no longer have it
-              : null,
-          account_id: form.account_id || null,
-          category_id: form.category_id || null,
-          cost_center_id: form.cost_center_id || null,
-          partner_id: form.partner_id || null,
-          updated_at: new Date().toISOString(),
+        .update({ ...change, updated_at: new Date().toISOString() })
+        .match({
+          id: editing.id,
+          company_id: activeCompany.id,
+          // Only while it is as the form had it: what was done elsewhere since then, as paying it, is not undone.
+          updated_at: editing.updated_at,
+          // An older version of the app pays it without marking when.
+          status: editing.status,
         })
-        .eq("id", editingId)
-        .eq("company_id", activeCompany.id);
+        .select(TRANSACTION_COLUMNS)
+        .overrideTypes<Transaction[], { merge: false }>();
 
-      if (updateError) {
-        setError(describeError(updateError.message, "Não foi possível atualizar o lançamento. Tente novamente."));
+      const now = updated?.[0];
+      const refusal = updateError
+        ? describeError(updateError.message, NOT_CHANGED)
+        : now ? "" : await whyNotChanged(editing, change, activeCompany.id);
+      if (refusal) {
+        setFormError(refusal);
         setSaving(false);
         return;
       }
+
+      // Even if the list cannot be read again, the row shows what was saved.
+      setTransactions((current) => current.map((row) => (row.id === editing.id ? now ?? { ...row, ...change } : row)));
     } else if (installments > 1) {
       const { error: installmentError } = await supabase.rpc("create_installment_series", {
         p_company_id: activeCompany.id,
@@ -560,14 +553,14 @@ export function TransactionsPage() {
         p_total_amount: amount,
         p_first_due_date: form.due_date,
         p_installments: installments,
-        p_account_id: form.account_id || null,
-        p_category_id: form.category_id || null,
-        p_cost_center_id: form.cost_center_id || null,
-        p_partner_id: form.partner_id || null,
+        p_account_id: links.account.id || null,
+        p_category_id: links.category.id || null,
+        p_cost_center_id: links.costCenter.id || null,
+        p_partner_id: links.partner.id || null,
       });
 
       if (installmentError) {
-        setError(installmentError.message);
+        setFormError(installmentError.message);
         setSaving(false);
         return;
       }
@@ -580,26 +573,26 @@ export function TransactionsPage() {
         due_date: form.due_date,
         status: form.status,
         paid_at: form.status === "paid" ? settledNow() : null,
-        account_id: form.account_id || null,
-        category_id: form.category_id || null,
-        cost_center_id: form.cost_center_id || null,
-        partner_id: form.partner_id || null,
+        account_id: links.account.id || null,
+        category_id: links.category.id || null,
+        cost_center_id: links.costCenter.id || null,
+        partner_id: links.partner.id || null,
       });
 
       if (insertError) {
-        setError(insertError.message);
+        setFormError(insertError.message);
         setSaving(false);
         return;
       }
     }
 
-    const failure = await load({ quiet: true });
+    const failure = await load({ quiet: true, saved: true });
     setSaving(false);
     resetForm();
     if (failure) setError(failure);
   }
 
-  const loadFailed = Boolean(error) && !loading && !showForm && !tagFilter && transactions.length === 0;
+  const loadFailed = !loaded && !loading && !tagFilter && transactions.length === 0;
   const remaining = total - transactions.length;
   const totalLabel = tagFilter
     ? plural(total, "lançamento com esta tag", "lançamentos com esta tag")
@@ -610,7 +603,6 @@ export function TransactionsPage() {
     <>
       <PageHeader
         title="Lançamentos"
-        description="Receitas e despesas da empresa em um único histórico."
         actions={
           <>
             <button
@@ -638,6 +630,7 @@ export function TransactionsPage() {
                 if (showForm) resetForm();
                 else openNewTransaction();
               }}
+              disabled={saving}
             >
               {showForm ? "Fechar" : <><span className="button-plus">+</span> Novo lançamento</>}
             </button>
@@ -649,9 +642,9 @@ export function TransactionsPage() {
         <form className="panel form-panel transaction-form" onSubmit={submit}>
           <div className="form-section">
             <div className="form-section-heading">
-              <h2>{editingId ? "Editar lançamento" : "Novo lançamento"}</h2>
+              <h2>{editing ? "Editar lançamento" : "Novo lançamento"}</h2>
               <p>
-                {editingId
+                {editing
                   ? "Atualize os dados deste lançamento sem criar um novo registro."
                   : "Cadastre uma receita ou despesa, à vista ou parcelada."}
               </p>
@@ -666,7 +659,7 @@ export function TransactionsPage() {
                     { value: "expense", label: <Flow type="expense" /> },
                     { value: "income", label: <Flow type="income" /> },
                   ]}
-                  onChange={(type) => setForm({ ...form, type, category_id: "", partner_id: "" })}
+                  onChange={(type) => setForm({ ...form, type })}
                 />
               </div>
               <label className="col-8">
@@ -695,7 +688,7 @@ export function TransactionsPage() {
                 Vencimento
                 <DateInput
                   value={form.due_date}
-                  onChange={(event) => setForm({ ...form, due_date: event.target.value })}
+                  onChange={(due_date) => setForm({ ...form, due_date })}
                   required
                 />
               </label>
@@ -706,7 +699,7 @@ export function TransactionsPage() {
                   min="1"
                   max="120"
                   value={form.installments}
-                  disabled={Boolean(editingId)}
+                  disabled={Boolean(editing)}
                   onChange={(event) => {
                     const installments = event.target.value;
                     setForm({
@@ -748,63 +741,75 @@ export function TransactionsPage() {
               <label className="col-6">
                 Conta
                 <select
-                  value={form.account_id}
+                  value={links.account.id}
                   onChange={(event) => setForm({ ...form, account_id: event.target.value })}
                 >
                   <option value="">Sem conta</option>
-                  {accounts.map((account) => (
-                    <option key={account.id} value={account.id}>{account.name}</option>
+                  {links.account.options.map((account) => (
+                    <option key={account.id} value={account.id}>
+                      {account.name}{account.active ? "" : " · inativa"}
+                    </option>
                   ))}
                 </select>
+                {links.account.note && <small>{links.account.note}</small>}
               </label>
               <label className="col-6">
                 Categoria
                 <select
-                  value={form.category_id}
+                  value={links.category.id}
                   onChange={(event) => setForm({ ...form, category_id: event.target.value })}
                 >
                   <option value="">Sem categoria</option>
-                  {visibleCategories.map((category) => (
-                    <option key={category.id} value={category.id}>{category.name}</option>
+                  {links.category.options.map((category) => (
+                    <option key={category.id} value={category.id}>
+                      {category.name}{category.active ? "" : " · inativa"}
+                    </option>
                   ))}
                 </select>
+                {links.category.note && <small>{links.category.note}</small>}
               </label>
               <label className="col-6">
                 Centro de custo
                 <select
-                  value={form.cost_center_id}
+                  value={links.costCenter.id}
                   onChange={(event) => setForm({ ...form, cost_center_id: event.target.value })}
                 >
                   <option value="">Sem centro de custo</option>
-                  {costCenters.map((center) => (
-                    <option key={center.id} value={center.id}>{center.name}</option>
+                  {links.costCenter.options.map((center) => (
+                    <option key={center.id} value={center.id}>
+                      {center.name}{center.active ? "" : " · inativo"}
+                    </option>
                   ))}
                 </select>
+                {links.costCenter.note && <small>{links.costCenter.note}</small>}
               </label>
               <label className="col-6">
                 {form.type === "income" ? "Cliente" : "Fornecedor"}
                 <select
-                  value={form.partner_id}
+                  value={links.partner.id}
                   onChange={(event) => setForm({ ...form, partner_id: event.target.value })}
                 >
                   <option value="">Sem vínculo</option>
-                  {visiblePartners.map((partner) => (
-                    <option key={partner.id} value={partner.id}>{partner.name}</option>
+                  {links.partner.options.map((partner) => (
+                    <option key={partner.id} value={partner.id}>
+                      {partner.name}{partner.active ? "" : " · inativo"}
+                    </option>
                   ))}
                 </select>
+                {links.partner.note && <small>{links.partner.note}</small>}
               </label>
             </div>
           </div>
 
-          {error && <Notice tone="error">{error}</Notice>}
+          {formError && <Notice tone="error">{formError}</Notice>}
           <div className="form-actions">
-            <button type="button" className="ghost" onClick={resetForm}>
+            <button type="button" className="ghost" onClick={resetForm} disabled={saving}>
               Cancelar
             </button>
             <button className="primary" disabled={saving} aria-busy={saving || undefined}>
               {saving
                 ? "Salvando..."
-                : editingId
+                : editing
                   ? "Salvar alterações"
                   : "Salvar lançamento"}
             </button>
@@ -812,7 +817,7 @@ export function TransactionsPage() {
         </form>
       )}
 
-      {!showForm && !loadFailed && error && <Notice tone="error">{error}</Notice>}
+      {!loadFailed && error && <Notice tone="error" onClose={() => setError("")}>{error}</Notice>}
 
       <section className="panel table-panel">
         {!loading && (transactions.length > 0 || tagFilter) && (
@@ -862,7 +867,7 @@ export function TransactionsPage() {
             title="Nenhum lançamento com esta tag"
             action={<button type="button" className="ghost" onClick={() => void filterByTag("")}>Mostrar todos</button>}
           >
-            Use “Organizar” em um lançamento para aplicar tags a ele.
+            Para aplicar uma tag, abra “Mais opções” (os três pontos) no fim da linha de um lançamento e escolha “Tags e anexos”.
           </EmptyState>
         ) : (
           <div className="table-scroll table-scroll--sticky">
@@ -882,6 +887,7 @@ export function TransactionsPage() {
                 {displayedTransactions.map((item) => {
                   const itemTags = tagIdsByTransaction.get(item.id) ?? [];
                   const attachmentCount = attachmentCountByTransaction.get(item.id) ?? 0;
+                  const dueDate = new Date(item.due_date + "T12:00:00").toLocaleDateString("pt-BR");
 
                   return (
                     <tr key={item.id}>
@@ -905,51 +911,37 @@ export function TransactionsPage() {
                           </div>
                         )}
                       </td>
-                      <td className="num-date">{new Date(item.due_date + "T12:00:00").toLocaleDateString("pt-BR")}</td>
+                      <td className="num-date">{dueDate}</td>
                       <td><Flow type={item.type} /></td>
                       <td className="cell-muted">{item.partner_id ? partnerNames.get(item.partner_id) ?? "—" : "—"}</td>
                       <td>
-                        <Badge tone={item.status === "paid" ? "success" : "neutral"}>
-                          {item.status === "paid" ? (item.type === "income" ? "Recebido" : "Pago") : "Pendente"}
-                        </Badge>
+                        <EntryStatus entry={item} today={today} />
                       </td>
                       <td className={`amount ${item.type}`}>
                         {flowMoney(item.type, Number(item.amount))}
                       </td>
                       <td>
-                        <div className="record-actions">
-                          <button
-                            type="button"
-                            className="table-action"
-                            title="Tags e anexos"
-                            onClick={() =>
-                              setOrganizingTransaction({
-                                id: item.id,
-                                description: item.description,
-                              })
-                            }
-                            disabled={deletingId === item.id}
-                          >
-                            Organizar
-                          </button>
+                        <RowActions>
                           <button
                             type="button"
                             id={`edit-${item.id}`}
                             className="table-action"
                             onClick={() => editTransaction(item)}
-                            disabled={deletingId === item.id}
+                            disabled={saving || deletingId === item.id}
                           >
                             Editar
                           </button>
-                          <button
-                            type="button"
-                            className="table-action danger"
-                            onClick={() => requestDeleteTransaction(item)}
-                            disabled={deletingId === item.id}
-                          >
-                            Excluir
-                          </button>
-                        </div>
+                          <RowMenu
+                            name={`${item.description}, ${dueDate}`}
+                            items={[
+                              {
+                                label: "Tags e anexos",
+                                onSelect: () => setOrganizingTransaction({ id: item.id, description: item.description }),
+                              },
+                              { label: "Excluir", onSelect: () => requestDeleteTransaction(item), danger: true },
+                            ]}
+                          />
+                        </RowActions>
                       </td>
                     </tr>
                   );
@@ -996,28 +988,30 @@ export function TransactionsPage() {
         open={showAITransaction}
         companyId={activeCompany?.id ?? ""}
         canManage={canManage}
-        accounts={accounts}
-        categories={categories}
-        costCenters={costCenters}
-        partners={partners}
+        accounts={activeLists.accounts}
+        categories={activeLists.categories}
+        costCenters={activeLists.costCenters}
+        partners={activeLists.partners}
         tags={transactionTags}
         onClose={() => setShowAITransaction(false)}
-        onCreated={async () => void (await load({ quiet: true }))}
+        onCreated={async () => void (await load({ quiet: true, saved: true }))}
       />
       <TransactionOrganizerDialog
+        // One for each entry: a late answer about the last one opened does not reach this one.
+        key={organizingTransaction?.id}
         open={Boolean(organizingTransaction)}
         companyId={activeCompany?.id ?? ""}
         transaction={organizingTransaction}
         canManage={canManage}
         onClose={() => setOrganizingTransaction(null)}
-        onChanged={async () => void (await (tagFilter ? load({ quiet: true }) : loadExtras()))}
+        onChanged={async () => void (await (tagFilter ? load({ quiet: true, saved: true }) : loadExtras()))}
       />
       <StatementImportDialog
         open={showImport}
         companyId={activeCompany?.id ?? ""}
-        accounts={accounts}
+        accounts={activeLists.accounts}
         onClose={() => setShowImport(false)}
-        onImported={async () => void (await load({ quiet: true }))}
+        onImported={async () => void (await load({ quiet: true, saved: true }))}
       />
       <ConfirmDialog
         open={Boolean(pendingDelete)}

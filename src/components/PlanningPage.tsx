@@ -4,7 +4,10 @@ import { ConfirmDialog } from "./ConfirmDialog";
 import { useAfterRecurringSync } from "./RecurringSyncGate";
 import { useCompany } from "../contexts/CompanyContext";
 import { startOfLocalDay } from "../lib/dates";
+import { getDeleteErrorMessage } from "../lib/deleteErrors";
+import { parseMoney } from "../lib/money";
 import { readRows } from "../lib/readRows";
+import { findUse, whyUnsaved } from "../lib/recordUses";
 import { supabase } from "../lib/supabase";
 import {
   Badge,
@@ -22,6 +25,9 @@ import {
   PanelHeader,
   percentFormat,
   plural,
+  RowActions,
+  RowMenu,
+  SAVED_UNREAD,
 } from "./ui";
 
 type BudgetScope = "category" | "cost_center";
@@ -120,16 +126,6 @@ function moneyInput(value: number | string) {
   return Number(value).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
-function parseMoney(value: string) {
-  const clean = value.trim().replace(/\s/g, "");
-  if (!clean) return 0;
-  const normalized = clean.includes(",")
-    ? clean.replace(/\./g, "").replace(",", ".")
-    : clean;
-  const parsed = Number(normalized);
-  return Number.isFinite(parsed) ? parsed : 0;
-}
-
 export function PlanningPage() {
   const { activeCompany, activeRole } = useCompany();
   const [month, setMonth] = useState(currentMonthValue());
@@ -144,6 +140,8 @@ export function PlanningPage() {
   const [savingBudget, setSavingBudget] = useState(false);
   const [savingGoal, setSavingGoal] = useState(false);
   const [error, setError] = useState("");
+  // What a form refuses is said in it. The rest is said above the lists, with a form open too.
+  const [formError, setFormError] = useState("");
   const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [budgetForm, setBudgetForm] = useState({
@@ -158,7 +156,7 @@ export function PlanningPage() {
   });
 
   const [openForm, setOpenForm] = useState<"budget" | "goal" | null>(null);
-  const [editingLabel, setEditingLabel] = useState("");
+  const [editing, setEditing] = useState<{ id: string; label: string } | null>(null);
   const [saved, setSaved] = useState("");
 
   const canConfigure = activeRole !== "viewer";
@@ -174,14 +172,14 @@ export function PlanningPage() {
   const latestRead = useRef(0);
   // Whether the last read worked: the next one can then replace it in place.
   const loaded = useRef(false);
-  // Saving may end after the month changed: the list follows the month chosen now, and its form stays as it is.
+  // The list read again after a change is of the month chosen by then.
   const chosenMonth = useRef(month);
   chosenMonth.current = month;
   // False until the month chosen is read: the lists are still of the one before, not to be shown or saved over.
   const [ready, setReady] = useState(false);
 
-  /** `quiet` keeps what is on the screen, messages included, while it is read again. */
-  async function load({ quiet = false } = {}) {
+  /** `quiet` keeps what is on the screen, messages included, while it is read again; `saved` when that follows a change. */
+  async function load({ quiet = false, saved: changed = false } = {}) {
     if (!supabase || !activeCompany) return;
     const client = supabase;
     const companyId = activeCompany.id;
@@ -210,13 +208,11 @@ export function PlanningPage() {
         .from("categories")
         .select("id, name, type, active")
         .eq("company_id", activeCompany.id)
-        .eq("active", true)
         .order("name"),
       supabase
         .from("cost_centers")
         .select("id, name, active")
         .eq("company_id", activeCompany.id)
-        .eq("active", true)
         .order("name"),
       supabase
         .from("financial_budgets")
@@ -284,7 +280,7 @@ export function PlanningPage() {
 
     loaded.current = !firstError;
     if (firstError) {
-      setError(firstError.message);
+      setError(changed ? SAVED_UNREAD : firstError.message);
     } else {
       setCategories((categoryResult.data ?? []) as Category[]);
       setCostCenters((costCenterResult.data ?? []) as CostCenter[]);
@@ -309,7 +305,8 @@ export function PlanningPage() {
     });
     setGoalForm({ kind: "revenue", amount: "" });
     setOpenForm(null);
-    setEditingLabel("");
+    setEditing(null);
+    setFormError("");
     setSaved("");
     void load();
   }, [activeCompany?.id, month]);
@@ -459,8 +456,9 @@ export function PlanningPage() {
 
   function closeForm() {
     setOpenForm(null);
-    setEditingLabel("");
+    setEditing(null);
     setError("");
+    setFormError("");
     setSaved("");
     setBudgetForm({ scope: "category", targetId: "", amount: "", alertPercent: 80 });
     setGoalForm({ kind: "revenue", amount: "" });
@@ -481,7 +479,7 @@ export function PlanningPage() {
       amount: moneyInput(item.amount),
       alertPercent: item.alert_percent,
     });
-    setEditingLabel(label);
+    setEditing({ id: item.id, label });
     setOpenForm("budget");
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
@@ -489,7 +487,7 @@ export function PlanningPage() {
   function editGoal(goal: Goal) {
     closeForm();
     setGoalForm({ kind: goal.kind, amount: moneyInput(goal.amount) });
-    setEditingLabel(goalLabels[goal.kind]);
+    setEditing({ id: goal.id, label: goalLabels[goal.kind] });
     setOpenForm("goal");
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
@@ -499,17 +497,19 @@ export function PlanningPage() {
     if (!supabase || !activeCompany || !canConfigure) return;
 
     const amount = parseMoney(budgetForm.amount);
-    if (!budgetForm.targetId || amount <= 0) {
-      setError("Escolha a categoria/centro de custo e informe um orçamento válido.");
+    if (!budgetForm.targetId || !(amount > 0)) {
+      setFormError("Escolha a categoria/centro de custo e informe um orçamento válido.");
       return;
     }
 
     setSavingBudget(true);
     setError("");
+    setFormError("");
     setSaved("");
 
+    const byCategory = budgetForm.scope === "category";
     const existing = budgets.find((item) =>
-      budgetForm.scope === "category"
+      byCategory
         ? item.scope === "category" && item.category_id === budgetForm.targetId
         : item.scope === "cost_center" && item.cost_center_id === budgetForm.targetId,
     );
@@ -518,8 +518,8 @@ export function PlanningPage() {
       company_id: activeCompany.id,
       period_start: periodStart(month),
       scope: budgetForm.scope,
-      category_id: budgetForm.scope === "category" ? budgetForm.targetId : null,
-      cost_center_id: budgetForm.scope === "cost_center" ? budgetForm.targetId : null,
+      category_id: byCategory ? budgetForm.targetId : null,
+      cost_center_id: byCategory ? null : budgetForm.targetId,
       amount,
       alert_percent: Math.max(1, Math.min(100, budgetForm.alertPercent)),
       active: true,
@@ -532,24 +532,43 @@ export function PlanningPage() {
           .update(payload)
           .eq("id", existing.id)
           .eq("company_id", activeCompany.id)
+          .select("id")
       : await supabase.from("financial_budgets").insert(payload);
 
     if (result.error) {
-      setError(result.error.message);
-    } else {
-      if (chosenMonth.current === month) {
-        setBudgetForm({
-          scope: budgetForm.scope,
-          targetId: "",
-          amount: "",
-          alertPercent: 80,
-        });
-        setSaved(`Orçamento de ${budgetLabel(budgetForm.scope, budgetForm.targetId)} salvo em ${money.format(amount)}.`);
-        if (editingLabel) setOpenForm(null);
-        setEditingLabel("");
+      setFormError(result.error.message);
+    } else if (existing && result.data?.length === 0) {
+      // Out of the list too, the next press saves it as a new one.
+      const gone =
+        "Este orçamento não existe mais. Ele pode ter sido excluído por outra pessoa. Salve de novo para criar outro.";
+      const why = await whyUnsaved(activeCompany.id, "financial_budgets", existing.id, gone);
+      const target = { label: "target", table: byCategory ? "categories" : "cost_centers", where: { id: budgetForm.targetId } };
+      // Deleted, a category or a cost center takes its budgets with it: another one has to be chosen.
+      const targetGone = why === gone && (await findUse(activeCompany.id, [target])) === "";
+      if (targetGone) {
+        setEditing(null);
+        setBudgetForm({ ...budgetForm, targetId: "" });
       }
+      const targetGoneText = byCategory
+        ? "A categoria deste orçamento foi excluída, e o orçamento foi junto. Escolha outra para criar um novo."
+        : "O centro de custo deste orçamento foi excluído, e o orçamento foi junto. Escolha outro para criar um novo.";
+      setFormError(targetGone ? targetGoneText : why);
+      await load({ quiet: true });
+    } else {
+      // A read that is still on its way does not bring the older amount back.
+      latestRead.current += 1;
+      setBudgets((current) => current.map((row) => (row.id === existing?.id ? { ...row, ...payload } : row)));
+      setBudgetForm({
+        scope: budgetForm.scope,
+        targetId: "",
+        amount: "",
+        alertPercent: 80,
+      });
+      setSaved(`Orçamento de ${budgetLabel(budgetForm.scope, budgetForm.targetId)} salvo em ${money.format(amount)}.`);
+      if (editing) setOpenForm(null);
+      setEditing(null);
       await refreshPlanningAlerts();
-      await load();
+      await load({ quiet: true, saved: true });
     }
 
     setSavingBudget(false);
@@ -560,13 +579,14 @@ export function PlanningPage() {
     if (!supabase || !activeCompany || !canConfigure) return;
 
     const amount = parseMoney(goalForm.amount);
-    if (amount <= 0) {
-      setError("Informe um valor válido para a meta.");
+    if (!(amount > 0)) {
+      setFormError("Informe um valor válido para a meta.");
       return;
     }
 
     setSavingGoal(true);
     setError("");
+    setFormError("");
     setSaved("");
 
     const existing = goals.find((item) => item.kind === goalForm.kind);
@@ -585,19 +605,30 @@ export function PlanningPage() {
           .update(payload)
           .eq("id", existing.id)
           .eq("company_id", activeCompany.id)
+          .select("id")
       : await supabase.from("financial_goals").insert(payload);
 
     if (result.error) {
-      setError(result.error.message);
+      setFormError(result.error.message);
+    } else if (existing && result.data?.length === 0) {
+      setFormError(
+        await whyUnsaved(
+          activeCompany.id,
+          "financial_goals",
+          existing.id,
+          "Esta meta não existe mais. Ela pode ter sido excluída por outra pessoa. Salve de novo para criar outra.",
+        ),
+      );
+      await load({ quiet: true });
     } else {
-      if (chosenMonth.current === month) {
-        setGoalForm({ kind: goalForm.kind, amount: "" });
-        setSaved(`${goalLabels[goalForm.kind]} salva em ${money.format(amount)}.`);
-        if (editingLabel) setOpenForm(null);
-        setEditingLabel("");
-      }
+      latestRead.current += 1;
+      setGoals((current) => current.map((row) => (row.id === existing?.id ? { ...row, ...payload } : row)));
+      setGoalForm({ kind: goalForm.kind, amount: "" });
+      setSaved(`${goalLabels[goalForm.kind]} salva em ${money.format(amount)}.`);
+      if (editing) setOpenForm(null);
+      setEditing(null);
       await refreshPlanningAlerts();
-      await load();
+      await load({ quiet: true, saved: true });
     }
 
     setSavingGoal(false);
@@ -605,39 +636,49 @@ export function PlanningPage() {
 
   async function confirmDelete() {
     if (!supabase || !activeCompany || !deleteTarget || !canConfigure) return;
+    const { kind, id } = deleteTarget;
     setDeleting(true);
     setError("");
-
-    const table =
-      deleteTarget.kind === "budget" ? "financial_budgets" : "financial_goals";
+    setSaved("");
 
     const { error: deleteError } = await supabase
-      .from(table)
+      .from(kind === "budget" ? "financial_budgets" : "financial_goals")
       .delete()
-      .eq("id", deleteTarget.id)
+      .eq("id", id)
       .eq("company_id", activeCompany.id);
 
     if (deleteError) {
-      setError(deleteError.message);
-    } else {
-      await refreshPlanningAlerts();
-      await load();
+      setError(getDeleteErrorMessage(deleteError, kind === "budget" ? "este orçamento" : "esta meta"));
+      setDeleting(false);
       setDeleteTarget(null);
+      return;
     }
 
+    // A read that is still on its way does not bring it back.
+    latestRead.current += 1;
+    if (kind === "budget") setBudgets((current) => current.filter((row) => row.id !== id));
+    else setGoals((current) => current.filter((row) => row.id !== id));
     setDeleting(false);
+    setDeleteTarget(null);
+    if (editing?.id === id) closeForm();
+    await refreshPlanningAlerts();
+    await load({ quiet: true, saved: true });
   }
 
-  const targetOptions =
+  // The one being edited stays, even deactivated since then.
+  const targetOptions = (
     budgetForm.scope === "category"
       ? categories.filter((item) => item.type === "expense" || item.type === "both")
-      : costCenters;
+      : costCenters
+  ).filter((item) => item.active || item.id === budgetForm.targetId);
 
   const loadFailed = !loading && !ready;
+  // While the form is being saved, it cannot be closed or changed for another, and choosing a month closes it.
+  const saving = Boolean(openForm) && (savingBudget || savingGoal);
   const period = monthLabel(month).toLowerCase();
   const budgetsAtRisk = summary.warning + summary.exceeded;
-  const newBudgetButton = canConfigure && (
-    <button type="button" className="primary" onClick={() => openNew("budget")}>
+  const newBudgetButton = (className: "primary" | "ghost") => canConfigure && (
+    <button type="button" className={className} onClick={() => openNew("budget")}>
       <span className="button-plus">+</span> Novo orçamento
     </button>
   );
@@ -646,35 +687,34 @@ export function PlanningPage() {
     <>
       <PageHeader
         title="Planejamento"
-        description="Defina limites mensais, acompanhe o comprometimento e antecipe desvios."
         actions={
           <>
-            <MonthPicker label="Período" value={month} onChange={(value) => setMonth(value)} />
+            <MonthPicker label="Período" value={month} onChange={(value) => setMonth(value)} disabled={saving} />
             {canConfigure && (openForm ? (
-              <button type="button" className="ghost" onClick={closeForm}>Fechar</button>
+              <button type="button" className="ghost" onClick={closeForm} disabled={saving}>Fechar</button>
             ) : !loadFailed && (
               <>
                 <button type="button" className="ghost" onClick={() => openNew("goal")}>
                   <span className="button-plus">+</span> Nova meta
                 </button>
-                {newBudgetButton}
+                {newBudgetButton("primary")}
               </>
             ))}
           </>
         }
       />
 
-      {!openForm && !loadFailed && error && <Notice tone="error">{error}</Notice>}
+      {!loadFailed && error && <Notice tone="error" onClose={() => setError("")}>{error}</Notice>}
       {!openForm && saved && <Notice tone="success">{saved}</Notice>}
 
       {canConfigure && openForm === "budget" && (
         <form className="panel form-panel" onSubmit={saveBudget}>
           <div className="form-section">
             <div className="form-section-heading">
-              <h2>{editingLabel ? "Editar orçamento" : "Novo orçamento"}</h2>
+              <h2>{editing ? "Editar orçamento" : "Novo orçamento"}</h2>
               <p>
-                {editingLabel
-                  ? `${editingLabel}, ${period}.`
+                {editing
+                  ? `${editing.label}, ${period}.`
                   : `Limite de despesas em ${period}. Se o destino já tiver orçamento, o valor é atualizado.`}
               </p>
             </div>
@@ -683,7 +723,7 @@ export function PlanningPage() {
                 Controlar por
                 <select
                   value={budgetForm.scope}
-                  disabled={Boolean(editingLabel)}
+                  disabled={Boolean(editing)}
                   onChange={(event) =>
                     setBudgetForm({
                       ...budgetForm,
@@ -700,7 +740,7 @@ export function PlanningPage() {
                 {budgetForm.scope === "category" ? "Categoria" : "Centro de custo"}
                 <select
                   value={budgetForm.targetId}
-                  disabled={Boolean(editingLabel)}
+                  disabled={Boolean(editing)}
                   onChange={(event) =>
                     setBudgetForm({ ...budgetForm, targetId: event.target.value })
                   }
@@ -708,7 +748,9 @@ export function PlanningPage() {
                 >
                   <option value="">Selecione</option>
                   {targetOptions.map((item) => (
-                    <option value={item.id} key={item.id}>{item.name}</option>
+                    <option value={item.id} key={item.id}>
+                      {item.name}{item.active ? "" : budgetForm.scope === "category" ? " · inativa" : " · inativo"}
+                    </option>
                   ))}
                 </select>
               </label>
@@ -748,12 +790,12 @@ export function PlanningPage() {
               </label>
             </div>
           </div>
-          {error && <Notice tone="error">{error}</Notice>}
+          {formError && <Notice tone="error">{formError}</Notice>}
           {saved && <Notice tone="success">{saved}</Notice>}
           <div className="form-actions">
-            <button type="button" className="ghost" onClick={closeForm}>Cancelar</button>
+            <button type="button" className="ghost" onClick={closeForm} disabled={saving}>Cancelar</button>
             <button className="primary" disabled={savingBudget || !ready} aria-busy={savingBudget || undefined}>
-              {savingBudget ? "Salvando" : editingLabel ? "Salvar alterações" : "Salvar orçamento"}
+              {savingBudget ? "Salvando" : editing ? "Salvar alterações" : "Salvar orçamento"}
             </button>
           </div>
         </form>
@@ -763,10 +805,10 @@ export function PlanningPage() {
         <form className="panel form-panel" onSubmit={saveGoal}>
           <div className="form-section">
             <div className="form-section-heading">
-              <h2>{editingLabel ? "Editar meta" : "Nova meta"}</h2>
+              <h2>{editing ? "Editar meta" : "Nova meta"}</h2>
               <p>
-                {editingLabel
-                  ? `${editingLabel}, ${period}.`
+                {editing
+                  ? `${editing.label}, ${period}.`
                   : `Objetivo da empresa em ${period}. Se a meta já existir, o valor é atualizado.`}
               </p>
             </div>
@@ -775,7 +817,7 @@ export function PlanningPage() {
                 Meta
                 <select
                   value={goalForm.kind}
-                  disabled={Boolean(editingLabel)}
+                  disabled={Boolean(editing)}
                   onChange={(event) =>
                     setGoalForm({ ...goalForm, kind: event.target.value as GoalKind })
                   }
@@ -800,12 +842,12 @@ export function PlanningPage() {
               </label>
             </div>
           </div>
-          {error && <Notice tone="error">{error}</Notice>}
+          {formError && <Notice tone="error">{formError}</Notice>}
           {saved && <Notice tone="success">{saved}</Notice>}
           <div className="form-actions">
-            <button type="button" className="ghost" onClick={closeForm}>Cancelar</button>
+            <button type="button" className="ghost" onClick={closeForm} disabled={saving}>Cancelar</button>
             <button className="primary" disabled={savingGoal || !ready} aria-busy={savingGoal || undefined}>
-              {savingGoal ? "Salvando" : editingLabel ? "Salvar alterações" : "Salvar meta"}
+              {savingGoal ? "Salvando" : editing ? "Salvar alterações" : "Salvar meta"}
             </button>
           </div>
         </form>
@@ -865,7 +907,7 @@ export function PlanningPage() {
               <EmptyState
                 icon="target"
                 title={`Nenhum orçamento em ${period}`}
-                action={!openForm && newBudgetButton}
+                action={!openForm && newBudgetButton("ghost")}
               >
                 Defina quanto a empresa pode gastar por categoria ou centro de custo. O Valora avisa quando o limite se aproxima.
               </EmptyState>
@@ -933,24 +975,26 @@ export function PlanningPage() {
                           </td>
                           {canConfigure && (
                             <td>
-                              <div className="record-actions">
+                              <RowActions>
                                 <button
                                   className="table-action"
                                   type="button"
                                   onClick={() => editBudget(item, item.name)}
+                                  disabled={saving}
                                 >
                                   Editar
                                 </button>
-                                <button
-                                  className="table-action danger"
-                                  type="button"
-                                  onClick={() =>
-                                    setDeleteTarget({ kind: "budget", id: item.id, label: item.name })
-                                  }
-                                >
-                                  Excluir
-                                </button>
-                              </div>
+                                <RowMenu
+                                  name={`${item.name}, ${item.scope === "category" ? "Categoria" : "Centro de custo"}`}
+                                  items={[
+                                    {
+                                      label: "Excluir",
+                                      onSelect: () => setDeleteTarget({ kind: "budget", id: item.id, label: item.name }),
+                                      danger: true,
+                                    },
+                                  ]}
+                                />
+                              </RowActions>
                             </td>
                           )}
                         </tr>
@@ -963,10 +1007,7 @@ export function PlanningPage() {
           </section>
 
           <section className="panel table-panel">
-            <PanelHeader
-              title="Metas do mês"
-              description="O que já aconteceu e a projeção até o fim do mês, comparados com o objetivo."
-            />
+            <PanelHeader title="Metas do mês" />
 
             {goalRows.length === 0 ? (
               <EmptyState
@@ -1024,24 +1065,22 @@ export function PlanningPage() {
                         </td>
                         {canConfigure && (
                           <td>
-                            <div className="record-actions">
-                              <button className="table-action" type="button" onClick={() => editGoal(goal)}>
+                            <RowActions>
+                              <button className="table-action" type="button" onClick={() => editGoal(goal)} disabled={saving}>
                                 Editar
                               </button>
-                              <button
-                                className="table-action danger"
-                                type="button"
-                                onClick={() =>
-                                  setDeleteTarget({
-                                    kind: "goal",
-                                    id: goal.id,
-                                    label: goalLabels[goal.kind],
-                                  })
-                                }
-                              >
-                                Excluir
-                              </button>
-                            </div>
+                              <RowMenu
+                                name={goalLabels[goal.kind]}
+                                items={[
+                                  {
+                                    label: "Excluir",
+                                    onSelect: () =>
+                                      setDeleteTarget({ kind: "goal", id: goal.id, label: goalLabels[goal.kind] }),
+                                    danger: true,
+                                  },
+                                ]}
+                              />
+                            </RowActions>
                           </td>
                         )}
                       </tr>

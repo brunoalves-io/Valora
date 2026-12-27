@@ -7,7 +7,7 @@
   /* Brand */
   --valora-brand-green: #49c390;
   --valora-chart-income: #37a57a;
-  --valora-chart-expense: #b5394c;
+  --valora-chart-expense: #64748b;
   --valora-chart-balance: #3b6ea8;
   --valora-chart-reference: #7f8da1;
   --valora-sidebar: #101a2b;
@@ -21,12 +21,15 @@
   --valora-primary-ink: #176849;
 
   /* Neutral surfaces: canvas → surface → raised */
-  --valora-bg: #f3f5f8;
+  --valora-bg: #eff1f4;
   --valora-surface: #ffffff;
   --valora-surface-soft: #f9fafb;
   --valora-surface-sunken: #eff1f4;
   --valora-surface-hover: #f5f7f9;
   --valora-surface-selected: #eef6f2;
+  --valora-fill: rgb(15 27 45 / 6%);         /* secondary buttons, the search box, a row under the pointer */
+  --valora-fill-hover: rgb(15 27 45 / 10%);
+  --valora-fill-pressed: rgb(15 27 45 / 14%);
   --valora-border: #e1e5eb;
   --valora-border-subtle: #ebeef2;
   --valora-border-strong: #c9d1db;
@@ -35,8 +38,8 @@
   /* Text */
   --valora-text-strong: #0f1b2d;
   --valora-text: #243145;
-  --valora-muted: #526074;
-  --valora-muted-soft: #5f6d81;
+  --valora-muted: #505d70;
+  --valora-muted-soft: #5a677a;
 
   /* Meaning */
   --valora-success: #1d7a55;
@@ -49,7 +52,7 @@
   --valora-info: #2f5f88;
   --valora-info-soft: #edf3f9;
   --valora-income: #176849;
-  --valora-expense: #a82f41;
+  --valora-expense: var(--valora-text-strong); /* spending is not a problem: the minus sign tells it, red is kept for what went wrong */
 
   /* Type: Segoe UI Variable on Windows, system font elsewhere */
   --valora-font: "Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif;
@@ -59,10 +62,10 @@
   --valora-text-small: .8125rem;    /* 13 · labels, secondary copy, table headers */
   --valora-text-body: .875rem;      /* 14 · reading text, table cells, controls */
   --valora-text-lead: 1rem;         /* 16 · emphasised copy, empty-state titles */
-  --valora-text-section: 1.0625rem; /* 17 · panel titles */
+  --valora-text-section: 1.125rem;  /* 18 · panel titles */
   --valora-text-metric: 1.5rem;     /* 24 · figures in a metric strip */
-  --valora-text-title: 1.75rem;     /* 28 · page title */
-  --valora-text-display: 2.25rem;   /* 36 · the one figure a screen is about */
+  --valora-text-title: 2rem;        /* 32 · page title */
+  --valora-text-display: 2.5rem;    /* 40 · the one figure a screen is about */
   --valora-leading: 1.5;
   --valora-weight-regular: 400;
   --valora-weight-medium: 500;
@@ -90,7 +93,7 @@
   --valora-radius-xl: 1.25rem;
   --valora-radius-pill: 999px;
 
-  /* Depth: panels sit on the canvas, only things that float cast a real shadow */
+  /* Depth: a panel is white on the grey canvas, without a line or a shadow; only things that float cast one */
   --valora-shadow-xs: 0 1px 2px rgb(15 27 45 / 4%);
   --valora-shadow-md: 0 1px 3px rgb(15 27 45 / 8%), 0 10px 28px rgb(15 27 45 / 13%);
   --valora-shadow-lg: 0 2px 6px rgb(15 27 45 / 8%), 0 28px 64px rgb(15 27 45 / 24%);
@@ -119,10 +122,10 @@
     --valora-text-small: .875rem;
     --valora-text-body: .9375rem;
     --valora-text-lead: 1.0625rem;
-    --valora-text-section: 1.125rem;
+    --valora-text-section: 1.1875rem;
     --valora-text-metric: 1.625rem;
-    --valora-text-title: 1.875rem;
-    --valora-text-display: 2.5rem;
+    --valora-text-title: 2.125rem;
+    --valora-text-display: 2.75rem;
     --valora-content-max: 124rem;
   }
 }
@@ -135,6 +138,9 @@
   --valora-surface-sunken: #132037;
   --valora-surface-hover: #24364e;
   --valora-surface-selected: #1c3a38;
+  --valora-fill: rgb(255 255 255 / 8%);
+  --valora-fill-hover: rgb(255 255 255 / 13%);
+  --valora-fill-pressed: rgb(255 255 255 / 18%);
   --valora-border: #35465d;
   --valora-border-subtle: #2a3a51;
   --valora-border-strong: #4d607a;
@@ -154,7 +160,6 @@
   --valora-info: #a5cee9;
   --valora-info-soft: #20354b;
   --valora-income: #83dfb4;
-  --valora-expense: #ff9cab;
   --valora-focus-color: #49c390;
   color-scheme: dark;
 }
@@ -164,7 +169,9 @@
   outline: 2px solid var(--valora-focus-color);
   outline-offset: 2px;
 }
-[tabindex="-1"]:focus { outline: none; }
+/* Not on what only the program focuses, except a row: it has the focus as a whole when the one beside it was deleted. */
+[tabindex="-1"]:not(:where(tr, li)):focus { outline: none; }
+tr:focus-visible { outline-offset: -2px; }
 
 /* --- 3. Buttons --------------------------------------------------------------
    primary: the one main action of a screen · ghost: secondary · table-action and
@@ -199,15 +206,11 @@ button.primary:hover:not(:disabled), .confirm-dialog-confirm--primary:hover:not(
 button.primary:active:not(:disabled), .confirm-dialog-confirm--primary:active:not(:disabled) { background-color: var(--valora-primary-pressed); }
 
 button.ghost, .confirm-dialog-cancel {
-  border-color: var(--valora-border-strong);
-  background-color: var(--valora-surface);
+  background-color: var(--valora-fill);
   color: var(--valora-text);
 }
-button.ghost:hover:not(:disabled), .confirm-dialog-cancel:hover:not(:disabled) {
-  border-color: var(--valora-border-control);
-  background-color: var(--valora-surface-hover);
-}
-button.ghost:active:not(:disabled), .confirm-dialog-cancel:active:not(:disabled) { background-color: var(--valora-surface-sunken); }
+button.ghost:hover:not(:disabled), .confirm-dialog-cancel:hover:not(:disabled) { background-color: var(--valora-fill-hover); }
+button.ghost:active:not(:disabled), .confirm-dialog-cancel:active:not(:disabled) { background-color: var(--valora-fill-pressed); }
 
 .confirm-dialog-confirm--danger {
   background-color: #a82f41;
@@ -217,13 +220,9 @@ button.ghost:active:not(:disabled), .confirm-dialog-cancel:active:not(:disabled)
 .confirm-dialog-confirm--danger:active:not(:disabled) { background-color: #7a1c2b; }
 
 /* Unavailable looks unavailable: no faded brand colour that still invites a click. */
-button.primary:disabled, .confirm-dialog-confirm:disabled {
-  background-color: var(--valora-surface-sunken);
-  color: var(--valora-muted-soft);
-}
+button.primary:disabled, .confirm-dialog-confirm:disabled,
 button.ghost:disabled, .confirm-dialog-cancel:disabled {
-  border-color: var(--valora-border);
-  background-color: var(--valora-surface);
+  background-color: var(--valora-fill);
   color: var(--valora-muted-soft);
 }
 /* Working: keeps its colour and shows progress next to the words. */
@@ -289,6 +288,7 @@ button.icon-button {
 button.icon-button:hover:not(:disabled) { background-color: rgb(15 27 45 / 7%); color: var(--valora-text-strong); }
 button.icon-button:active:not(:disabled) { background-color: rgb(15 27 45 / 12%); }
 button.icon-button:disabled { opacity: .45; }
+button.icon-button[aria-busy="true"] > .icon { display: none; }
 
 :is(button.primary, button.ghost, button.text-button, button.table-action) > .icon { width: 1.125rem; height: 1.125rem; margin-inline-start: -.125rem; }
 /* The "+" stays as text for the accessible name; what is drawn is a vector. */
@@ -487,6 +487,8 @@ input.switch:disabled { opacity: .55; }
 }
 .notice:has(> .notice-action) { grid-template-columns: 1.25rem minmax(0, 1fr) auto; align-items: center; }
 .notice > svg { width: 1.25rem; height: 1.25rem; }
+.notice-action { display: flex; align-items: center; gap: var(--valora-space-2); }
+.notice-action > .icon-button { margin-block: -.4375rem; margin-inline-end: -.5rem; }
 .notice-copy { display: grid; gap: .125rem; min-width: 0; overflow-wrap: anywhere; }
 .notice-copy strong { color: var(--valora-text-strong); }
 .notice ul:not(.plain-list) { display: grid; gap: .25rem; padding-inline-start: 1.125rem; }
@@ -544,8 +546,8 @@ input.switch:disabled { opacity: .55; }
 .loading-state--cards .loading-rows { grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr)); gap: var(--valora-space-4); }
 .loading-state--cards .loading-rows > i { width: auto; height: 10rem; border-radius: var(--valora-radius-lg); }
 .loading-state--page { display: grid; gap: var(--valora-space-5); }
-.loading-state--page .loading-rows { border: 1px solid var(--valora-border); border-radius: var(--valora-radius-lg); background: var(--valora-surface); }
-.loading-metrics { display: grid; grid-template-columns: repeat(4, 1fr); border: 1px solid var(--valora-border); border-radius: var(--valora-radius-lg); background: var(--valora-surface); }
+.loading-state--page .loading-rows { border-radius: var(--valora-radius-lg); background: var(--valora-surface); }
+.loading-metrics { display: grid; grid-template-columns: repeat(4, 1fr); border-radius: var(--valora-radius-lg); background: var(--valora-surface); }
 .loading-metrics > i { position: relative; width: 58%; height: 1.5rem; margin: 3rem var(--valora-space-6) 2rem; }
 .loading-metrics > i::before { content: ""; position: absolute; inset-block-start: -1.5rem; width: 64%; height: .75rem; border-radius: inherit; background: inherit; }
 
@@ -553,7 +555,7 @@ input.switch:disabled { opacity: .55; }
    Whatever passes in front of the page is the same solid sheet: nothing shows through it, a line
    marks its edge and a shadow says it is in front. (The list of a field, above, repeats this.) */
 .page-header::after, .save-bar::after, .skip-link,
-.company-menu, .month-picker-popover, .date-picker, .chart-tooltip,
+.company-menu, .row-menu, .month-picker-popover, .date-picker, .chart-tooltip,
 .dialog, .confirm-dialog, .command-palette, .help-drawer {
   border: 1px solid var(--valora-border-strong);
   background-color: var(--valora-surface);
@@ -562,7 +564,7 @@ input.switch:disabled { opacity: .55; }
 }
 .dialog, .confirm-dialog, .command-palette, .help-drawer { border-radius: var(--valora-radius-xl); box-shadow: var(--valora-shadow-lg); }
 /* A small one grows from the control that opened it. */
-.company-menu, .month-picker-popover, .date-picker { animation: valora-pop-in var(--valora-duration) var(--valora-ease-out) both; }
+.company-menu, .row-menu, .month-picker-popover, .date-picker { animation: valora-pop-in var(--valora-duration) var(--valora-ease-out) both; }
 
 /* Dialogs: header, scrolling body, footer. Same backdrop, close button and button order for forms,
    confirmations and the update notice. */
@@ -637,7 +639,8 @@ input.switch:disabled { opacity: .55; }
 .dialog-section-heading > button { flex: none; }
 .dialog .metric { flex-basis: 9rem; padding: var(--valora-space-3) var(--valora-space-4); }
 .dialog .metric-value { font-size: 1.125rem; }
-.dialog .metrics { box-shadow: none; }
+/* A dialog is already white: there the figures sit on grey. */
+.dialog .metrics { background-color: var(--valora-surface-sunken); }
 .dialog-table { margin-inline: calc(var(--valora-space-6) * -1); }
 .dialog-table thead th { position: sticky; inset-block-start: 0; z-index: 1; }
 @media (min-width: 760px) { .dialog-table { overflow: visible; } }
@@ -707,16 +710,20 @@ input.switch:disabled { opacity: .55; }
     animation-duration: .01ms !important;
     animation-delay: 0s !important;
     animation-iteration-count: 1 !important;
-    transition-duration: .01ms !important;
+    /* Not a very short one: with it, every measure takes a frame to get to its new value, and what is measured there is old. */
+    transition: none !important;
     scroll-behavior: auto !important;
   }
 }
 @media (forced-colors: active) {
-  button, .badge, .notice, .panel, .metrics, .segmented { border: 1px solid ButtonText; }
-  .segmented button[aria-pressed="true"], :is(.nav-item, .settings)[aria-current], .command-palette-item.active, .ai-conversation-item.active { outline: 2px solid Highlight; outline-offset: -2px; }
+  button, .badge:is(.badge--warning, .badge--danger, .badge--info), .notice, .panel, .metrics, .segmented, .sidebar, .entry-card, .executive-status-banner { border: 1px solid ButtonText; }
+  .segmented button[aria-pressed="true"], :is(.nav-item, .settings)[aria-current], .command-palette-item.active, .ai-conversation-item.active,
+  .row-more > button[data-menu-open], .row-menu > button:is(:hover, :focus-visible) { outline: 2px solid Highlight; outline-offset: -2px; }
   /* That mark is drawn like the focus ring. The ones the keyboard reaches get a thicker line with the focus. */
   :is(.segmented button[aria-pressed="true"], :is(.nav-item, .settings)[aria-current]):focus-visible { outline-width: 5px; outline-offset: -5px; }
   .meter-value { background: Highlight !important; }
+  /* The side left open is what shows the wheel turning. */
+  button[aria-busy="true"]::before, .spinner { forced-color-adjust: none; border-color: ButtonText; border-inline-end-color: transparent; }
   .button-plus { forced-color-adjust: none; background: ButtonText; }
   @supports (appearance: base-select) {
     select option:is(:hover, :focus-visible):not(:disabled) { outline: 2px solid Highlight; outline-offset: -2px; }

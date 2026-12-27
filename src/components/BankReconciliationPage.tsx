@@ -11,6 +11,7 @@ import {
   EmptyState,
   Flow,
   flowMoney,
+  leftOutOfStatement,
   LoadErrorState,
   LoadingState,
   Metric,
@@ -20,14 +21,18 @@ import {
   PageHeader,
   PageNote,
   plural,
+  SAVED_UNREAD,
   Segmented,
+  sidelessStatement,
 } from "./ui";
 import { useCompany } from "../contexts/CompanyContext";
 import { settledDate } from "../lib/dates";
 import { readRows } from "../lib/readRows";
 import { supabase } from "../lib/supabase";
 import {
+  NOTHING_LEFT_OUT,
   parseStatementFile,
+  statementReferences,
   type StatementImportRow,
   type StatementParseResult,
 } from "../lib/statementImport";
@@ -144,10 +149,6 @@ function transactionDate(transaction: Transaction) {
   return settledDate(transaction.paid_at) || transaction.due_date;
 }
 
-function statementReference(row: StatementImportRow) {
-  return row.sourceId?.trim() || row.id;
-}
-
 function formatDate(value: string) {
   return new Date(value + "T12:00:00").toLocaleDateString("pt-BR");
 }
@@ -217,6 +218,8 @@ export function BankReconciliationPage() {
   const [exceptionsOnly, setExceptionsOnly] = useState(false);
   const [categories, setCategories] = useState<CategoryOption[]>([]);
   const [categorizationRules, setCategorizationRules] = useState<CategorizationRule[]>([]);
+  /** Null until the categories and the rules are read. */
+  const [rulesError, setRulesError] = useState<string | null>(null);
   const [categorizedHistory, setCategorizedHistory] = useState<CategorizedHistoryItem[]>([]);
   const [parsed, setParsed] = useState<StatementParseResult | null>(null);
   const [fileName, setFileName] = useState("");
@@ -260,8 +263,9 @@ export function BankReconciliationPage() {
   const canManage = activeRole !== "viewer";
   const canManageRules = activeRole === "owner" || activeRole === "admin";
 
+  /** Answers whether the categories and the rules could be read. */
   async function loadCategorizationData() {
-    if (!supabase || !activeCompany) return;
+    if (!supabase || !activeCompany) return true;
 
     const client = supabase;
     const companyId = activeCompany.id;
@@ -271,7 +275,6 @@ export function BankReconciliationPage() {
         .from("categories")
         .select("id, name, type, active")
         .eq("company_id", companyId)
-        .eq("active", true)
         .order("name"),
       client
         .from("bank_categorization_rules")
@@ -295,7 +298,7 @@ export function BankReconciliationPage() {
       ),
     ]);
 
-    if (read !== latestCategorization.current) return;
+    if (read !== latestCategorization.current) return true;
 
     if (!categoryResult.error) {
       setCategories((categoryResult.data ?? []) as CategoryOption[]);
@@ -308,6 +311,10 @@ export function BankReconciliationPage() {
     if (!historyResult.error) {
       setCategorizedHistory(historyResult.data);
     }
+
+    const failure = categoryResult.error || ruleResult.error;
+    setRulesError(failure?.message ?? "");
+    return !failure;
   }
 
   useEffect(() => {
@@ -517,12 +524,15 @@ export function BankReconciliationPage() {
     [reconciliations],
   );
 
-  const reconciledReferences = useMemo(
+  const reconciliationByReference = useMemo(
     () =>
-      new Set(
+      new Map(
         reconciliations
-          .map((item) => item.statement_reference)
-          .filter((value): value is string => Boolean(value)),
+          .filter(
+            (item): item is Reconciliation & { statement_reference: string } =>
+              Boolean(item.statement_reference),
+          )
+          .map((item) => [item.statement_reference, item]),
       ),
     [reconciliations],
   );
@@ -531,10 +541,11 @@ export function BankReconciliationPage() {
     if (!parsed) return [];
 
     const usedByAutoMatch = new Set<string>();
+    const references = statementReferences(parsed.rows, reconciliationByReference);
 
-    return parsed.rows.map((row) => {
-      const reference = statementReference(row);
-      const alreadyReconciled = reconciledReferences.has(reference);
+    return parsed.rows.map((row, index) => {
+      const reference = references[index];
+      const alreadyReconciled = reconciliationByReference.has(reference);
 
       if (alreadyReconciled) {
         return {
@@ -604,7 +615,7 @@ export function BankReconciliationPage() {
         confidence,
       };
     });
-  }, [parsed, reconciledReferences, reconciledTransactionIds, transactions]);
+  }, [parsed, reconciliationByReference, reconciledTransactionIds, transactions]);
 
   const automationAnalysis = useMemo(() => {
     const result: Record<
@@ -710,8 +721,14 @@ export function BankReconciliationPage() {
     const result: Record<string, string> = {};
     for (const recommendation of recommendations) {
       const rowId = recommendation.row.id;
-      if (Object.prototype.hasOwnProperty.call(choices, rowId)) {
-        result[rowId] = choices[rowId];
+      // One that the line no longer offers is not a choice any more: the field would show another.
+      const chosen = choices[rowId];
+      if (
+        chosen === "__new__" ||
+        chosen === "__skip__" ||
+        recommendation.candidates.some(({ transaction }) => transaction.id === chosen)
+      ) {
+        result[rowId] = chosen;
         continue;
       }
 
@@ -727,19 +744,6 @@ export function BankReconciliationPage() {
   const transactionById = useMemo(
     () => new Map(transactions.map((transaction) => [transaction.id, transaction])),
     [transactions],
-  );
-
-  const reconciliationByReference = useMemo(
-    () =>
-      new Map(
-        reconciliations
-          .filter(
-            (item): item is Reconciliation & { statement_reference: string } =>
-              Boolean(item.statement_reference),
-          )
-          .map((item) => [item.statement_reference, item]),
-      ),
-    [reconciliations],
   );
 
   const categorySuggestions = useMemo(() => {
@@ -758,30 +762,33 @@ export function BankReconciliationPage() {
     return result;
   }, [recommendations, categories, categorizationRules, categorizedHistory]);
 
+  /** The entry of a line: none, for one that is going to create it, or when it is no longer among the paid ones here. */
+  function entryOf({ row, reference, alreadyReconciled }: Recommendation) {
+    const entryId = alreadyReconciled ? reconciliationByReference.get(reference)?.transaction_id : effectiveChoices[row.id];
+    return transactionById.get(entryId ?? "");
+  }
+
+  /** What a line offers: the categories in use and, even turned off, the one that its entry has. */
+  function categoriesFor(recommendation: Recommendation) {
+    const saved = entryOf(recommendation)?.category_id;
+    return categories.filter(
+      ({ id, active, type }) =>
+        (active !== false || id === saved) && (type === recommendation.row.type || type === "both"),
+    );
+  }
+
   const effectiveCategoryChoices = useMemo(() => {
     const result: Record<string, string> = {};
 
     for (const recommendation of recommendations) {
       const rowId = recommendation.row.id;
-      const reconciliation = reconciliationByReference.get(
-        recommendation.reference,
-      );
-      const transactionChoice = effectiveChoices[rowId];
-      const targetTransactionId = recommendation.alreadyReconciled
-        ? reconciliation?.transaction_id
-        : transactionChoice && !transactionChoice.startsWith("__")
-          ? transactionChoice
-          : null;
-      const existingCategoryId = targetTransactionId
-        ? transactionById.get(targetTransactionId)?.category_id ?? ""
-        : "";
       const suggestedCategoryId =
         categorySuggestions[rowId]?.categoryId ?? "";
+      // One that the line no longer offers is not a choice any more: the field would show another.
+      const chosen = categoryChoices[rowId];
+      const offered = chosen === "" || categoriesFor(recommendation).some(({ id }) => id === chosen);
 
-      result[rowId] =
-        Object.prototype.hasOwnProperty.call(categoryChoices, rowId)
-          ? categoryChoices[rowId]
-          : existingCategoryId || suggestedCategoryId;
+      result[rowId] = offered ? chosen : entryOf(recommendation)?.category_id || suggestedCategoryId;
     }
 
     return result;
@@ -790,6 +797,7 @@ export function BankReconciliationPage() {
     reconciliationByReference,
     effectiveChoices,
     transactionById,
+    categories,
     categorySuggestions,
     categoryChoices,
   ]);
@@ -797,15 +805,12 @@ export function BankReconciliationPage() {
   const categoryOnlyUpdates = useMemo(() => {
     return recommendations.filter((recommendation) => {
       if (!recommendation.alreadyReconciled) return false;
-      const reconciliation = reconciliationByReference.get(
-        recommendation.reference,
-      );
-      if (!reconciliation) return false;
+      // Without it here, the category that it has is not known, and nothing is saved over it.
+      const entry = entryOf(recommendation);
+      if (!entry) return false;
 
-      const existing =
-        transactionById.get(reconciliation.transaction_id)?.category_id ?? "";
       const selected = effectiveCategoryChoices[recommendation.row.id] ?? "";
-      return existing !== selected;
+      return (entry.category_id ?? "") !== selected;
     });
   }, [
     recommendations,
@@ -1168,6 +1173,7 @@ export function BankReconciliationPage() {
     }
 
     setParsed({
+      ...NOTHING_LEFT_OUT,
       format: "Open Finance",
       rows,
       skipped: feed.length - rows.length,
@@ -1212,14 +1218,15 @@ export function BankReconciliationPage() {
     }
   }
 
+  /** Answers whether the records of the account could be read again. */
   async function reloadReconciliations() {
-    if (!supabase || !activeCompany || !accountId) return;
+    if (!supabase || !activeCompany || !accountId) return true;
 
     const client = supabase;
     const companyId = activeCompany.id;
 
     const [transactionResult, reconciliationResult] = await readAccountRecords(client, companyId, accountId);
-    if (accountId !== currentAccount.current) return;
+    if (accountId !== currentAccount.current) return true;
 
     if (!transactionResult.error) {
       setTransactions(transactionResult.data);
@@ -1229,6 +1236,8 @@ export function BankReconciliationPage() {
       setSchemaReady(true);
       setReconciliations(reconciliationResult.data);
     }
+
+    return !transactionResult.error && !reconciliationResult.error;
   }
 
   async function runSafeAutomation() {
@@ -1294,13 +1303,14 @@ export function BankReconciliationPage() {
       completed += 1;
     }
 
-    await reloadReconciliations();
+    const listed = await reloadReconciliations();
     await loadCategorizationData();
 
     if (completed > 0) {
       setSuccess(
         `${plural(completed, "movimentação conciliada", "movimentações conciliadas")} pela automação segura.`,
       );
+      if (!listed) setError(SAVED_UNREAD);
     }
 
     if (firstError) {
@@ -1320,6 +1330,8 @@ export function BankReconciliationPage() {
       automationRunning ||
       saving ||
       !canManageRules ||
+      // Without the rules, it would leave the entries without the category that they give.
+      rulesError !== "" ||
       autoEligibleRecommendations.length === 0
     ) {
       return;
@@ -1344,6 +1356,7 @@ export function BankReconciliationPage() {
     automationRunning,
     saving,
     canManageRules,
+    rulesError,
     accountId,
     autoEligibleRecommendations,
   ]);
@@ -1398,8 +1411,9 @@ export function BankReconciliationPage() {
     for (const recommendation of pending) {
       const choice = effectiveChoices[recommendation.row.id];
       const transactionId = choice === "__new__" ? null : choice;
-      const categoryId =
-        effectiveCategoryChoices[recommendation.row.id] || null;
+      const chosenCategoryId = effectiveCategoryChoices[recommendation.row.id];
+      // Null keeps the one that the entry already has. Sent again, it is refused when it was deactivated since then.
+      const categoryId = (chosenCategoryId !== entryOf(recommendation)?.category_id && chosenCategoryId) || null;
 
       const { error: reconcileError } = await client.rpc(
         "reconcile_bank_statement_entry_v3",
@@ -1422,10 +1436,11 @@ export function BankReconciliationPage() {
 
       if (reconcileError) {
         setError(
-          `A conciliação foi interrompida após ${plural(completed, "item", "itens")}. ${describeError(reconcileError.message)}`,
+          `A conciliação foi interrompida após ${plural(completed, "item", "itens")}, em “${recommendation.row.description}”. ${describeError(reconcileError.message)}`,
         );
+        // Also the categories: the next press would send the one that was refused.
+        await Promise.all([reloadReconciliations(), loadCategorizationData()]);
         setSaving(false);
-        await reloadReconciliations();
         return;
       }
 
@@ -1454,19 +1469,24 @@ export function BankReconciliationPage() {
         setError(
           `As conciliações foram preservadas, mas a atualização de categorias parou após ${plural(categoriesUpdated, "item", "itens")}. ${describeError(categoryError.message, "Tente de novo em instantes.")}`,
         );
+        await Promise.all([reloadReconciliations(), loadCategorizationData()]);
         setSaving(false);
-        await reloadReconciliations();
-        await loadCategorizationData();
         return;
       }
 
       categoriesUpdated += 1;
     }
 
-    await reloadReconciliations();
+    const listed = await reloadReconciliations();
     await loadCategorizationData();
-    setChoices({});
-    setCategoryChoices({});
+    // The categories that were saved are no longer choices. The others stay, and so do the lines left out and the ones left
+    // without a category: the next press would create what was ignored, or save the category that a rule suggests.
+    if (listed) {
+      const saved = new Set([...pending, ...categoryOnlyUpdates].map(({ row }) => row.id));
+      setCategoryChoices((current) =>
+        Object.fromEntries(Object.entries(current).filter(([id, category]) => !category || !saved.has(id))),
+      );
+    }
 
     const messages = [];
     if (completed) {
@@ -1481,6 +1501,7 @@ export function BankReconciliationPage() {
     }
 
     setSuccess(`${messages.join(" e ")} com sucesso.`);
+    if (!listed) setError(SAVED_UNREAD);
     setSaving(false);
   }
 
@@ -1496,6 +1517,7 @@ export function BankReconciliationPage() {
   const sourceBusy = loadingAccount || loadingOpenFinance || parsing || saving;
   const fromOpenFinance = parsed?.format === "Open Finance";
   const hasRows = Boolean(parsed && recommendations.length > 0);
+  const fileNote = parsed ? leftOutOfStatement(parsed) : "";
   const visibleError = error && error !== OPEN_FINANCE_EMPTY_MESSAGE ? error : "";
   const automationLocked = !canManageRules || automationSavingSettings || automationRunning;
 
@@ -1514,7 +1536,6 @@ export function BankReconciliationPage() {
   const header = (
     <PageHeader
       title="Conciliação bancária"
-      description="Compare o extrato do banco com os lançamentos do Valora e confirme o que corresponde."
       actions={
         !loading && (
           <div className="reconciliation-header-actions">
@@ -1576,7 +1597,7 @@ export function BankReconciliationPage() {
 
   const feedback = (
     <>
-      {visibleError && <Notice tone="error">{visibleError}</Notice>}
+      {visibleError && <Notice tone="error" onClose={() => setError("")}>{visibleError}</Notice>}
       {success && <Notice tone="success">{success}</Notice>}
     </>
   );
@@ -1625,6 +1646,19 @@ export function BankReconciliationPage() {
           }
         >
           {recordsError}
+        </Notice>
+      )}
+
+      {rulesError && hasRows && (
+        <Notice
+          tone="warning"
+          action={
+            <button type="button" className="ghost" onClick={() => void loadCategorizationData()}>
+              Tentar novamente
+            </button>
+          }
+        >
+          Não foi possível ler as categorias e as regras. As linhas podem ficar sem categoria.
         </Notice>
       )}
 
@@ -1758,7 +1792,7 @@ export function BankReconciliationPage() {
               <span>
                 <strong id="reconciliation-file-label">{activeSource === "file" ? "Trocar extrato" : "Importar arquivo"}</strong>
                 <small id="reconciliation-file-description">
-                  {accountId ? "CSV, Excel, ODS, OFX ou QFX" : "Selecione uma conta para importar o extrato"}
+                  {accountId ? "CSV, TXT, Excel, ODS, OFX ou QFX" : "Selecione uma conta para importar o extrato"}
                 </small>
               </span>
               <input type="radio" name="reconciliation-source" value="file"
@@ -1839,7 +1873,7 @@ export function BankReconciliationPage() {
             ? "Carregando movimentações do Open Finance."
             : parsing
               ? "Lendo o extrato selecionado."
-              : `${plural(parsed.rows.length, "movimentação carregada", "movimentações carregadas")} de ${parsed.format}.`
+              : `${plural(parsed.rows.length, "movimentação carregada", "movimentações carregadas")} de ${parsed.format}. ${fileNote}`
           : ""}
       </p>
 
@@ -1857,6 +1891,10 @@ export function BankReconciliationPage() {
               note={summary.review > 0 ? "Esperam a sua decisão" : "Nada pendente"}
             />
           </MetricStrip>
+          {fileNote && <PageNote>{fileNote}</PageNote>}
+          {parsed.sideless > 0 && (
+            <Notice tone="warning" title="Confira o que entrou e o que saiu">{sidelessStatement(parsed.sideless)}</Notice>
+          )}
 
           <section className="panel table-panel">
             <header className="panel-header">
@@ -2156,11 +2194,8 @@ export function BankReconciliationPage() {
                         effectiveCategoryChoices[row.id] ?? "";
                       const categorySuggestion =
                         categorySuggestions[row.id] ?? null;
-                      const categoryOptions = categories.filter(
-                        (category) =>
-                          category.type === row.type ||
-                          category.type === "both",
-                      );
+                      const categoryOptions = categoriesFor(recommendation);
+                      const entryElsewhere = recommendation.alreadyReconciled && !entryOf(recommendation);
                       const safeRulePattern =
                         rulePatternFromDescription(row.description);
                       const suggested =
@@ -2170,7 +2205,7 @@ export function BankReconciliationPage() {
                           : null;
                       const canCreateRule =
                         canManageRules &&
-                        selectedCategoryId &&
+                        categoryOptions.some(({ id, active }) => id === selectedCategoryId && active !== false) &&
                         categorySuggestion?.source !== "rule" &&
                         safeRulePattern;
                       const hint =
@@ -2213,25 +2248,31 @@ export function BankReconciliationPage() {
                             <span className="cell-subtitle"><Flow type={row.type} /></span>
                           </td>
                           <td className="cell-category">
-                            <select
-                              aria-label={`Categoria de ${row.description}`}
-                              value={selectedCategoryId}
-                              onChange={(event) =>
-                                setCategoryChoices((current) => ({
-                                  ...current,
-                                  [row.id]: event.target.value,
-                                }))
-                              }
-                              disabled={saving || !canManage}
-                            >
-                              <option value="">Sem categoria</option>
-                              {categoryOptions.map((category) => (
-                                <option key={category.id} value={category.id}>
-                                  {category.name}
-                                </option>
-                              ))}
-                            </select>
-                            {(suggested || canCreateRule) && (
+                            {entryElsewhere ? (
+                              <span className="cell-muted" title="O lançamento desta linha não está mais entre os pagos desta conta.">
+                                Veja em Lançamentos
+                              </span>
+                            ) : (
+                              <select
+                                aria-label={`Categoria de ${row.description}`}
+                                value={selectedCategoryId}
+                                onChange={(event) =>
+                                  setCategoryChoices((current) => ({
+                                    ...current,
+                                    [row.id]: event.target.value,
+                                  }))
+                                }
+                                disabled={saving || !canManage}
+                              >
+                                <option value="">Sem categoria</option>
+                                {categoryOptions.map((category) => (
+                                  <option key={category.id} value={category.id}>
+                                    {category.name}{category.active === false ? " · inativa" : ""}
+                                  </option>
+                                ))}
+                              </select>
+                            )}
+                            {!entryElsewhere && (suggested || canCreateRule) && (
                               <span className="cell-subtitle">
                                 {suggested && (
                                   <span title={suggested.reason}>
@@ -2353,13 +2394,6 @@ export function BankReconciliationPage() {
             </div>
             </div>
           </section>
-
-          {parsed.skipped > 0 && (
-            <PageNote>
-              {plural(parsed.skipped, "linha não foi lida", "linhas não foram lidas")} por ter dados
-              inválidos ou incompletos.
-            </PageNote>
-          )}
         </>
       )}
 
@@ -2367,13 +2401,18 @@ export function BankReconciliationPage() {
         open={showRules}
         categories={categories}
         rules={categorizationRules}
+        readError={rulesError ?? ""}
+        onRetry={() => void loadCategorizationData()}
         canManage={canManageRules}
         initialDraft={ruleDraft}
         onClose={() => {
           setShowRules(false);
           setRuleDraft(null);
         }}
-        onChanged={() => loadCategorizationData()}
+        onChanged={(change) => {
+          setCategorizationRules(change);
+          return loadCategorizationData();
+        }}
       />
 
       {(!parsed || parsed.rows.length === 0) && (

@@ -38,9 +38,24 @@ export function Segmented<Value extends string>({
 
 export type BadgeTone = "neutral" | "success" | "warning" | "danger" | "info";
 
-/** Status in words; the tint and the dot only repeat what the text already says. */
+/** Status in words. Neutral and success read as plain text; the others add a tint that repeats what the text says. */
 export function Badge({ tone = "neutral", children }: { tone?: BadgeTone; children: ReactNode }) {
   return <span className={`badge badge--${tone}`}>{children}</span>;
+}
+
+/** Where a bill stands, with the same words on every list that shows it. */
+export function EntryStatus({
+  entry,
+  today,
+}: {
+  entry: { type: "income" | "expense"; status: "pending" | "paid" | "cancelled"; due_date: string };
+  /** Local date, YYYY-MM-DD: what was due before it and is still open is overdue. */
+  today: string;
+}) {
+  if (entry.status === "paid") return <Badge tone="success">{entry.type === "income" ? "Recebido" : "Pago"}</Badge>;
+  if (entry.status === "cancelled") return <Badge>Cancelado</Badge>;
+  if (entry.due_date < today) return <Badge tone="danger">Em atraso</Badge>;
+  return <Badge>Pendente</Badge>;
 }
 
 /** Money in or out: an arrow and a word, so colour is never the only clue. */

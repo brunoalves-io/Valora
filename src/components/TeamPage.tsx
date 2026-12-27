@@ -1,5 +1,5 @@
 // TSX · TeamPage.tsx · people with access, their role and pending invitations · React
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useAuth } from "../contexts/AuthContext";
 import { useCompany } from "../contexts/CompanyContext";
 import { supabase } from "../lib/supabase";
@@ -13,7 +13,10 @@ import {
   PageHeader,
   PanelHeader,
   plural,
+  RowActions,
+  SAVED_UNREAD,
 } from "./ui";
+import { dropSecondClick } from "./ui/dropSecondClick";
 
 type TeamRole = "owner" | "admin" | "member" | "viewer";
 
@@ -60,16 +63,27 @@ export function TeamPage() {
   const [removingMemberId, setRemovingMemberId] = useState<string | null>(null);
   const [pendingMemberRemoval, setPendingMemberRemoval] = useState<TeamMember | null>(null);
   const [error, setError] = useState("");
+  // What the form refuses is said in it. The rest is said above the list, with the form open too.
+  const [formError, setFormError] = useState("");
   const [success, setSuccess] = useState("");
 
   const canManageTeam = activeRole === "owner" || activeRole === "admin";
   const canManageAdmins = activeRole === "owner";
 
-  async function load() {
+  // An older read that answers after a newer one is dropped.
+  const latestRead = useRef(0);
+  // Whether the last read worked. After one that did not, nothing in the list does not mean that there is nothing.
+  const [loaded, setLoaded] = useState(false);
+
+  /** `quiet` keeps what is on the screen while it is read again; `saved` when that follows a change. */
+  async function load({ quiet = false, saved = false } = {}) {
     if (!supabase || !activeCompany || !canManageTeam) return;
 
-    setLoading(true);
-    setError("");
+    const read = ++latestRead.current;
+    if (!quiet) {
+      setLoading(true);
+      setError("");
+    }
 
     const [teamResult, invitationResult] = await Promise.all([
       supabase.rpc("list_company_team", {
@@ -83,9 +97,12 @@ export function TeamPage() {
         .order("created_at", { ascending: false }),
     ]);
 
+    if (read !== latestRead.current) return;
+
     if (teamResult.error || invitationResult.error) {
       setError(
-        teamResult.error?.message ||
+        (saved && SAVED_UNREAD) ||
+          teamResult.error?.message ||
           invitationResult.error?.message ||
           "Não foi possível carregar a equipe.",
       );
@@ -94,6 +111,7 @@ export function TeamPage() {
       setInvitations((invitationResult.data ?? []) as Invitation[]);
     }
 
+    setLoaded(!teamResult.error && !invitationResult.error);
     setLoading(false);
   }
 
@@ -118,6 +136,7 @@ export function TeamPage() {
 
     setBusy(true);
     setError("");
+    setFormError("");
     setSuccess("");
 
     const { error: rpcError } = await supabase.rpc("invite_company_member", {
@@ -127,7 +146,7 @@ export function TeamPage() {
     });
 
     if (rpcError) {
-      setError(rpcError.message);
+      setFormError(rpcError.message);
       setBusy(false);
       return;
     }
@@ -139,7 +158,8 @@ export function TeamPage() {
       "Convite registrado. Quando essa pessoa entrar no Valora com este mesmo e-mail, o acesso será liberado automaticamente.",
     );
     setBusy(false);
-    await load();
+    // It is not in the list yet: on the screen, it would seem not to have been saved.
+    await load({ saved: true });
   }
 
   async function updateRole(member: TeamMember, nextRole: Exclude<TeamRole, "owner">) {
@@ -159,8 +179,9 @@ export function TeamPage() {
       return;
     }
 
+    setMembers((current) => current.map((row) => (row.user_id === member.user_id ? { ...row, role: nextRole } : row)));
     setSuccess("Permissão atualizada.");
-    if (member.user_id !== user?.id) return load();
+    if (member.user_id !== user?.id) return load({ quiet: true, saved: true });
 
     // Changing one's own role can take this list away. The role is read first, and the effect above
     // loads the list again only for who can still see it.
@@ -195,10 +216,11 @@ export function TeamPage() {
       return;
     }
 
+    setMembers((current) => current.filter((row) => row.user_id !== member.user_id));
     setRemovingMemberId(null);
     setPendingMemberRemoval(null);
     setSuccess("Acesso removido.");
-    await load();
+    await load({ quiet: true, saved: true });
   }
 
   async function cancelInvitation(invitation: Invitation) {
@@ -216,17 +238,17 @@ export function TeamPage() {
       return;
     }
 
+    setInvitations((current) => current.filter((row) => row.id !== invitation.id));
     setSuccess("Convite cancelado.");
-    await load();
+    await load({ quiet: true, saved: true });
   }
 
   const title = "Equipe";
-  const description = "Convide pessoas e controle o nível de acesso de cada uma.";
 
   if (!canManageTeam) {
     return (
       <>
-        <PageHeader title={title} description={description} />
+        <PageHeader title={title} />
         {success && <Notice tone="success">{success}</Notice>}
         <section className="panel table-panel">
           <EmptyState icon="lock" title="Área restrita">
@@ -237,22 +259,22 @@ export function TeamPage() {
     );
   }
 
-  const loadFailed = Boolean(error) && !loading && !showInvite && members.length === 0;
+  const loadFailed = !loaded && !loading && members.length === 0;
 
   return (
     <>
       <PageHeader
         title={title}
-        description={description}
         actions={
           <button
             type="button"
             className={showInvite ? "ghost" : "primary"}
             onClick={() => {
-              setError("");
+              setFormError("");
               setShowInvite(!showInvite);
               if (!showInvite) window.scrollTo({ top: 0, behavior: "smooth" });
             }}
+            disabled={busy}
           >
             {showInvite ? "Fechar" : <><span className="button-plus">+</span> Convidar pessoa</>}
           </button>
@@ -302,9 +324,9 @@ export function TeamPage() {
               </dl>
             </div>
           </div>
-          {error && <Notice tone="error">{error}</Notice>}
+          {formError && <Notice tone="error">{formError}</Notice>}
           <div className="form-actions">
-            <button type="button" className="ghost" onClick={() => setShowInvite(false)}>Cancelar</button>
+            <button type="button" className="ghost" onClick={() => setShowInvite(false)} disabled={busy}>Cancelar</button>
             <button className="primary" disabled={busy} aria-busy={busy || undefined}>
               {busy ? "Convidando..." : "Criar convite"}
             </button>
@@ -312,7 +334,7 @@ export function TeamPage() {
         </form>
       )}
 
-      {!showInvite && !loadFailed && error && <Notice tone="error">{error}</Notice>}
+      {!loadFailed && error && <Notice tone="error" onClose={() => setError("")}>{error}</Notice>}
       {success && <Notice tone="success">{success}</Notice>}
 
       <section className="panel table-panel">
@@ -387,7 +409,7 @@ export function TeamPage() {
                         </td>
                         <td>
                           {canEditMember && !isSelf && (
-                            <div className="record-actions">
+                            <RowActions>
                               <button
                                 type="button"
                                 className="table-action danger"
@@ -395,7 +417,7 @@ export function TeamPage() {
                               >
                                 Remover
                               </button>
-                            </div>
+                            </RowActions>
                           )}
                         </td>
                       </tr>
@@ -410,10 +432,12 @@ export function TeamPage() {
 
       {!loading && !loadFailed && (
         <section className="panel table-panel">
-          <PanelHeader title="Convites pendentes" description="Aguardando o primeiro acesso de quem foi convidado." />
+          <PanelHeader title="Convites pendentes" />
 
           {invitations.length === 0 ? (
-            <p className="empty-inline">Nenhum convite pendente.</p>
+            <p className="empty-inline">
+              {loaded ? "Nenhum convite pendente." : "Não foi possível atualizar os convites."}
+            </p>
           ) : (
             <div className="table-scroll">
               <table>
@@ -439,15 +463,15 @@ export function TeamPage() {
                         </td>
                         <td>
                           {canCancel && (
-                            <div className="record-actions">
+                            <RowActions>
                               <button
                                 type="button"
                                 className="table-action danger"
-                                onClick={() => void cancelInvitation(invitation)}
+                                onClick={(event) => dropSecondClick(event, cancelInvitation(invitation))}
                               >
                                 Cancelar convite
                               </button>
-                            </div>
+                            </RowActions>
                           )}
                         </td>
                       </tr>

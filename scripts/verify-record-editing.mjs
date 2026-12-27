@@ -257,7 +257,8 @@ try {
 
   await check('principal excluída com o formulário aberto', 'Nuvem', async () => {
     await field('Nome').fill('Servidores');
-    await row('Tecnologia').getByRole('button', {name: 'Excluir', exact: true}).click();
+    await row('Tecnologia').getByRole('button', {name: /^Mais opções de Tecnologia, /}).click();
+    await page.getByRole('menuitem', {name: 'Excluir', exact: true}).click();
     await page.getByRole('alertdialog').getByRole('button', {name: 'Excluir categoria', exact: true}).click();
     await row('Tecnologia').waitFor({state: 'detached'});
     await row('Nuvem').waitFor();

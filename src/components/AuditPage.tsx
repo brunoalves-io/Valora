@@ -45,12 +45,10 @@ const actionLabels: Record<string, string> = {
   invitation_cancelled: "Cancelou convite",
 };
 
-/** Only what creates or removes something is tinted; ordinary edits stay neutral. */
+/** Only what takes something away asks for a look. It is a choice someone made, not a failure, so it is not red. */
 const actionTones: Record<string, BadgeTone> = {
-  created: "success",
-  joined: "success",
-  deleted: "danger",
-  removed: "danger",
+  deleted: "warning",
+  removed: "warning",
   cancelled: "warning",
   invitation_cancelled: "warning",
 };
@@ -196,12 +194,11 @@ export function AuditPage() {
   }, [logs, actionFilter, entityFilter, query, actorNames]);
 
   const title = "Auditoria";
-  const description = "Veja quem alterou o quê e quando dentro da empresa.";
 
   if (!canViewAudit) {
     return (
       <>
-        <PageHeader title={title} description={description} />
+        <PageHeader title={title} />
         <section className="panel table-panel">
           <EmptyState icon="lock" title="Área restrita">
             Somente Líder e Administrador podem consultar a auditoria. Peça acesso a quem administra a empresa.
@@ -224,7 +221,6 @@ export function AuditPage() {
     <>
       <PageHeader
         title={title}
-        description={description}
         actions={
           <button type="button" className="ghost" onClick={() => void load()} disabled={loading}>
             <InterfaceIcon name="sync" />

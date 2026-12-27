@@ -194,9 +194,6 @@ export function Dashboard({
   const [pending, setPending] = useState<PendingEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [aiInsight, setAiInsight] = useState("");
-  const [aiLoading, setAiLoading] = useState(false);
-  const [aiError, setAiError] = useState("");
 
   // An older read that answers after a newer one is dropped.
   const latestRead = useRef(0);
@@ -259,8 +256,6 @@ export function Dashboard({
   }
 
   useEffect(() => {
-    setAiInsight("");
-    setAiError("");
     void load();
   }, [activeCompany?.id]);
   useAfterRecurringSync(() => void load({ quiet: loaded.current }));
@@ -326,7 +321,6 @@ export function Dashboard({
       .sort((a, b) => b.ratio - a.ratio);
 
     const budgetRisk = budgetRows.filter((item) => item.status !== "healthy");
-    const exceededBudgets = budgetRows.filter((item) => item.status === "exceeded");
 
     const goalRows = goals.map((goal) => ({
       ...goal,
@@ -338,71 +332,6 @@ export function Dashboard({
     }));
 
     const offTrackGoals = goalRows.filter((goal) => !goal.on_track);
-
-    const insights: Array<{ tone: "good" | "warn" | "bad"; text: string }> = [];
-
-    if (cash.level !== "none") {
-      insights.push({ tone: cash.level === "negative" ? "bad" : "warn", text: `${cash.title}. ${cash.text}` });
-    } else if (net30 < 0) {
-      insights.push({
-        tone: "warn",
-        text: `Os próximos 30 dias consomem ${money.format(Math.abs(net30))} de caixa líquido.`,
-      });
-    } else if (net30 > 0) {
-      insights.push({
-        tone: "good",
-        text: `O fluxo previsto para 30 dias adiciona ${money.format(net30)} ao caixa.`,
-      });
-    }
-
-    if (monthResult < 0) {
-      insights.push({
-        tone: "bad",
-        text: `O mês está com resultado realizado negativo de ${money.format(Math.abs(monthResult))}.`,
-      });
-    } else if (monthResult > 0) {
-      insights.push({
-        tone: "good",
-        text: `O resultado realizado do mês está positivo em ${money.format(monthResult)}.`,
-      });
-    }
-
-    if (exceededBudgets[0]) {
-      insights.push({
-        tone: "bad",
-        text:
-          exceededBudgets[0].remaining < 0
-            ? `${exceededBudgets[0].name} já ultrapassou o orçamento mensal em ${money.format(
-                Math.abs(exceededBudgets[0].remaining),
-              )}.`
-            : `${exceededBudgets[0].name} já comprometeu todo o orçamento mensal.`,
-      });
-    } else if (budgetRisk[0]) {
-      insights.push({
-        tone: "warn",
-        text: `${budgetRisk[0].name} já comprometeu ${percent.format(
-          budgetRisk[0].ratio,
-        )} do orçamento.`,
-      });
-    } else if (budgetRows.length > 0) {
-      insights.push({
-        tone: "good",
-        text: "Os orçamentos cadastrados estão dentro dos limites configurados.",
-      });
-    } else {
-      insights.push({
-        tone: "warn",
-        text: "Ainda não há orçamento mensal cadastrado para acompanhar desvios.",
-      });
-    }
-
-    const overdueAmounts = [
-      overdue.payable > 0 && `${money.format(overdue.payable)} a pagar`,
-      overdue.receivable > 0 && `${money.format(overdue.receivable)} a receber`,
-    ].filter((item): item is string => Boolean(item));
-    if (overdueAmounts.length > 0) {
-      insights.push({ tone: "warn", text: `Há ${listFormat.format(overdueAmounts)} em atraso.` });
-    }
 
     return {
       currentBalance,
@@ -419,7 +348,6 @@ export function Dashboard({
       budgetRisk,
       goalRows,
       offTrackGoals,
-      insights: insights.slice(0, 4),
     };
   }, [financial, planning, pending]);
 
@@ -461,39 +389,6 @@ export function Dashboard({
       .sort((a, b) => weight(a) - weight(b))
       .slice(0, 4);
   }, [currentAlerts]);
-
-  async function generateAIInsight() {
-    if (!supabase || !activeCompany || aiLoading) return;
-
-    setAiLoading(true);
-    setAiError("");
-
-    const { data, error: invokeError } = await supabase.functions.invoke("valora-ai", {
-      body: {
-        companyId: activeCompany.id,
-        today: localDate(),
-        messages: [
-          {
-            role: "user",
-            content:
-              "Faça uma leitura executiva do momento financeiro da empresa em no máximo 4 pontos curtos. Foque em caixa atual e próximos 30 dias, resultado do mês, orçamentos/metas e a principal prioridade do gestor. Não crie nem proponha lançamentos. Não use markdown complexo; seja direto.",
-          },
-        ],
-      },
-    });
-
-    if (invokeError || !data?.answer) {
-      setAiError(
-        invokeError?.message ||
-          data?.error ||
-          "A Valora IA não conseguiu gerar a leitura executiva agora.",
-      );
-    } else {
-      setAiInsight(String(data.answer));
-    }
-
-    setAiLoading(false);
-  }
 
   const loadFailed = Boolean(error) && !loading && !financial.accounts;
   const problems = findProblems({
@@ -556,7 +451,7 @@ export function Dashboard({
             <button type="button" className="ghost" onClick={() => onNavigate("planning")}>
               <InterfaceIcon name="target" /> Planejamento
             </button>
-            <button type="button" className="primary" onClick={() => onNavigate("ai")}>
+            <button type="button" className="ghost" onClick={() => onNavigate("ai")}>
               <InterfaceIcon name="sparkle" /> Abrir Valora IA
             </button>
           </>
@@ -582,7 +477,7 @@ export function Dashboard({
             icon="wallet"
             title="Nenhuma conta ativa nesta empresa"
             action={
-              <button type="button" className="ghost write-action" onClick={() => onNavigate("accounts")}>
+              <button type="button" className="primary write-action" onClick={() => onNavigate("accounts")}>
                 Cadastrar contas
               </button>
             }
@@ -693,7 +588,7 @@ export function Dashboard({
             <section className="panel">
               <PanelHeader
                 title="Receitas e despesas"
-                description="O que entrou e saiu do caixa nos últimos 6 meses."
+                description="Só o que já foi pago ou recebido."
                 aside={
                   <button type="button" className="text-button" onClick={() => onNavigate("reports")}>
                     Ver relatórios
@@ -728,7 +623,6 @@ export function Dashboard({
             <section className="panel">
               <PanelHeader
                 title="Atenção agora"
-                description="Os alertas mais importantes de hoje."
                 aside={
                   <button type="button" className="text-button" onClick={() => onNavigate("alerts")}>
                     Ver todos
@@ -766,7 +660,6 @@ export function Dashboard({
             <section className="panel">
               <PanelHeader
                 title="Próximos 30 dias"
-                description="Entradas e saídas já previstas."
                 aside={
                   <button type="button" className="text-button" onClick={() => onNavigate("projection")}>
                     Abrir projeção completa
@@ -822,7 +715,6 @@ export function Dashboard({
             <section className="panel">
               <PanelHeader
                 title="Metas do mês"
-                description="Realizado e projeção até o fim do mês."
                 aside={
                   <button type="button" className="text-button" onClick={() => onNavigate("planning")}>
                     Gerenciar
@@ -867,7 +759,6 @@ export function Dashboard({
           <section className="panel">
             <PanelHeader
               title="Orçamentos"
-              description="Quanto do limite do mês já foi usado."
               aside={
                 <>
                   {executive.budgetRows.length > 0 && <MeterKey items={["Realizado", "Previsto", "Limite de alerta"]} />}
@@ -914,46 +805,6 @@ export function Dashboard({
                 ))}
               </ul>
             )}
-          </section>
-
-          <section className="panel panel--flush ai-brief">
-            <div className="ai-brief-reading">
-              <PanelHeader
-                title="Leitura executiva"
-                description="O que o caixa, o mês e o planejamento dizem agora."
-              />
-              <SignalList
-                items={executive.insights.map((insight, index) => ({
-                  key: String(index),
-                  tone: insight.tone === "good" ? "success" : insight.tone === "warn" ? "warning" : "danger",
-                  text: insight.text,
-                }))}
-              />
-            </div>
-
-            <div className="ai-brief-assistant">
-              <h2><InterfaceIcon name="sparkle" /> Valora IA</h2>
-              {aiInsight ? (
-                <div className="ai-brief-answer">{aiInsight}</div>
-              ) : (
-                <p>Peça uma análise curta que cruza caixa, projeção, orçamentos, metas e riscos.</p>
-              )}
-              {aiError && <Notice tone="error">{aiError}</Notice>}
-              <div className="ai-brief-actions">
-                <button
-                  type="button"
-                  className="ghost"
-                  onClick={() => void generateAIInsight()}
-                  disabled={aiLoading}
-                  aria-busy={aiLoading || undefined}
-                >
-                  {aiLoading ? "Analisando" : aiInsight ? "Atualizar análise" : "Gerar análise"}
-                </button>
-                <button type="button" className="text-button" onClick={() => onNavigate("ai")}>
-                  Conversar com a IA <InterfaceIcon name="chevron-right" />
-                </button>
-              </div>
-            </div>
           </section>
         </>
       )}

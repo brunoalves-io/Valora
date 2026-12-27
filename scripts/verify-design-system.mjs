@@ -89,7 +89,8 @@ try {
   await page.screenshot({path:path.join(dir,'transactions-form.png'),fullPage:true});
   await page.getByRole('button',{name:'Cancelar',exact:true}).click();
   await page.setViewportSize({width:2560,height:1440});
-  await page.getByRole('button',{name:'Excluir',exact:true}).click();
+  await page.getByRole('button',{name:/^Mais opções de/}).click();
+  await page.getByRole('menuitem',{name:'Excluir',exact:true}).click();
   const backdrop=await page.locator('.confirm-dialog-backdrop').boundingBox();
   assert(backdrop && backdrop.width===2560 && backdrop.height===1440,JSON.stringify(backdrop));
   await page.keyboard.press('Escape');
@@ -103,7 +104,7 @@ try {
   await page.getByRole('button',{name:/Empresa ativa:/}).click();
   await page.keyboard.press('Control+k');
   await page.getByRole('dialog',{name:'Ir para'}).waitFor();
-  await page.getByPlaceholder('Busque por lançamentos, relatórios, clientes...').fill('categorias');
+  await page.getByPlaceholder('Busque por lançamentos, relatórios, clientes...').pressSequentially('categorias'); // typed: Enter counts at once then
   await page.keyboard.press('Enter');
   await page.getByRole('heading',{name:'Categorias',exact:true}).waitFor();
   results.push('Seletor de empresa cabe em viewport compacto; Ctrl K abre módulo sem regressão');

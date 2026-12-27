@@ -1,7 +1,18 @@
 // TSX · CategorizationRulesDialog.tsx · rules that name the category of bank movements · React
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { ConfirmDialog } from "./ConfirmDialog";
-import { Badge, Dialog, Flow, Notice, plural } from "./ui";
+import {
+  Badge,
+  describeError,
+  Dialog,
+  Flow,
+  LoadErrorState,
+  Notice,
+  plural,
+  RowActions,
+  RowMenu,
+  SAVED_UNREAD,
+} from "./ui";
 import { useCompany } from "../contexts/CompanyContext";
 import { supabase } from "../lib/supabase";
 import {
@@ -16,14 +27,21 @@ type RuleDraft = {
   categoryId: string;
 };
 
+type Change = (rules: CategorizationRule[]) => CategorizationRule[];
+
 type Props = {
   open: boolean;
+  /** All of them: a rule keeps the name of a category that was deactivated. */
   categories: CategoryOption[];
   rules: CategorizationRule[];
+  /** Why they could not be read, if that is so. */
+  readError: string;
+  onRetry: () => void;
   canManage: boolean;
   initialDraft?: RuleDraft | null;
   onClose: () => void;
-  onChanged: () => void | Promise<void>;
+  /** Something was saved: shows it in the list at once and reads the list again. Answers whether it could be read. */
+  onChanged: (change: Change) => Promise<boolean>;
 };
 
 const modeLabels: Record<CategorizationRule["match_mode"], string> = {
@@ -36,6 +54,8 @@ export function CategorizationRulesDialog({
   open,
   categories,
   rules,
+  readError,
+  onRetry,
   canManage,
   initialDraft,
   onClose,
@@ -43,9 +63,14 @@ export function CategorizationRulesDialog({
 }: Props) {
   const { activeCompany } = useCompany();
   const [editingId, setEditingId] = useState<string | null>(null);
+  // The rule open by the time an answer arrives, which may not be the one that was open when it was asked for.
+  const openRuleId = useRef(editingId);
+  openRuleId.current = editingId;
   const [pendingDelete, setPendingDelete] = useState<CategorizationRule | null>(null);
   const [saving, setSaving] = useState(false);
-  const [busyRuleId, setBusyRuleId] = useState("");
+  const [deleting, setDeleting] = useState(false);
+  /** Rules being paused or reactivated: the window waits for their answers. */
+  const [toggling, setToggling] = useState(0);
   const [error, setError] = useState("");
 
   const [form, setForm] = useState({
@@ -55,15 +80,18 @@ export function CategorizationRulesDialog({
     category_id: "",
   });
 
+  const savedCategoryId = rules.find((rule) => rule.id === editingId)?.category_id;
   const availableCategories = useMemo(
     () =>
       categories.filter(
         (category) =>
-          category.active !== false &&
+          // The saved one stays, even deactivated since then: the form shows what is saved.
+          (category.active !== false || category.id === savedCategoryId) &&
           (category.type === form.transaction_type || category.type === "both"),
       ),
-    [categories, form.transaction_type],
+    [categories, form.transaction_type, savedCategoryId],
   );
+  const categoryId = availableCategories.some((category) => category.id === form.category_id) ? form.category_id : "";
 
   useEffect(() => {
     if (!open) return;
@@ -87,7 +115,14 @@ export function CategorizationRulesDialog({
           ? initialDraft.categoryId
           : compatible[0]?.id ?? "",
     });
-  }, [open, initialDraft, categories]);
+    // Not when the categories are read again, which follows every change in the list: it would undo what is being typed.
+  }, [open, initialDraft]);
+
+  // They may only arrive with the window already open: the suggestion comes then, and what is being typed stays.
+  useEffect(() => {
+    const suggested = availableCategories.find((category) => category.id === initialDraft?.categoryId) ?? availableCategories[0];
+    if (suggested) setForm((current) => (current.category_id ? current : { ...current, category_id: suggested.id }));
+  }, [categories]);
 
   function resetForm() {
     const firstExpense = categories.find(
@@ -117,6 +152,10 @@ export function CategorizationRulesDialog({
     });
   }
 
+  async function showChange(change: Change) {
+    if (!(await onChanged(change))) setError(SAVED_UNREAD);
+  }
+
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (!supabase || !activeCompany || !canManage || saving) return;
@@ -130,7 +169,7 @@ export function CategorizationRulesDialog({
       return;
     }
 
-    if (!form.category_id) {
+    if (!categoryId) {
       setError("Selecione uma categoria para esta regra.");
       return;
     }
@@ -139,13 +178,10 @@ export function CategorizationRulesDialog({
     setError("");
 
     const payload = {
-      company_id: activeCompany.id,
       pattern,
       match_mode: form.match_mode,
       transaction_type: form.transaction_type,
-      category_id: form.category_id,
-      priority: 100,
-      active: true,
+      category_id: categoryId,
       updated_at: new Date().toISOString(),
     };
 
@@ -155,7 +191,9 @@ export function CategorizationRulesDialog({
           .update(payload)
           .eq("id", editingId)
           .eq("company_id", activeCompany.id)
-      : supabase.from("bank_categorization_rules").insert(payload);
+      : supabase
+          .from("bank_categorization_rules")
+          .insert({ company_id: activeCompany.id, ...payload, priority: 100, active: true });
 
     const { error: mutationError } = await mutation;
 
@@ -163,21 +201,21 @@ export function CategorizationRulesDialog({
       setError(
         mutationError.code === "23505"
           ? "Já existe uma regra com este padrão, tipo e forma de comparação."
-          : "Não foi possível salvar esta regra.",
+          : describeError(mutationError.message, "Não foi possível salvar esta regra."),
       );
       setSaving(false);
       return;
     }
 
     setSaving(false);
-    resetForm();
-    await onChanged();
+    if (openRuleId.current === editingId) resetForm();
+    await showChange((current) => current.map((row) => (row.id === editingId ? { ...row, ...payload } : row)));
   }
 
   async function toggleRule(rule: CategorizationRule) {
-    if (!supabase || !activeCompany || !canManage || busyRuleId) return;
+    if (!supabase || !activeCompany || !canManage) return;
 
-    setBusyRuleId(rule.id);
+    setToggling((count) => count + 1);
     setError("");
 
     const { error: updateError } = await supabase
@@ -189,14 +227,13 @@ export function CategorizationRulesDialog({
       .eq("id", rule.id)
       .eq("company_id", activeCompany.id);
 
+    setToggling((count) => count - 1);
     if (updateError) {
-      setError("Não foi possível atualizar esta regra.");
-      setBusyRuleId("");
+      setError(describeError(updateError.message, "Não foi possível atualizar esta regra."));
       return;
     }
 
-    setBusyRuleId("");
-    await onChanged();
+    await showChange((current) => current.map((row) => (row.id === rule.id ? { ...row, active: !rule.active } : row)));
   }
 
   async function confirmDelete() {
@@ -205,13 +242,13 @@ export function CategorizationRulesDialog({
       !activeCompany ||
       !canManage ||
       !pendingDelete ||
-      busyRuleId
+      deleting
     ) {
       return;
     }
 
     const rule = pendingDelete;
-    setBusyRuleId(rule.id);
+    setDeleting(true);
     setError("");
 
     const { error: deleteError } = await supabase
@@ -221,19 +258,28 @@ export function CategorizationRulesDialog({
       .eq("company_id", activeCompany.id);
 
     if (deleteError) {
-      setError("Não foi possível excluir esta regra.");
-      setBusyRuleId("");
+      setError(describeError(deleteError.message, "Não foi possível excluir esta regra."));
+      setDeleting(false);
       setPendingDelete(null);
       return;
     }
 
-    if (editingId === rule.id) resetForm();
-    setBusyRuleId("");
+    if (openRuleId.current === rule.id) resetForm();
+    setDeleting(false);
     setPendingDelete(null);
-    await onChanged();
+    await showChange((current) => current.filter((row) => row.id !== rule.id));
   }
 
-  const categoryMap = new Map(categories.map((category) => [category.id, category.name]));
+  const categoryMap = new Map(
+    categories.map(({ id, name, active }) => [id, active === false ? `${name} · inativa` : name]),
+  );
+  // By age, not by the last change: pausing a rule would send it to the top, and move the others from under the pointer.
+  const listed = [...rules].sort(
+    (a, b) =>
+      b.priority - a.priority ||
+      (b.created_at ?? "").localeCompare(a.created_at ?? "") ||
+      a.id.localeCompare(b.id),
+  );
 
   return (
     <>
@@ -242,10 +288,12 @@ export function CategorizationRulesDialog({
         size="lg"
         title="Regras de categorização"
         description="Diga ao Valora qual categoria sugerir quando uma palavra aparecer no extrato."
-        busy={saving || Boolean(busyRuleId)}
+        busy={saving || deleting || toggling > 0}
         closeOnBackdrop={!form.pattern.trim() && !editingId}
         onClose={onClose}
       >
+        {error && <Notice tone="error" onClose={() => setError("")}>{error}</Notice>}
+
         <form className="categorization-rule-form dialog-section" onSubmit={submit}>
           <div className="dialog-section-heading">
             <div>
@@ -335,7 +383,7 @@ export function CategorizationRulesDialog({
             <label className="col-9">
               Sugerir a categoria
               <select
-                value={form.category_id}
+                value={categoryId}
                 onChange={(event) =>
                   setForm((current) => ({
                     ...current,
@@ -348,14 +396,12 @@ export function CategorizationRulesDialog({
                 <option value="">Selecione</option>
                 {availableCategories.map((category) => (
                   <option key={category.id} value={category.id}>
-                    {category.name}
+                    {category.name}{category.active === false ? " · inativa" : ""}
                   </option>
                 ))}
               </select>
             </label>
           </div>
-
-          {error && <Notice tone="error">{error}</Notice>}
 
           <div className="categorization-rule-form-actions form-actions">
             <span className="form-note">
@@ -384,7 +430,9 @@ export function CategorizationRulesDialog({
             {rules.length > 0 && <span>{plural(rules.length, "regra", "regras")}</span>}
           </div>
 
-          {rules.length === 0 ? (
+          {readError && (rules.length === 0 || categories.length === 0) ? (
+            <LoadErrorState title="Não foi possível carregar as regras" message={readError} onRetry={onRetry} />
+          ) : rules.length === 0 ? (
             <div className="categorization-rules-empty empty-inline">
               <span>
                 Nenhuma regra ainda. Crie uma acima ou parta de uma sugestão na conciliação.
@@ -403,7 +451,7 @@ export function CategorizationRulesDialog({
                   </tr>
                 </thead>
                 <tbody>
-                  {rules.map((rule) => (
+                  {listed.map((rule) => (
                     <tr key={rule.id} className={rule.active ? undefined : "is-muted"}>
                       <td>
                         <strong>{rule.pattern}</strong>
@@ -417,32 +465,24 @@ export function CategorizationRulesDialog({
                         </Badge>
                       </td>
                       <td>
-                        <div className="record-actions">
+                        <RowActions>
                           <button
                             type="button"
                             className="table-action"
                             onClick={() => editRule(rule)}
-                            disabled={!canManage || Boolean(busyRuleId)}
+                            disabled={!canManage}
                           >
                             Editar
                           </button>
-                          <button
-                            type="button"
-                            className="table-action"
-                            onClick={() => void toggleRule(rule)}
-                            disabled={!canManage || Boolean(busyRuleId)}
-                          >
-                            {rule.active ? "Pausar" : "Ativar"}
-                          </button>
-                          <button
-                            type="button"
-                            className="table-action danger"
-                            onClick={() => setPendingDelete(rule)}
-                            disabled={!canManage || Boolean(busyRuleId)}
-                          >
-                            Excluir
-                          </button>
-                        </div>
+                          <RowMenu
+                            name={`${rule.pattern}, ${modeLabels[rule.match_mode]}, ${rule.transaction_type === "income" ? "Receita" : "Despesa"}`}
+                            disabled={!canManage}
+                            items={[
+                              { label: rule.active ? "Pausar" : "Reativar", onSelect: () => toggleRule(rule) },
+                              { label: "Excluir", onSelect: () => setPendingDelete(rule), danger: true },
+                            ]}
+                          />
+                        </RowActions>
                       </td>
                     </tr>
                   ))}
@@ -463,9 +503,9 @@ export function CategorizationRulesDialog({
         }
         warning="As categorias já aplicadas aos lançamentos serão preservadas."
         confirmLabel="Excluir regra"
-        busy={Boolean(busyRuleId)}
+        busy={deleting}
         onCancel={() => {
-          if (!busyRuleId) setPendingDelete(null);
+          if (!deleting) setPendingDelete(null);
         }}
         onConfirm={() => void confirmDelete()}
       />

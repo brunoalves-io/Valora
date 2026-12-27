@@ -9,7 +9,8 @@ import {
 import { invoke } from "@tauri-apps/api/core";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { InterfaceIcon } from "./InterfaceIcon";
-import { Dialog, LoadingState, Notice, plural } from "./ui";
+import { describeError, Dialog, LoadErrorState, LoadingState, Notice, plural, RowActions, RowMenu } from "./ui";
+import { dropSecondClick } from "./ui/dropSecondClick";
 import { supabase } from "../lib/supabase";
 
 export type OrganizerTransaction = {
@@ -30,6 +31,8 @@ type TransactionAttachment = {
   file_size: number | string;
   created_at: string;
 };
+
+const ATTACHMENT_COLUMNS = "id, file_name, file_path, mime_type, file_size, created_at";
 
 type Props = {
   open: boolean;
@@ -115,6 +118,7 @@ export function TransactionOrganizerDialog({
   const [removingAttachmentId, setRemovingAttachmentId] = useState<string | null>(null);
   const [pendingRemoval, setPendingRemoval] = useState<TransactionAttachment | null>(null);
   const [schemaReady, setSchemaReady] = useState<boolean | null>(null);
+  const [loadError, setLoadError] = useState("");
   const [error, setError] = useState("");
 
   const selectedTags = useMemo(
@@ -126,6 +130,7 @@ export function TransactionOrganizerDialog({
     if (!supabase || !transaction || !companyId) return;
 
     setLoading(true);
+    setLoadError("");
     setError("");
 
     const [tagResult, linkResult, attachmentResult] = await Promise.all([
@@ -141,7 +146,7 @@ export function TransactionOrganizerDialog({
         .eq("transaction_id", transaction.id),
       supabase
         .from("transaction_attachments")
-        .select("id, file_name, file_path, mime_type, file_size, created_at")
+        .select(ATTACHMENT_COLUMNS)
         .eq("company_id", companyId)
         .eq("transaction_id", transaction.id)
         .order("created_at", { ascending: false }),
@@ -163,7 +168,7 @@ export function TransactionOrganizerDialog({
         setSelectedTagIds(new Set());
         setAttachments([]);
       } else {
-        setError(firstError.message);
+        setLoadError(firstError.message);
       }
 
       setLoading(false);
@@ -207,7 +212,8 @@ export function TransactionOrganizerDialog({
           tag_id: tagId,
         });
 
-    if (result.error) {
+    // Already there: it was pressed twice, or marked on another computer.
+    if (result.error && result.error.code !== "23505") {
       setError(result.error.message);
       return;
     }
@@ -288,10 +294,64 @@ export function TransactionOrganizerDialog({
       }
     }
 
+    const created = tag;
+    setTags((current) =>
+      [...current.filter((item) => item.id !== created.id), created].sort((a, b) => a.name.localeCompare(b.name, "pt-BR")),
+    );
+    setSelectedTagIds((current) => new Set(current).add(created.id));
     setNewTag("");
     setSavingTag(false);
-    await load();
     await onChanged();
+  }
+
+  /** The file goes to the list as soon as it is saved. Answers what went wrong, if anything did. */
+  async function sendFile(file: File) {
+    if (!supabase || !transaction) return "";
+
+    const extension = fileExtension(file.name);
+
+    if (!allowedExtensions.has(extension)) {
+      return `O arquivo “${file.name}” possui um formato não permitido.`;
+    }
+
+    if (file.size > 10 * 1024 * 1024) {
+      return `O arquivo “${file.name}” ultrapassa o limite de 10 MB.`;
+    }
+
+    const mimeType = file.type || fallbackMimeByExtension[extension] || "application/pdf";
+    const filePath = `${companyId}/${transaction.id}/${crypto.randomUUID()}-${safeFileName(file.name)}`;
+
+    const { error: uploadError } = await supabase.storage
+      .from("transaction-attachments")
+      .upload(filePath, file, {
+        contentType: mimeType,
+        upsert: false,
+      });
+
+    if (uploadError) {
+      return `O arquivo “${file.name}” não foi enviado. ${describeError(uploadError.message)}`;
+    }
+
+    const { data, error: metadataError } = await supabase
+      .from("transaction_attachments")
+      .insert({
+        company_id: companyId,
+        transaction_id: transaction.id,
+        file_name: file.name,
+        file_path: filePath,
+        mime_type: mimeType,
+        file_size: file.size,
+      })
+      .select(ATTACHMENT_COLUMNS)
+      .single();
+
+    if (metadataError) {
+      await supabase.storage.from("transaction-attachments").remove([filePath]);
+      return `O arquivo “${file.name}” não foi enviado. ${describeError(metadataError.message)}`;
+    }
+
+    setAttachments((current) => [data as TransactionAttachment, ...current]);
+    return "";
   }
 
   async function uploadFiles(event: ChangeEvent<HTMLInputElement>) {
@@ -305,60 +365,15 @@ export function TransactionOrganizerDialog({
     setUploading(true);
     setError("");
 
+    let problem = "";
     for (const file of files) {
-      const extension = fileExtension(file.name);
-
-      if (!allowedExtensions.has(extension)) {
-        setError(`O arquivo “${file.name}” possui um formato não permitido.`);
-        setUploading(false);
-        return;
-      }
-
-      if (file.size > 10 * 1024 * 1024) {
-        setError(`O arquivo “${file.name}” ultrapassa o limite de 10 MB.`);
-        setUploading(false);
-        return;
-      }
-
-      const mimeType = file.type || fallbackMimeByExtension[extension] || "application/pdf";
-      const filePath = `${companyId}/${transaction.id}/${crypto.randomUUID()}-${safeFileName(
-        file.name,
-      )}`;
-
-      const { error: uploadError } = await supabase.storage
-        .from("transaction-attachments")
-        .upload(filePath, file, {
-          contentType: mimeType,
-          upsert: false,
-        });
-
-      if (uploadError) {
-        setError(uploadError.message);
-        setUploading(false);
-        return;
-      }
-
-      const { error: metadataError } = await supabase
-        .from("transaction_attachments")
-        .insert({
-          company_id: companyId,
-          transaction_id: transaction.id,
-          file_name: file.name,
-          file_path: filePath,
-          mime_type: mimeType,
-          file_size: file.size,
-        });
-
-      if (metadataError) {
-        await supabase.storage.from("transaction-attachments").remove([filePath]);
-        setError(metadataError.message);
-        setUploading(false);
-        return;
-      }
+      problem = await sendFile(file);
+      if (problem) break;
     }
 
+    // The ones before it were sent.
+    setError(problem);
     setUploading(false);
-    await load();
     await onChanged();
   }
 
@@ -422,9 +437,9 @@ export function TransactionOrganizerDialog({
       return;
     }
 
+    setAttachments((current) => current.filter((item) => item.id !== attachment.id));
     setRemovingAttachmentId(null);
-    await load();
-    await onChanged();
+    void onChanged();
   }
 
   const busy =
@@ -453,10 +468,12 @@ export function TransactionOrganizerDialog({
           </Notice>
         )}
 
-        {error && <Notice tone="error">{error}</Notice>}
+        {error && <Notice tone="error" onClose={() => setError("")}>{error}</Notice>}
 
         {loading ? (
           <LoadingState label="Carregando tags e anexos" shape="lines" rows={4} />
+        ) : loadError ? (
+          <LoadErrorState title="Não foi possível carregar as tags e os anexos" message={loadError} onRetry={() => void load()} />
         ) : (
           <>
             <section className="dialog-section" aria-labelledby="organizer-tags-title">
@@ -478,7 +495,7 @@ export function TransactionOrganizerDialog({
                       key={tag.id}
                       className="chip"
                       aria-pressed={selectedTagIds.has(tag.id)}
-                      onClick={() => void toggleTag(tag.id)}
+                      onClick={(event) => dropSecondClick(event, toggleTag(tag.id))}
                       disabled={!canManage || schemaReady !== true}
                     >
                       {tag.name}
@@ -563,7 +580,7 @@ export function TransactionOrganizerDialog({
                           {new Date(attachment.created_at).toLocaleDateString("pt-BR")}
                         </small>
                       </div>
-                      <div className="record-actions">
+                      <RowActions>
                         <button
                           type="button"
                           className="table-action"
@@ -574,16 +591,12 @@ export function TransactionOrganizerDialog({
                           {downloadingAttachmentId === attachment.id ? "Salvando..." : "Baixar"}
                         </button>
                         {canManage && (
-                          <button
-                            type="button"
-                            className="table-action danger"
-                            onClick={() => setPendingRemoval(attachment)}
-                            disabled={removingAttachmentId === attachment.id}
-                          >
-                            Remover
-                          </button>
+                          <RowMenu
+                            name={`${attachment.file_name}, ${formatBytes(attachment.file_size)}`}
+                            items={[{ label: "Remover anexo", onSelect: () => setPendingRemoval(attachment), danger: true }]}
+                          />
                         )}
-                      </div>
+                      </RowActions>
                     </li>
                   ))}
                 </ul>

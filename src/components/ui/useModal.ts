@@ -1,6 +1,7 @@
 // TypeScript · ui/useModal.ts · focus, Escape, backdrop and scroll rules shared by every modal · React
 import { useEffect, useRef, type MouseEvent } from "react";
 import { useDialogFocus } from "../useDialogFocus";
+import { dropSecondClick, NOTICED } from "./dropSecondClick";
 
 type ModalOptions = {
   open: boolean;
@@ -35,15 +36,44 @@ function lockScroll() {
   };
 }
 
-/** An open list answers the first Escape and the first outside click; the dialog waits for the next. */
-const listIsOpen = () => CSS.supports("selector(:open)") && document.querySelector("select:open") !== null;
+/**
+ * An Enter too many, right after the one that opened the dialog, neither saves nor closes it before it was seen. Another
+ * key or a press with the mouse shows that it was. Returns how to stop waiting.
+ */
+function dropSecondEnter() {
+  const done = new AbortController();
+  const untilDone = { capture: true, signal: done.signal };
+  const until = performance.now() + NOTICED;
+  window.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" || performance.now() >= until) return done.abort();
+    event.preventDefault();
+    event.stopPropagation();
+  }, untilDone);
+  window.addEventListener("mousedown", () => done.abort(), untilDone);
+  return () => done.abort();
+}
+
+/** An open list or menu answers the first Escape and the first outside click; the dialog waits for the next. */
+const listIsOpen = () => document.querySelector(':is(select:open, [popover="auto"]:popover-open)') !== null;
 
 export function useModal({ open, busy = false, closeOnBackdrop = true, onClose }: ModalOptions) {
   const dialogRef = useDialogFocus(open);
   const current = useRef({ busy, closeOnBackdrop, onClose });
   current.current = { busy, closeOnBackdrop, onClose };
 
-  useEffect(() => (open ? lockScroll() : undefined), [open]);
+  useEffect(() => {
+    if (!open) return;
+    // The second half of the double click that opened it falls on whatever is there now: it neither confirms nor closes.
+    dropSecondClick();
+    const answerToEnter = dropSecondEnter();
+    const unlockScroll = lockScroll();
+    return () => {
+      // Nor does the one that closed it press what was behind.
+      dropSecondClick();
+      answerToEnter();
+      unlockScroll();
+    };
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -63,9 +93,10 @@ export function useModal({ open, busy = false, closeOnBackdrop = true, onClose }
   }, [open, dialogRef]);
 
   function onBackdropMouseDown(event: MouseEvent<HTMLElement>) {
-    if (event.target !== event.currentTarget || listIsOpen()) return;
-    // The second half of the double click that opened the dialog is not a wish to close it.
-    if (event.detail > 1) return;
+    if (event.target !== event.currentTarget) return;
+    // The field being filled in keeps the focus.
+    event.preventDefault();
+    if (listIsOpen()) return;
     if (current.current.busy || !current.current.closeOnBackdrop) return;
     current.current.onClose?.();
   }

@@ -56,8 +56,12 @@ type Props = {
   status: AIActionStatus;
   errorMessage?: string | null;
   names: NameMaps;
+  /** The records that were turned off: an action that uses one is refused, and lost. */
+  turnedOff: Set<string>;
   canManage: boolean;
   busy: boolean;
+  /** This action or another one is on its way: they go one at a time. */
+  waiting: boolean;
   onConfirm: () => void;
   onCancel: () => void;
 };
@@ -82,7 +86,8 @@ function nameOrFallback(
   id: string | null,
   fallback: string,
 ) {
-  return id ? map.get(id) ?? fallback : fallback;
+  // It has one, even if its name is not known here: it was deleted, or the names could not be read.
+  return id ? map.get(id) ?? "Nome não encontrado" : fallback;
 }
 
 export function AIOperationCard({
@@ -91,8 +96,10 @@ export function AIOperationCard({
   status,
   errorMessage,
   names,
+  turnedOff,
   canManage,
   busy,
+  waiting,
   onConfirm,
   onCancel,
 }: Props) {
@@ -102,6 +109,9 @@ export function AIOperationCard({
   const recurrenceDraft =
     action.type === "create_recurrence" ? action.draft : null;
   const isTransaction = Boolean(transactionDraft);
+  const usesTurnedOff = [draft.account_id, draft.category_id, draft.cost_center_id, draft.partner_id].some(
+    (id) => id && turnedOff.has(id),
+  );
   const title = isTransaction
     ? draft.type === "income"
       ? "Nova receita"
@@ -211,6 +221,12 @@ export function AIOperationCard({
         </Notice>
       )}
 
+      {status === "proposed" && usesTurnedOff && (
+        <Notice tone="warning" title="Esta proposta usa um cadastro desativado">
+          Para confirmar, reative o que aparece como inativo. Ou peça outra proposta sem ele.
+        </Notice>
+      )}
+
       {status === "failed" && errorMessage && (
         <Notice tone="error">{errorMessage}</Notice>
       )}
@@ -232,7 +248,7 @@ export function AIOperationCard({
               type="button"
               className="ghost"
               onClick={onCancel}
-              disabled={busy}
+              disabled={waiting}
             >
               Cancelar
             </button>
@@ -240,7 +256,7 @@ export function AIOperationCard({
               type="button"
               className="primary"
               onClick={onConfirm}
-              disabled={busy || !canManage}
+              disabled={waiting || !canManage || usesTurnedOff}
               aria-busy={busy || undefined}
             >
               {isTransaction ? "Confirmar lançamento" : "Confirmar recorrência"}

@@ -30,5 +30,5 @@ export function reconciliationGuidance(state: GuidanceInput) {
   if (state.error) return {state: 'error', title: 'Não foi possível carregar os dados', description: 'Confira a mensagem de erro e tente novamente pela origem desejada.'};
   if (state.parsedRows !== null && state.parsedRows > 0) return {state: 'ready', title: 'Movimentações prontas para análise', description: 'Revise as correspondências e exceções antes de confirmar a conciliação.'};
   if (state.linkedCount) return {state: 'feed-ready', title: 'Open Finance disponível para esta conta', description: 'Use Atualizar dados para carregar as movimentações. O vínculo está disponível; a leitura ainda não foi realizada.'};
-  return {state: 'file-ready', title: 'Importe um extrato para continuar', description: 'Selecione Importar arquivo e escolha um extrato CSV, Excel, ODS, OFX ou QFX. O Open Finance está indisponível enquanto esta conta não tiver vínculo.'};
+  return {state: 'file-ready', title: 'Importe um extrato para continuar', description: 'Selecione Importar arquivo e escolha um extrato CSV, TXT, Excel, ODS, OFX ou QFX. O Open Finance está indisponível enquanto esta conta não tiver vínculo.'};
 }

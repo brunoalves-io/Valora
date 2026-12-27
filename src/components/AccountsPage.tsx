@@ -4,6 +4,7 @@ import { ConfirmDialog } from "./ConfirmDialog";
 import { AccountStatementView } from "./AccountStatementView";
 import {
   Badge,
+  describeError,
   EmptyState,
   LoadErrorState,
   LoadingState,
@@ -12,11 +13,17 @@ import {
   money,
   Notice,
   PageHeader,
+  RowActions,
+  RowMenu,
+  SAVED_UNREAD,
 } from "./ui";
 import { useCompany } from "../contexts/CompanyContext";
+import { activeFirst } from "../lib/listOrder";
+import { parseMoney } from "../lib/money";
 import { readRows } from "../lib/readRows";
 import { supabase } from "../lib/supabase";
 import { getDeleteErrorMessage } from "../lib/deleteErrors";
+import { whyUnsaved } from "../lib/recordUses";
 
 type AccountKind = "cash" | "checking" | "savings" | "wallet" | "other";
 type Account = {
@@ -45,13 +52,6 @@ const kindLabels: Record<AccountKind, string> = {
   other: "Outra",
 };
 
-function parseMoney(value: string) {
-  const clean = value.trim().replace(/\s/g, "");
-  if (!clean) return 0;
-  if (clean.includes(",")) return Number(clean.replace(/\./g, "").replace(",", "."));
-  return Number(clean);
-}
-
 export function AccountsPage() {
   const { activeCompany } = useCompany();
   const [accounts, setAccounts] = useState<Account[]>([]);
@@ -64,22 +64,29 @@ export function AccountsPage() {
   const [selectedAccountId, setSelectedAccountId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  // What the form refuses is said in it. The rest is said above the list, with the form open too.
+  const [formError, setFormError] = useState("");
   const [form, setForm] = useState({
     name: "",
     kind: "checking" as AccountKind,
-    opening_balance: "0,00",
+    opening_balance: "",
   });
 
   // An older read that answers after a newer one is dropped.
   const latestRead = useRef(0);
+  // Whether the last read worked. After one that did not, nothing in the list does not mean that there is nothing.
+  const [loaded, setLoaded] = useState(false);
 
-  async function load() {
+  /** `quiet` keeps what is on the screen, messages included, while it is read again; `saved` when that follows a change. */
+  async function load({ quiet = false, saved = false } = {}) {
     if (!supabase || !activeCompany) return;
     const client = supabase;
     const companyId = activeCompany.id;
     const read = ++latestRead.current;
-    setLoading(true);
-    setError("");
+    if (!quiet) {
+      setLoading(true);
+      setError("");
+    }
 
     const [accountResult, txResult] = await Promise.all([
       supabase
@@ -100,12 +107,14 @@ export function AccountsPage() {
     ]);
     if (read !== latestRead.current) return;
 
-    if (accountResult.error || txResult.error) {
-      setError(accountResult.error?.message || txResult.error?.message || "Erro ao carregar contas.");
+    const failure = accountResult.error || txResult.error;
+    if (failure) {
+      setError((saved && SAVED_UNREAD) || failure.message || "Erro ao carregar contas.");
     } else {
       setAccounts((accountResult.data ?? []) as Account[]);
       setTransactions(txResult.data);
     }
+    setLoaded(!failure);
     setLoading(false);
   }
 
@@ -134,16 +143,18 @@ export function AccountsPage() {
     : null;
 
   function resetForm() {
-    setForm({ name: "", kind: "checking", opening_balance: "0,00" });
+    setForm({ name: "", kind: "checking", opening_balance: "" });
     setEditingId(null);
     setShowForm(false);
     setError("");
+    setFormError("");
   }
 
   function openNewAccount() {
     setEditingId(null);
-    setForm({ name: "", kind: "checking", opening_balance: "0,00" });
+    setForm({ name: "", kind: "checking", opening_balance: "" });
     setError("");
+    setFormError("");
     setShowForm(true);
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
@@ -156,6 +167,7 @@ export function AccountsPage() {
       opening_balance: String(account.opening_balance).replace(".", ","),
     });
     setError("");
+    setFormError("");
     setShowForm(true);
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
@@ -165,51 +177,54 @@ export function AccountsPage() {
     if (!supabase || !activeCompany) return;
 
     if (!form.name.trim()) {
-      setError("Informe um nome para a conta ou caixa.");
+      setFormError("Informe um nome para a conta ou caixa.");
       return;
     }
 
     const openingBalance = parseMoney(form.opening_balance);
     if (!Number.isFinite(openingBalance)) {
-      setError("Informe um saldo inicial válido.");
+      setFormError("Informe um saldo inicial válido.");
       return;
     }
 
     setSaving(true);
-    setError("");
+    setFormError("");
 
+    const payload = { name: form.name.trim(), kind: form.kind, opening_balance: openingBalance };
     const mutation = editingId
       ? supabase
           .from("financial_accounts")
-          .update({
-            name: form.name.trim(),
-            kind: form.kind,
-            opening_balance: openingBalance,
-          })
+          .update(payload)
           .eq("id", editingId)
           .eq("company_id", activeCompany.id)
-      : supabase.from("financial_accounts").insert({
-          company_id: activeCompany.id,
-          name: form.name.trim(),
-          kind: form.kind,
-          opening_balance: openingBalance,
-        });
+          .select("id")
+      : supabase.from("financial_accounts").insert({ company_id: activeCompany.id, ...payload });
 
-    const { error: mutationError } = await mutation;
+    const { data: updated, error: mutationError } = await mutation;
+
+    if (editingId && updated?.length === 0) {
+      setFormError(await whyUnsaved(activeCompany.id, "financial_accounts", editingId));
+      setSaving(false);
+      await load({ quiet: true });
+      return;
+    }
 
     if (mutationError) {
-      setError(
+      setFormError(
         editingId
-          ? "Não foi possível atualizar esta conta ou caixa."
+          ? describeError(mutationError.message, "Não foi possível atualizar esta conta ou caixa.")
           : mutationError.message,
       );
       setSaving(false);
       return;
     }
 
+    // The row has it before the list is read again: opened from there meanwhile, the form would bring the old data back.
+    setAccounts((current) => activeFirst(current.map((row) => (row.id === editingId ? { ...row, ...payload } : row))));
     setSaving(false);
     resetForm();
-    await load();
+    // One just created is not in the list yet: on the screen, it would seem not to have been saved.
+    await load({ quiet: Boolean(editingId), saved: true });
   }
 
   function requestDeleteAccount(account: Account) {
@@ -236,13 +251,16 @@ export function AccountsPage() {
       return;
     }
 
+    setAccounts((current) => current.filter((row) => row.id !== account.id));
     setDeletingId(null);
     setPendingDelete(null);
-    await load();
+    if (editingId === account.id) resetForm();
+    await load({ quiet: true, saved: true });
   }
 
   async function toggleActive(account: Account) {
     if (!supabase) return;
+    setError("");
     const { error: updateError } = await supabase
       .from("financial_accounts")
       .update({ active: !account.active })
@@ -252,7 +270,10 @@ export function AccountsPage() {
       setError(updateError.message);
       return;
     }
-    await load();
+    setAccounts((current) =>
+      activeFirst(current.map((row) => (row.id === account.id ? { ...row, active: !account.active } : row))),
+    );
+    await load({ quiet: true, saved: true });
   }
 
   if (selectedAccount) {
@@ -266,14 +287,13 @@ export function AccountsPage() {
     );
   }
 
-  const loadFailed = Boolean(error) && !loading && !showForm && accounts.length === 0;
+  const loadFailed = !loaded && !loading && accounts.length === 0;
   const activeAccounts = accounts.filter((account) => account.active).length;
 
   return (
     <>
       <PageHeader
         title="Contas e caixas"
-        description="Organize onde o dinheiro da empresa entra, sai e permanece."
         actions={
           <button
             type="button"
@@ -282,6 +302,7 @@ export function AccountsPage() {
               if (showForm) resetForm();
               else openNewAccount();
             }}
+            disabled={saving}
           >
             {showForm ? "Fechar" : <><span className="button-plus">+</span> Nova conta</>}
           </button>
@@ -330,14 +351,14 @@ export function AccountsPage() {
                 Saldo inicial
                 <span className="input-group">
                   <span aria-hidden="true">R$</span>
-                  <input value={form.opening_balance} onChange={(event) => setForm({ ...form, opening_balance: event.target.value })} inputMode="decimal" />
+                  <input value={form.opening_balance} onChange={(event) => setForm({ ...form, opening_balance: event.target.value })} placeholder="0,00" inputMode="decimal" />
                 </span>
               </label>
             </div>
           </div>
-          {error && <Notice tone="error">{error}</Notice>}
+          {formError && <Notice tone="error">{formError}</Notice>}
           <div className="form-actions">
-            <button type="button" className="ghost" onClick={resetForm}>Cancelar</button>
+            <button type="button" className="ghost" onClick={resetForm} disabled={saving}>Cancelar</button>
             <button className="primary" disabled={saving} aria-busy={saving || undefined}>
               {saving ? "Salvando..." : editingId ? "Salvar alterações" : "Salvar conta"}
             </button>
@@ -345,7 +366,7 @@ export function AccountsPage() {
         </form>
       )}
 
-      {!showForm && !loadFailed && error && <Notice tone="error">{error}</Notice>}
+      {!loadFailed && error && <Notice tone="error" onClose={() => setError("")}>{error}</Notice>}
 
       <section className="panel table-panel">
         {loading ? (
@@ -384,7 +405,7 @@ export function AccountsPage() {
                       <td className="num cell-muted">{money.format(Number(account.opening_balance))}</td>
                       <td className={balance < 0 ? "amount negative-value" : "amount"}>{money.format(balance)}</td>
                       <td>
-                        <div className="record-actions">
+                        <RowActions>
                           <button
                             type="button"
                             className="table-action read-action"
@@ -392,21 +413,17 @@ export function AccountsPage() {
                           >
                             Extrato
                           </button>
-                          <button type="button" className="table-action" onClick={() => editAccount(account)}>
+                          <button type="button" className="table-action" onClick={() => editAccount(account)} disabled={saving}>
                             Editar
                           </button>
-                          <button type="button" className="table-action" onClick={() => void toggleActive(account)}>
-                            {account.active ? "Desativar" : "Reativar"}
-                          </button>
-                          <button
-                            type="button"
-                            className="table-action danger"
-                            onClick={() => requestDeleteAccount(account)}
-                            disabled={deletingId === account.id}
-                          >
-                            {deletingId === account.id ? "Excluindo..." : "Excluir"}
-                          </button>
-                        </div>
+                          <RowMenu
+                            name={`${account.name}, ${kindLabels[account.kind]}`}
+                            items={[
+                              { label: account.active ? "Desativar" : "Reativar", onSelect: () => toggleActive(account) },
+                              { label: "Excluir", onSelect: () => requestDeleteAccount(account), danger: true },
+                            ]}
+                          />
+                        </RowActions>
                       </td>
                     </tr>
                   );
@@ -420,7 +437,7 @@ export function AccountsPage() {
         open={Boolean(pendingDelete)}
         title="Excluir conta ou caixa?"
         description={pendingDelete ? `Você está prestes a excluir “${pendingDelete.name}”.` : ""}
-        warning="Os lançamentos vinculados serão preservados, mas ficarão sem conta associada."
+        warning="Os lançamentos e as recorrências desta conta serão preservados, mas ficarão sem conta associada. Os cartões pagos por ela ficarão sem conta de pagamento. O histórico de conciliação dela será excluído."
         confirmLabel="Excluir conta"
         busy={Boolean(deletingId)}
         onCancel={() => { if (!deletingId) setPendingDelete(null); }}

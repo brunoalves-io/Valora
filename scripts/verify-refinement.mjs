@@ -67,8 +67,8 @@ source = source.replace("  const contrast =", `
   await page.setViewportSize({width:1280,height:720});
   await nav.getByRole('button',{name:'Lançamentos',exact:true}).click();
   await page.getByText(transaction.description,{exact:true}).waitFor();
-  const trigger=page.getByRole('button',{name:'Excluir',exact:true});
-  await trigger.click();
+  await page.getByRole('button',{name:/^Mais opções de/}).click();
+  await page.getByRole('menuitem',{name:'Excluir',exact:true}).click();
   const dialog=page.getByRole('alertdialog');
   await dialog.getByRole('button').last().focus();
   await page.keyboard.press('Tab');

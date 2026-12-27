@@ -1,7 +1,8 @@
 // TSX · AITransactionDialog.tsx · describe a transaction, review it, then create it · React
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { DateInput } from "./DateInput";
 import { Badge, Dialog, Flow, Notice, Segmented, type BadgeTone } from "./ui";
+import { inCents, parseMoney } from "../lib/money";
 import { supabase } from "../lib/supabase";
 
 type Account = { id: string; name: string };
@@ -65,14 +66,12 @@ function localToday() {
 
 function moneyInput(value: number | null) {
   if (value === null) return "";
-  return String(value).replace(".", ",");
+  // The AI may answer with a division, such as a third of 100.
+  return String(inCents(value) / 100).replace(".", ",");
 }
 
 function parseAmount(value: string) {
-  const clean = value.trim().replace(/\s/g, "");
-  const parsed = clean.includes(",")
-    ? Number(clean.replace(/\./g, "").replace(",", "."))
-    : Number(clean);
+  const parsed = parseMoney(value);
   return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
 }
 
@@ -118,8 +117,11 @@ export function AITransactionDialog({
   const [analyzing, setAnalyzing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  // The answer to what was asked before the window was closed is not for what is in it now.
+  const latestAsk = useRef(0);
 
   useEffect(() => {
+    latestAsk.current += 1;
     if (!open) return;
     setText("");
     setDraft(null);
@@ -153,6 +155,14 @@ export function AITransactionDialog({
     [partners, draft?.type],
   );
 
+  // What is saved is what the fields show: a suggestion that this window does not offer is left out.
+  const offered = (items: Array<{ id: string }>, id: string | null | undefined) =>
+    items.some((item) => item.id === id) ? id ?? "" : "";
+  const accountId = offered(accounts, draft?.account_id);
+  const categoryId = offered(visibleCategories, draft?.category_id);
+  const costCenterId = offered(costCenters, draft?.cost_center_id);
+  const partnerId = offered(visiblePartners, draft?.partner_id);
+
   async function analyze() {
     if (!supabase || !companyId || analyzing) return;
 
@@ -162,6 +172,7 @@ export function AITransactionDialog({
       return;
     }
 
+    const ask = ++latestAsk.current;
     setAnalyzing(true);
     setError("");
 
@@ -192,11 +203,14 @@ export function AITransactionDialog({
           // Keep the original Functions error.
         }
       }
+      if (ask !== latestAsk.current) return;
 
       setError(friendlyError(String(message)));
       setAnalyzing(false);
       return;
     }
+
+    if (ask !== latestAsk.current) return;
 
     const next = data.draft as Draft;
     setDraft({
@@ -208,30 +222,6 @@ export function AITransactionDialog({
     });
     setAmountText(moneyInput(next.amount));
     setAnalyzing(false);
-  }
-
-  function setType(type: "income" | "expense") {
-    if (!draft) return;
-
-    const categoryCompatible = categories.some(
-      (item) =>
-        item.id === draft.category_id &&
-        (item.type === type || item.type === "both"),
-    );
-    const partnerCompatible = partners.some(
-      (item) =>
-        item.id === draft.partner_id &&
-        (item.kind === "both" ||
-          (type === "income" && item.kind === "customer") ||
-          (type === "expense" && item.kind === "supplier")),
-    );
-
-    setDraft({
-      ...draft,
-      type,
-      category_id: categoryCompatible ? draft.category_id : null,
-      partner_id: partnerCompatible ? draft.partner_id : null,
-    });
   }
 
   function toggleTag(tagId: string) {
@@ -266,7 +256,7 @@ export function AITransactionDialog({
       return;
     }
 
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(draft.due_date)) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(draft.due_date) || draft.due_date < "1900") {
       setError("Informe uma data válida.");
       return;
     }
@@ -283,11 +273,11 @@ export function AITransactionDialog({
         p_amount: amount,
         p_due_date: draft.due_date,
         p_status: draft.status,
-        p_account_id: draft.account_id || null,
-        p_category_id: draft.category_id || null,
-        p_cost_center_id: draft.cost_center_id || null,
-        p_partner_id: draft.partner_id || null,
-        p_tag_ids: draft.tag_ids,
+        p_account_id: accountId || null,
+        p_category_id: categoryId || null,
+        p_cost_center_id: costCenterId || null,
+        p_partner_id: partnerId || null,
+        p_tag_ids: draft.tag_ids.filter((id) => offered(tags, id)),
       },
     );
 
@@ -297,8 +287,9 @@ export function AITransactionDialog({
       return;
     }
 
-    setSaving(false);
+    // Until the window closes, there is nothing to press again: it would be created twice.
     await onCreated();
+    setSaving(false);
     onClose();
   }
 
@@ -399,7 +390,7 @@ export function AITransactionDialog({
         </div>
       )}
 
-      {error && <Notice tone="error">{error}</Notice>}
+      {error && <Notice tone="error" onClose={() => setError("")}>{error}</Notice>}
 
       {draft && confidence && (
         <section className="ai-review" aria-labelledby="ai-review-title">
@@ -427,7 +418,7 @@ export function AITransactionDialog({
                   { value: "expense", label: <Flow type="expense" /> },
                   { value: "income", label: <Flow type="income" /> },
                 ]}
-                onChange={(type) => { if (type) setType(type); }}
+                onChange={(type) => { if (type) setDraft({ ...draft, type }); }}
               />
             </div>
 
@@ -459,9 +450,7 @@ export function AITransactionDialog({
               Data
               <DateInput
                 value={draft.due_date}
-                onChange={(event) =>
-                  setDraft({ ...draft, due_date: event.target.value })
-                }
+                onChange={(due_date) => setDraft({ ...draft, due_date })}
               />
             </label>
 
@@ -484,7 +473,7 @@ export function AITransactionDialog({
             <label className="col-6">
               Categoria
               <select
-                value={draft.category_id ?? ""}
+                value={categoryId}
                 onChange={(event) =>
                   setDraft({
                     ...draft,
@@ -502,7 +491,7 @@ export function AITransactionDialog({
             <label className="col-6">
               Conta
               <select
-                value={draft.account_id ?? ""}
+                value={accountId}
                 onChange={(event) =>
                   setDraft({
                     ...draft,
@@ -520,7 +509,7 @@ export function AITransactionDialog({
             <label className="col-6">
               {draft.type === "income" ? "Cliente" : "Fornecedor"}
               <select
-                value={draft.partner_id ?? ""}
+                value={partnerId}
                 onChange={(event) =>
                   setDraft({
                     ...draft,
@@ -538,7 +527,7 @@ export function AITransactionDialog({
             <label className="col-6">
               Centro de custo
               <select
-                value={draft.cost_center_id ?? ""}
+                value={costCenterId}
                 onChange={(event) =>
                   setDraft({
                     ...draft,

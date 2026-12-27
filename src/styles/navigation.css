@@ -1,6 +1,6 @@
 /* Valora · shell and navigation
    1 shell · 2 sidebar · 3 company menu · 4 module search · 5 help
-   The menu is a panel of its own, the same distance from every edge of the window. */
+   The menu is part of the canvas, the same distance from every edge of the window: only the open page is white. */
 
 /* --- 1. Shell ---------------------------------------------------------------- */
 .shell {
@@ -36,11 +36,8 @@
   height: calc(100dvh - 2 * var(--valora-dock));
   margin: var(--valora-dock) 0 var(--valora-dock) var(--valora-dock);
   padding: .625rem 0 0;
-  border: 1px solid var(--valora-border);
   border-radius: var(--valora-radius-xl);
-  background-color: var(--valora-surface);
   color: var(--valora-text);
-  box-shadow: var(--valora-shadow-xs);
 }
 .sidebar :focus-visible { outline-offset: -2px; }
 /* The page keeps room at the top for the bar. These two are pinned inside that room: without this, focus on
@@ -64,7 +61,7 @@
   border-radius: var(--valora-radius-sm);
   color: var(--valora-muted);
 }
-.sidebar-collapse-toggle:hover { background-color: var(--valora-surface-hover); color: var(--valora-text-strong); }
+.sidebar-collapse-toggle:hover { background-color: var(--valora-fill); color: var(--valora-text-strong); }
 
 .company-switcher { position: relative; margin: .625rem .75rem 0; }
 .company-switcher-trigger {
@@ -75,12 +72,11 @@
   width: 100%;
   min-height: 2.875rem;
   padding: .25rem .625rem;
-  border: 1px solid var(--valora-border);
   border-radius: var(--valora-radius-md);
   text-align: start;
-  transition: background-color var(--valora-duration-fast) var(--valora-ease), border-color var(--valora-duration-fast) var(--valora-ease);
+  transition: background-color var(--valora-duration-fast) var(--valora-ease);
 }
-.company-switcher-trigger:is(:hover, .open) { border-color: var(--valora-border-strong); background-color: var(--valora-surface-hover); }
+.company-switcher-trigger:is(:hover, .open) { background-color: var(--valora-fill); }
 .company-switcher-copy { display: grid; min-width: 0; line-height: 1.3; }
 .company-switcher-name { overflow: hidden; color: var(--valora-text-strong); font-size: var(--valora-text-body); font-weight: var(--valora-weight-semibold); text-overflow: ellipsis; white-space: nowrap; }
 .company-switcher-role { color: var(--valora-muted); font-size: var(--valora-text-small); }
@@ -108,14 +104,14 @@
   min-height: 2.125rem;
   margin: .375rem .75rem 0;
   padding: 0 .5rem 0 .75rem;
-  border: 1px solid var(--valora-border);
   border-radius: var(--valora-radius-sm);
+  background-color: var(--valora-fill);
   color: var(--valora-muted);
   font-size: var(--valora-text-body);
   text-align: start;
-  transition: border-color var(--valora-duration-fast) var(--valora-ease), color var(--valora-duration-fast) var(--valora-ease);
+  transition: background-color var(--valora-duration-fast) var(--valora-ease), color var(--valora-duration-fast) var(--valora-ease);
 }
-.sidebar-command-trigger:hover { border-color: var(--valora-border-strong); background-color: var(--valora-surface-hover); color: var(--valora-text-strong); }
+.sidebar-command-trigger:hover { background-color: var(--valora-fill-hover); color: var(--valora-text-strong); }
 .sidebar-command-trigger > span { flex: 1; }
 .sidebar-command-trigger svg { width: 1rem; height: 1rem; }
 .sidebar kbd {
@@ -183,28 +179,24 @@
 .nav-icon { display: grid; flex: none; place-items: center; width: 1.25rem; color: var(--valora-muted); }
 .nav-icon svg { width: 1.125rem; height: 1.125rem; }
 .nav-label { flex: 1; min-width: 0; overflow: hidden; font-size: .875rem; text-overflow: ellipsis; white-space: nowrap; }
-:is(.nav-item, .settings):hover { background-color: var(--valora-surface-hover); color: var(--valora-text-strong); }
+:is(.nav-item, .settings):hover { background-color: var(--valora-fill); color: var(--valora-text-strong); }
 :is(.nav-item, .settings):hover .nav-icon { color: var(--valora-text); }
-/* Where I am: a tinted row, a heavier name and the brand colour on the icon. */
-:is(.nav-item, .settings).active { background-color: var(--valora-surface-selected); color: var(--valora-text-strong); }
+/* Where I am: a white row, like the page it opened, a heavier name and the brand colour on the icon. */
+:is(.nav-item, .settings).active { background-color: var(--valora-surface); color: var(--valora-text-strong); }
 :is(.nav-item, .settings).active .nav-label { font-weight: var(--valora-weight-semibold); }
 :is(.nav-item, .settings).active .nav-icon { color: var(--valora-primary); }
+/* A count, not an alarm: the page behind it says how serious each alert is. */
 .nav-alert-badge {
-  min-width: 1.25rem;
-  padding: 0 .3125rem;
-  border-radius: var(--valora-radius-pill);
-  background-color: #bd3b4c;
-  color: #ffffff;
-  font-size: var(--valora-text-micro);
+  color: var(--valora-muted);
+  font-size: var(--valora-text-small);
   font-variant-numeric: tabular-nums;
   line-height: 1.25rem;
-  text-align: center;
 }
 
-.sidebar-footer { display: grid; gap: .25rem; padding: .5rem .75rem .625rem; border-block-start: 1px solid var(--valora-border); }
+.sidebar-footer { display: grid; gap: .25rem; padding: .5rem .75rem .625rem; }
 .sidebar-footer-row { display: flex; align-items: center; gap: .125rem; }
 .sidebar-icon-button { display: grid; flex: none; place-items: center; width: 2rem; height: 2rem; border-radius: var(--valora-radius-sm); color: var(--valora-muted); }
-.sidebar-icon-button:hover { background-color: var(--valora-surface-hover); color: var(--valora-text-strong); }
+.sidebar-icon-button:hover { background-color: var(--valora-fill); color: var(--valora-text-strong); }
 .sidebar-icon-button svg { width: 1.125rem; height: 1.125rem; }
 .user-mini { display: flex; flex: 1; align-items: center; gap: .625rem; min-width: 0; min-height: 2.25rem; padding-inline-start: .375rem; }
 .user-avatar { border-radius: 50%; }
@@ -222,7 +214,7 @@
 .shell.sidebar-collapsed .sidebar-command-trigger { justify-content: center; padding: 0; }
 .shell.sidebar-collapsed :is(.nav-item, .settings) { position: relative; justify-content: center; padding: 0; }
 .shell.sidebar-collapsed .nav-section + .nav-section { padding-block-start: .375rem; border-block-start: 1px solid var(--valora-border); }
-.shell.sidebar-collapsed .nav-alert-badge { position: absolute; inset-block-start: 0; inset-inline-end: .125rem; min-width: 1rem; padding: 0 .1875rem; line-height: 1rem; }
+.shell.sidebar-collapsed .nav-alert-badge { position: absolute; inset-block-start: 0; inset-inline-end: .125rem; min-width: 1rem; padding: 0 .1875rem; border-radius: var(--valora-radius-pill); background-color: var(--valora-muted); color: var(--valora-surface); font-size: var(--valora-text-micro); line-height: 1rem; text-align: center; }
 .shell.sidebar-collapsed .sidebar-footer-row { flex-direction: column; }
 .shell.sidebar-collapsed .sidebar-wordmark { order: -2; }
 .shell.sidebar-collapsed .sidebar-collapse-toggle { order: -1; }
@@ -266,7 +258,7 @@
 :is(.company-menu-item, .company-menu-action) small { color: var(--valora-muted); }
 .company-menu-check { display: grid; color: var(--valora-primary); }
 .company-menu-check svg { width: 1.25rem; height: 1.25rem; }
-.company-menu-divider { height: 1px; margin: .375rem .625rem; background-color: var(--valora-border); }
+.company-menu-divider { margin: .375rem .625rem; border-block-start: 1px solid var(--valora-border); }
 .company-menu-plus { display: grid; flex: none; place-items: center; width: 2rem; height: 2rem; border-radius: .5rem; background-color: rgb(15 27 45 / 7%); color: var(--valora-text); }
 .company-menu-plus svg { width: 20px; height: 20px; }
 .company-create-inline { display: grid; gap: .75rem; padding: .625rem; }

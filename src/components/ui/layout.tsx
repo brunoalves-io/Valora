@@ -4,7 +4,8 @@ import { InterfaceIcon } from "../InterfaceIcon";
 import { StatusIcon } from "../StatusIcon";
 
 /**
- * One title per screen, one supporting sentence, actions aligned with the title.
+ * One title per screen, actions aligned with the title. `description` is only for what the title does not say:
+ * a date, a count or a rule of the figures.
  * Once the page scrolls it condenses into a bar: short title, no sentence, actions in reach.
  */
 export function PageHeader({

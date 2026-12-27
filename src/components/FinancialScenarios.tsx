@@ -18,6 +18,7 @@ import {
 } from "./ui";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useCompany } from "../contexts/CompanyContext";
+import { parseMoney } from "../lib/money";
 import { readRows } from "../lib/readRows";
 import { supabase } from "../lib/supabase";
 
@@ -104,14 +105,7 @@ const PRESETS = [
 ] as const;
 
 function parseNumber(value: string) {
-  const clean = value.trim().replace(/\s/g, "");
-  if (!clean) return 0;
-
-  const normalized = clean.includes(",")
-    ? clean.replace(/\./g, "").replace(",", ".")
-    : clean;
-
-  const parsed = Number(normalized);
+  const parsed = parseMoney(value);
   return Number.isFinite(parsed) ? parsed : 0;
 }
 
@@ -451,7 +445,7 @@ export function FinancialScenarios() {
         <section className="panel scenario-controls">
           <PanelHeader
             title="Premissas"
-            description="Ajuste e veja o efeito na hora. Os dados reais não mudam."
+            description="Os dados reais não mudam."
             aside={!scenarioIsNeutral && (
               <button className="text-button" type="button" onClick={resetScenario}>Limpar</button>
             )}
@@ -551,8 +545,10 @@ export function FinancialScenarios() {
             <label className="col-6">
               A partir de
               <DateInput
+                filter
+                required
                 value={monthlyExpenseStart}
-                onChange={(event) => setMonthlyExpenseStart(event.target.value)}
+                onChange={setMonthlyExpenseStart}
               />
               <small>Repete todo mês até o fim do horizonte.</small>
             </label>
@@ -580,9 +576,11 @@ export function FinancialScenarios() {
                   />
                 </span>
                 <DateInput
+                  filter
+                  required
                   aria-label="Data do impacto pontual"
                   value={oneOffDate}
-                  onChange={(event) => setOneOffDate(event.target.value)}
+                  onChange={setOneOffDate}
                 />
               </div>
               <small className="form-hint">Uma compra, um investimento, uma venda ou um aporte.</small>

@@ -8,6 +8,13 @@ import "./styles/refinement.css";
 import "./styles/system.css";
 import "./styles/screens.css";
 
+// Enter held down is one press: it does not go on to answer what opened, or came to have the focus, with it.
+window.addEventListener("keydown", (event) => {
+  if (event.key !== "Enter" || !event.repeat || event.target instanceof HTMLTextAreaElement) return;
+  event.preventDefault();
+  event.stopPropagation();
+}, true);
+
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
     <App />

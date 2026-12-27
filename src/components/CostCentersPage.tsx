@@ -1,10 +1,23 @@
 // TSX · CostCentersPage.tsx · areas and projects that split the result · React
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ConfirmDialog } from "./ConfirmDialog";
-import { Badge, EmptyState, LoadErrorState, LoadingState, Notice, PageHeader } from "./ui";
+import {
+  Badge,
+  describeError,
+  EmptyState,
+  LoadErrorState,
+  LoadingState,
+  Notice,
+  PageHeader,
+  RowActions,
+  RowMenu,
+  SAVED_UNREAD,
+} from "./ui";
 import { useCompany } from "../contexts/CompanyContext";
+import { activeFirst } from "../lib/listOrder";
 import { supabase } from "../lib/supabase";
 import { getDeleteErrorMessage } from "../lib/deleteErrors";
+import { whyUnsaved } from "../lib/recordUses";
 
 type CostCenter = {
   id: string;
@@ -23,12 +36,23 @@ export function CostCentersPage() {
   const [pendingDelete, setPendingDelete] = useState<CostCenter | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  // What the form refuses is said in it. The rest is said above the list, with the form open too.
+  const [formError, setFormError] = useState("");
   const [form, setForm] = useState({ name: "", description: "" });
 
-  async function load() {
+  // An older read that answers after a newer one is dropped.
+  const latestRead = useRef(0);
+  // Whether the last read worked. After one that did not, nothing in the list does not mean that there is nothing.
+  const [loaded, setLoaded] = useState(false);
+
+  /** `quiet` keeps what is on the screen, messages included, while it is read again; `saved` when that follows a change. */
+  async function load({ quiet = false, saved = false } = {}) {
     if (!supabase || !activeCompany) return;
-    setLoading(true);
-    setError("");
+    const read = ++latestRead.current;
+    if (!quiet) {
+      setLoading(true);
+      setError("");
+    }
 
     const { data, error: queryError } = await supabase
       .from("cost_centers")
@@ -36,10 +60,12 @@ export function CostCentersPage() {
       .eq("company_id", activeCompany.id)
       .order("active", { ascending: false })
       .order("name");
+    if (read !== latestRead.current) return;
 
-    if (queryError) setError(queryError.message);
+    if (queryError) setError(saved ? SAVED_UNREAD : queryError.message);
     else setItems((data ?? []) as CostCenter[]);
 
+    setLoaded(!queryError);
     setLoading(false);
   }
 
@@ -52,12 +78,14 @@ export function CostCentersPage() {
     setEditingId(null);
     setShowForm(false);
     setError("");
+    setFormError("");
   }
 
   function openNewCostCenter() {
     setEditingId(null);
     setForm({ name: "", description: "" });
     setError("");
+    setFormError("");
     setShowForm(true);
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
@@ -69,6 +97,7 @@ export function CostCentersPage() {
       description: item.description ?? "",
     });
     setError("");
+    setFormError("");
     setShowForm(true);
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
@@ -78,39 +107,43 @@ export function CostCentersPage() {
     if (!supabase || !activeCompany) return;
 
     setSaving(true);
-    setError("");
+    setFormError("");
 
+    const payload = { name: form.name.trim(), description: form.description.trim() || null };
     const mutation = editingId
       ? supabase
           .from("cost_centers")
-          .update({
-            name: form.name.trim(),
-            description: form.description.trim() || null,
-            updated_at: new Date().toISOString(),
-          })
+          .update({ ...payload, updated_at: new Date().toISOString() })
           .eq("id", editingId)
           .eq("company_id", activeCompany.id)
-      : supabase.from("cost_centers").insert({
-          company_id: activeCompany.id,
-          name: form.name.trim(),
-          description: form.description.trim() || null,
-        });
+          .select("id")
+      : supabase.from("cost_centers").insert({ company_id: activeCompany.id, ...payload });
 
-    const { error: mutationError } = await mutation;
+    const { data: updated, error: mutationError } = await mutation;
+
+    if (editingId && updated?.length === 0) {
+      setFormError(await whyUnsaved(activeCompany.id, "cost_centers", editingId));
+      setSaving(false);
+      await load({ quiet: true });
+      return;
+    }
 
     if (mutationError) {
-      setError(
+      setFormError(
         editingId
-          ? "Não foi possível atualizar este centro de custo."
+          ? describeError(mutationError.message, "Não foi possível atualizar este centro de custo.")
           : mutationError.message,
       );
       setSaving(false);
       return;
     }
 
+    // The row has it before the list is read again: opened from there meanwhile, the form would bring the old data back.
+    setItems((current) => activeFirst(current.map((row) => (row.id === editingId ? { ...row, ...payload } : row))));
     setSaving(false);
     resetForm();
-    await load();
+    // One just created is not in the list yet: on the screen, it would seem not to have been saved.
+    await load({ quiet: Boolean(editingId), saved: true });
   }
 
   function requestDeleteCostCenter(item: CostCenter) {
@@ -137,13 +170,16 @@ export function CostCentersPage() {
       return;
     }
 
+    setItems((current) => current.filter((row) => row.id !== item.id));
     setDeletingId(null);
     setPendingDelete(null);
-    await load();
+    if (editingId === item.id) resetForm();
+    await load({ quiet: true, saved: true });
   }
 
   async function toggleActive(item: CostCenter) {
     if (!supabase) return;
+    setError("");
 
     const { error: updateError } = await supabase
       .from("cost_centers")
@@ -155,16 +191,18 @@ export function CostCentersPage() {
       return;
     }
 
-    await load();
+    setItems((current) =>
+      activeFirst(current.map((row) => (row.id === item.id ? { ...row, active: !item.active } : row))),
+    );
+    await load({ quiet: true, saved: true });
   }
 
-  const loadFailed = Boolean(error) && !loading && !showForm && items.length === 0;
+  const loadFailed = !loaded && !loading && items.length === 0;
 
   return (
     <>
       <PageHeader
         title="Centros de custo"
-        description="Separe gastos e resultados por área, obra, empreendimento ou projeto."
         actions={
           <button
             type="button"
@@ -173,6 +211,7 @@ export function CostCentersPage() {
               if (showForm) resetForm();
               else openNewCostCenter();
             }}
+            disabled={saving}
           >
             {showForm ? "Fechar" : <><span className="button-plus">+</span> Novo centro</>}
           </button>
@@ -201,9 +240,9 @@ export function CostCentersPage() {
               </label>
             </div>
           </div>
-          {error && <Notice tone="error">{error}</Notice>}
+          {formError && <Notice tone="error">{formError}</Notice>}
           <div className="form-actions">
-            <button type="button" className="ghost" onClick={resetForm}>Cancelar</button>
+            <button type="button" className="ghost" onClick={resetForm} disabled={saving}>Cancelar</button>
             <button className="primary" disabled={saving} aria-busy={saving || undefined}>
               {saving ? "Salvando..." : editingId ? "Salvar alterações" : "Salvar centro"}
             </button>
@@ -211,7 +250,7 @@ export function CostCentersPage() {
         </form>
       )}
 
-      {!showForm && !loadFailed && error && <Notice tone="error">{error}</Notice>}
+      {!loadFailed && error && <Notice tone="error" onClose={() => setError("")}>{error}</Notice>}
 
       <section className="panel table-panel">
         {loading ? (
@@ -246,22 +285,18 @@ export function CostCentersPage() {
                     </td>
                     <td><Badge tone={item.active ? "success" : "neutral"}>{item.active ? "Ativo" : "Inativo"}</Badge></td>
                     <td>
-                      <div className="record-actions">
-                        <button type="button" className="table-action" onClick={() => editCostCenter(item)}>
+                      <RowActions>
+                        <button type="button" className="table-action" onClick={() => editCostCenter(item)} disabled={saving}>
                           Editar
                         </button>
-                        <button type="button" className="table-action" onClick={() => void toggleActive(item)}>
-                          {item.active ? "Desativar" : "Reativar"}
-                        </button>
-                        <button
-                          type="button"
-                          className="table-action danger"
-                          onClick={() => requestDeleteCostCenter(item)}
-                          disabled={deletingId === item.id}
-                        >
-                          {deletingId === item.id ? "Excluindo..." : "Excluir"}
-                        </button>
-                      </div>
+                        <RowMenu
+                          name={item.name}
+                          items={[
+                            { label: item.active ? "Desativar" : "Reativar", onSelect: () => toggleActive(item) },
+                            { label: "Excluir", onSelect: () => requestDeleteCostCenter(item), danger: true },
+                          ]}
+                        />
+                      </RowActions>
                     </td>
                   </tr>
                 ))}
@@ -274,7 +309,7 @@ export function CostCentersPage() {
         open={Boolean(pendingDelete)}
         title="Excluir centro de custo?"
         description={pendingDelete ? `Você está prestes a excluir “${pendingDelete.name}”.` : ""}
-        warning="Os lançamentos existentes serão preservados, mas ficarão sem este centro de custo."
+        warning="Os lançamentos e as recorrências dele serão preservados, mas ficarão sem este centro de custo. Os orçamentos dele no Planejamento serão excluídos."
         confirmLabel="Excluir centro de custo"
         busy={Boolean(deletingId)}
         onCancel={() => { if (!deletingId) setPendingDelete(null); }}

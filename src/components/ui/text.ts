@@ -5,6 +5,44 @@ export function plural(count: number, one: string, many: string) {
   return `${count.toLocaleString("pt-BR")} ${count === 1 ? one : many}`;
 }
 
+/** What is said of the lines of a bank statement that are not in the list. */
+export function leftOutOfStatement({ balances, upcoming, skipped }: { balances: number; upcoming: number; skipped: number }) {
+  return [
+    balances > 0 &&
+      `${plural(balances, "linha de saldo ficou", "linhas de saldo ficaram")} de fora: ${balances === 1 ? "não é um movimento" : "não são movimentos"}.`,
+    upcoming > 0 &&
+      `${plural(upcoming, "lançamento futuro ficou", "lançamentos futuros ficaram")} de fora: ${upcoming === 1 ? "ainda não aconteceu" : "ainda não aconteceram"}.`,
+    skipped > 0 && `${plural(skipped, "linha não foi lida", "linhas não foram lidas")}, por falta de dados válidos.`,
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
+
+/** For the lines of a statement that do not say it, as the ones of a list of what was received. */
+export function sidelessStatement(count: number) {
+  return `${plural(count, "linha deste arquivo não diz", "linhas deste arquivo não dizem")} se o dinheiro entrou ou saiu. ${count === 1 ? "Ela aparece" : "Elas aparecem"} como entrada.`;
+}
+
+/** For when only the reading that comes after a change fails: "try again" would make it twice. */
+export const SAVED_UNREAD =
+  "A mudança foi salva, mas não foi possível atualizar a lista. Verifique sua internet e abra esta tela de novo para conferir.";
+
+/** For when the record was deleted while it was open in the form: nothing is saved, and what was typed stays there. */
+export const RECORD_GONE = "Este cadastro não existe mais. Ele pode ter sido excluído por outra pessoa.";
+
+/** For when the record is still there as it was, and the database no longer lets this person change it. */
+export const NO_ACCESS =
+  "Nada foi salvo: seu acesso a esta empresa mudou e não permite mais esta alteração. Fale com quem administra a empresa.";
+
+/** From the functions that save what the AI prepared, by what they call what they refuse. They only take what is active. */
+const REFUSED: Record<string, string> = {
+  account: "A conta usada aqui está inativa ou foi excluída. Use outra ou reative o cadastro.",
+  category: "A categoria usada aqui está inativa, foi excluída ou não aceita este tipo. Use outra ou reative o cadastro.",
+  "cost center": "O centro de custo usado aqui está inativo ou foi excluído. Use outro ou reative o cadastro.",
+  partner: "O cliente ou fornecedor usado aqui está inativo, foi excluído ou mudou de relação. Use outro ou reative o cadastro.",
+  tag: "Uma tag usada aqui foi excluída. Tire essa tag para continuar.",
+};
+
 /** Technical messages that say nothing to the person using the app, in plain words. `unknown` stands for the others. */
 export function describeError(message: string, unknown = message) {
   if (/failed to fetch|networkerror|load failed|network request failed|fetch failed/i.test(message)) {
@@ -22,6 +60,16 @@ export function describeError(message: string, unknown = message) {
   }
   if (/category must belong.*match/i.test(message)) {
     return "A categoria foi excluída ou mudou de tipo e não aceita este lançamento. Escolha outra.";
+  }
+  const refused = /^invalid (?:recurrence |business )?(account|category|cost center|partner|tag)$/i.exec(message);
+  if (refused) return REFUSED[refused[1].toLowerCase()];
+  if (/ai action is no longer available/i.test(message)) {
+    return "Esta proposta já tinha sido cancelada ou recusada. Se ainda precisar dela, peça outra.";
+  }
+  // From the bank reconciliation, when what it was sent is no longer as the screen shows it.
+  if (/category is invalid for this transaction/i.test(message)) return REFUSED.category;
+  if (/^(transaction (is already reconciled|not found|must belong to the selected|type does|amount does)|only paid transactions)/i.test(message)) {
+    return "O lançamento escolhido mudou, foi excluído ou já foi conciliado. Confira a linha e tente de novo.";
   }
   if (/recurring rule must belong/i.test(message)) {
     return "Um lançamento criado por uma recorrência precisa ter o mesmo tipo dela: receita ou despesa. Acerte o tipo em Recorrências ou em Lançamentos, ou exclua o lançamento.";

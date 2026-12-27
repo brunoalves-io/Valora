@@ -285,16 +285,18 @@ export function AccountStatementView({
               <label>
                 De
                 <DateInput
+                  filter
                   value={startDate}
-                  onChange={(event) => setStartDate(event.target.value)}
+                  onChange={setStartDate}
                 />
               </label>
               <label>
                 Até
                 <DateInput
+                  filter
                   value={endDate}
                   min={startDate || undefined}
-                  onChange={(event) => setEndDate(event.target.value)}
+                  onChange={setEndDate}
                 />
               </label>
               <button type="button" className="text-button" onClick={clearFilters} disabled={!hasFilters}>

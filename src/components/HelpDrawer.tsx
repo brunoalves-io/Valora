@@ -23,7 +23,8 @@ const flow = [
 ];
 
 const states = [
-  { tone: "success", label: "Verde", copy: "Concluído, saudável ou dentro do plano." },
+  { tone: "neutral", label: "Sem cor", copy: "Como esperado: pago, pendente ou ativo." },
+  { tone: "info", label: "Azul", copy: "Em andamento ou à espera de uma resposta." },
   { tone: "warning", label: "Âmbar", copy: "Atenção ou perto de um limite." },
   { tone: "danger", label: "Vermelho", copy: "Atraso, falha ou situação crítica." },
 ] as const;

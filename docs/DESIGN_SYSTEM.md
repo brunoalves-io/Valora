@@ -13,18 +13,32 @@ permissão faz parte desta camada.
 
 1. **Uma resposta por tela.** Cada tela tem um número ou uma lista que importa
    mais. Ele aparece primeiro e maior; o resto apoia.
-2. **Agrupar por superfície, não por cartão.** Métricas relacionadas dividem uma
-   faixa; itens de uma lista são linhas separadas por um fio, não caixas.
-3. **Uma ação principal por tela.** Verde sólido só nela. As demais são
-   secundárias (borda) ou discretas (texto).
-4. **Cor confirma, não informa sozinha.** Todo estado tem palavra, e quase sempre
-   símbolo: "Atenção", "Estourado", seta de entrada ou saída, sinal + ou −.
+2. **Agrupar por superfície, não por cartão.** Um grupo é branco sobre o fundo cinza
+   (no escuro, um tom mais claro que o fundo), sem contorno nem sombra. Métricas relacionadas dividem uma faixa; itens de uma
+   lista são linhas separadas por um fio, que começa onde o texto começa.
+3. **Uma ação principal por tela.** Verde sólido só nela, e só no que a tela serve para
+   fazer: o Início, que é para ler, não tem nenhuma. As demais são secundárias
+   (preenchimento leve) ou discretas (texto). Uma lista vazia que repete a ação do
+   cabeçalho usa o botão secundário.
+4. **Cor é para a exceção.** O que está como se espera (pago, pendente, ativo, no
+   plano) é texto cinza; só o que pede um olhar tem etiqueta colorida. Todo estado tem
+   palavra, e quase sempre símbolo: a cor confirma, não informa sozinha.
+   - **Vermelho:** só problema, como atraso, falha ou valor abaixo de zero, e a
+     confirmação de uma ação que apaga algo. Despesa não é problema: tem a cor do texto
+     e o sinal de menos; no gráfico, cinza-azulado.
+   - **Verde:** o que se pode acionar, onde você está, dinheiro que entra e o que está
+     dentro do plano. Não enfeita ícone nem marca novidade.
+   - **Âmbar:** atenção ou perto de um limite. **Azul:** em andamento ou só informação.
 5. **Só o que flutua tem sombra de verdade.** Barra do topo, janelas, calendários
    e listas suspensas passam na frente da página. O que se lê e compara (painéis,
    tabelas, valores, campos) fica apoiado no fundo. Toda superfície é sólida.
 6. **Só afirmar o que há dados para afirmar.** Sem lançamentos, metas ou
    orçamentos, a tela não diz que está tudo em ordem: diz por onde começar. Também
    não diz enquanto uma leitura não chegou, nem quando ela falhou.
+7. **A frase de apoio diz o que o título não diz.** Uma data, uma contagem, uma regra
+   dos números ("Só o que já foi pago ou recebido"). Se ela só explica o título, sai: para
+   que a tela serve, quem conta é o estado vazio. O Início também responde uma vez só: a
+   faixa, os números e os orçamentos não se repetem em outro resumo.
 
 ## Onde fica cada coisa
 
@@ -49,8 +63,8 @@ não redefine a aparência delas.
 ## Tokens
 
 - **Texto (px):** 12 micro (atalhos, contadores, eixos) · 13 pequeno (rótulos,
-  apoio, cabeçalho de tabela) · 14 corpo · 16 destaque · 17 título de painel ·
-  24 métrica · 28 título da tela · 36 o número principal. A partir de 2400 px de
+  apoio, cabeçalho de tabela) · 14 corpo · 16 destaque · 18 título de painel ·
+  24 métrica · 32 título da tela · 40 o número principal. A partir de 2400 px de
   largura, tudo sobe um degrau.
 - **Pesos:** 400 leitura, 500 ênfase, 600 títulos, valores e ações. Não há caixa
   alta aplicada por CSS.
@@ -61,13 +75,15 @@ não redefine a aparência delas.
   calendários e janelas · 28 barra de salvar, que cresce com um aviso · pílula para
   botões e barra do topo. Um canto dentro do outro é concêntrico: o raio de fora é o
   de dentro mais o espaço entre eles.
-- **Sombras:** `xs` painéis e menu lateral; `md` barras, listas, calendários e dica
+- **Sombras:** `xs` o que se destaca dentro de um painel (a conversa aberta, a proposta
+  da Valora IA); painéis e menu lateral não têm; `md` barras, listas, calendários e dica
   dos gráficos; `lg` janelas, busca e ajuda.
 - **Folga da janela:** 10 px (`--valora-dock`) entre as barras, ou o menu, e a borda.
 - **Largura do conteúdo:** 110 rem; 124 rem em monitores grandes. Em ultrawide o
   conteúdo fica centralizado em vez de esticar.
 - **Movimento:** 110 e 170 ms; `prefers-reduced-motion` desliga.
-- **Cor:** superfícies (`bg`, `surface`, `surface-soft`, `surface-sunken`), bordas
+- **Cor:** superfícies (`bg`, `surface`, `surface-soft`, `surface-sunken`), preenchimento
+  de botões secundários, busca e linha do menu (`fill`, `-hover`, `-pressed`), bordas
   (`border`, `-subtle`, `-strong`, `-control`), textos (`text-strong`, `text`,
   `muted`, `muted-soft`), ação (`primary`) e significado (`success`, `warning`,
   `danger`, `info`, `income`, `expense`), sempre com o prefixo `--valora-`. Todo
@@ -79,8 +95,8 @@ não redefine a aparência delas.
 Tudo que passa na frente da página é a mesma folha sólida: fundo
 `--valora-surface`, linha de 1 px em `--valora-border-strong` e sombra. A receita
 aparece uma vez, na seção 6 de `design-system.css`, e serve à barra do topo, à
-barra de salvar, ao menu da empresa, aos calendários, à dica dos gráficos, às
-janelas, à busca, à ajuda e ao atalho "Ir para o conteúdo". A lista de um campo de
+barra de salvar, ao menu da empresa, ao menu de uma linha, aos calendários, à dica dos
+gráficos, às janelas, à busca, à ajuda e ao atalho "Ir para o conteúdo". A lista de um campo de
 escolha repete os valores, porque o navegador a desenha à parte. O que é parte de um
 painel e só fica preso enquanto ele rola não é folha: os nomes das colunas de uma lista
 longa e o campo de mensagem da Valora IA usam o fundo do painel, sem sombra.
@@ -88,7 +104,8 @@ longa e o campo de mensagem da Valora IA usam o fundo do painel, sem sombra.
 - **Uma superfície nova que flutua** entra na lista de seletores dessa regra. Ela
   não ganha fundo, borda ou sombra próprios.
 - **O menu lateral e o cartão de entrada não flutuam:** nada passa por trás deles.
-  Usam a linha e a sombra dos painéis.
+  O menu faz parte do fundo, e só o item aberto é branco; o cartão é um painel. Com o
+  alto contraste do Windows, os dois ganham contorno.
 - **A linha é uma borda de verdade,** não uma sombra fina: é ela que continua
   aparecendo com o alto contraste do Windows.
 - **O foco não para embaixo de uma barra.** No alto, a página reserva a altura da
@@ -106,7 +123,7 @@ dados. Uma linha e uma sombra já mostram o que está na frente.
 
 ### Barra do topo
 
-`PageHeader` vira uma barra conforme a página rola: a frase de apoio sai e a barra
+`PageHeader` vira uma barra conforme a página rola: a frase de apoio, se houver, sai e a barra
 fica inteira antes de o conteúdo passar por trás dela. Um único interruptor decide
 isso, `--bar`, em `system.css`: ele desliga onde título e ações não cabem em uma
 linha (menos de 1180 px com o menu aberto, 960 px com ele recolhido) e em janelas
@@ -130,17 +147,17 @@ Importados de `"./ui"`.
 
 | Necessidade | Componente |
 | --- | --- |
-| Título, frase de apoio e ações da tela | `PageHeader` |
+| Título e ações da tela, com frase de apoio só quando ela informa | `PageHeader` |
 | Título de um painel | `PanelHeader` |
 | Números do topo | `MetricStrip` + `Metric` (`lead` no principal) |
 | Veredito com símbolo e atalho para agir | `StatusBanner` |
-| Aviso, sucesso ou erro em linha | `Notice` |
+| Aviso, sucesso ou erro em linha | `Notice`; com `onClose`, a resposta ao que foi feito mais abaixo na tela |
 | Lista curta de achados | `SignalList` |
 | Nada cadastrado ainda | `EmptyState`: o que é, por que está vazio, o que fazer |
 | Falha ao ler dados | `LoadErrorState`, sempre com "Tentar novamente" |
 | Carregando | `LoadingState` com a forma do que vem (`table`, `lines`, `page`) |
 | Abas e filtros curtos | `Segmented` |
-| Situação | `Badge` |
+| Situação | `Badge`; de um lançamento, `EntryStatus`, que usa as mesmas palavras em toda lista |
 | Receita ou despesa | `Flow` |
 | Uso de um limite | `Meter` + `MeterKey` |
 | Ranking de valores | `RankList` |
@@ -149,6 +166,7 @@ Importados de `"./ui"`.
 | Qualquer janela | `Dialog` |
 | Confirmação | `ConfirmDialog` |
 | Data e mês | `DateInput`, `MonthPicker` |
+| Botões no fim de uma linha | `RowActions`; o que não fica à vista vai em `RowMenu`, o último deles |
 | Entrada no aplicativo | `EntryLayout` |
 
 ### Faixa do Início
@@ -192,12 +210,60 @@ São `<select>` comuns, com a lista do Valora (`appearance: base-select`); onde 
 recurso não existe, abre a lista do sistema. Com o campo fechado, a seta do
 teclado abre a lista em vez de trocar o valor sem aviso.
 
+O formulário de um registro oferece os cadastros ativos e também o que já está salvo nele,
+mesmo desativado depois, com "· inativa" ao lado do nome. O que o campo mostra é o que será
+salvo. Quando o escolhido não pode mais ficar, porque foi desativado ou não serve para o tipo,
+o campo se esvazia e uma nota embaixo diz por quê (`classification`, em
+`lib/classification.ts`: Lançamentos, Recorrências, Contas a pagar e a receber, compra no
+cartão).
+
+### Valores e datas digitados
+
+`parseMoney` (`lib/money.ts`) lê todo valor que a pessoa digita: "1.500" é mil e
+quinhentos, "1500,5" e "1500.50" têm centavos. O que não é um valor, ou tem mais casas do
+que o campo aceita, vira `NaN`, para a tela recusar: são duas casas, e três na quantidade de
+um item de proposta. Somas são feitas em centavos (`inCents`, `itemsInCents`). O campo começa
+vazio, com "0,00" de exemplo: um zero já escrito se juntaria ao que a pessoa digita.
+
+`DateInput` é um campo de texto nosso, e não o de data do navegador: nele, 5/1/2027 digitado
+sem os zeros virava 5 de dezembro, e 26 virava o ano 26, sem nenhum aviso. O campo mostra o
+que a pessoa digita e lê a data quando ela termina, ao sair dele ou com Enter: 5/1/2027,
+27.12.2026, 271226 e 27/12/26, com o ano de dois números sempre deste século. Só o dia, ou só
+o dia e o mês, mudam essa parte da data que estava lá. Um clique escolhe o dia, o mês ou o
+ano, e depois do texto ele começa pelo dia; arrastar o mouse escolhe partes inteiras. As setas
+passam de uma parte para a outra ou mudam a que está escolhida. Uma data copiada de outro lugar
+fica no lugar da que estava lá. `onChange` recebe a data pronta (aaaa-mm-dd ou "").
+
+A data incompleta, a que não existe e a de antes de 1900 ficam no campo para a pessoa
+corrigir, e nada é salvo com elas, também onde a data é opcional. No campo opcional de um
+formulário que passa de um registro para outro, a `key` é o registro, para a recusa não ir
+junto. Com `filter` (Relatórios, Cenários, extrato da conta) a data só escolhe o que aparece:
+em vez da recusa, volta a que estava lá.
+
+Terminar de digitar pode mudar a tela, e quem termina costuma já estar apertando um botão. A
+mudança espera o mouse soltar (`afterPress`), para o botão não sair de baixo do ponteiro.
+
+O número de uma regra de Alertas é salvo quando a pessoa sai do campo, não a cada tecla. O que
+não é um número fica no campo com uma nota embaixo, e a regra continua com o anterior. O número
+que o servidor recusa também fica, com a nota "Não foi salvo.", e é mandado de novo quando a
+pessoa sai do campo, aplica as regras ou atualiza os alertas. O aviso diz de qual regra ele é,
+acima do botão delas, até a mesma mudança ser salva. Enquanto ela não é, "Aplicar e recalcular"
+não recalcula os alertas nem fecha as regras.
+
 ### Diálogos
 
 `Dialog` cuida de largura, cabeçalho, corpo com rolagem, rodapé, Esc, clique
 fora, foco preso e devolução do foco. Com `busy`, nada fecha a janela durante a
 gravação. O botão principal fica à direita; em confirmações, o foco começa em
-"Cancelar". Vermelho só quando a ação apaga algo.
+"Cancelar". Vermelho só quando a ação apaga algo. Com um menu ou uma lista de escolha
+aberta, o primeiro Esc e o primeiro clique fora fecham só essa lista. A segunda metade de
+um clique duplo que abriu ou fechou a janela não faz nada. Se outra janela já tem o foco
+quando esta fecha, ele fica lá, e volta para o lugar de antes quando ela também fechar.
+
+Enter logo depois de a janela abrir não confirma nada: nos primeiros 700 ms (`NOTICED`) ele
+só vale depois de outra tecla ou de um aperto do mouse, que mostram que ela foi vista. Segurar
+Enter conta uma vez só em todo o aplicativo (`main.tsx`), menos em texto de várias linhas.
+Quando a ação é recusada, a pergunta fecha, para a mensagem ficar à vista.
 
 Dar baixa (pagar fatura, marcar como pago ou recebido) também passa pelo
 `ConfirmDialog`, com `tone="primary"` e uma `fact-list` com valor, conta e
@@ -206,8 +272,38 @@ vencimento: quem confirma vê de onde o dinheiro sai ou onde ele entra.
 ### Tabelas
 
 - Primeira coluna com o nome; valores à direita, com algarismos de largura igual.
-- Só fios horizontais. As ações da linha são texto cinza e ganham cor com o
-  ponteiro ou o teclado, mas nunca ficam escondidas.
+- Só fios horizontais. As ações à vista na linha são texto cinza e ganham cor com o
+  ponteiro ou o teclado.
+- À vista ficam o que só consulta o registro, o próximo passo que ele espera e
+  "Editar". O resto vai para "Mais opções" (`RowMenu`), a última coisa da linha; no
+  menu, o que apaga vem por último, depois de um fio. Uma lista com uma ação só mostra a
+  ação e não tem menu (Equipe, Contas a pagar e a receber, Faturas, Fechamento mensal).
+  Fora das tabelas, os anexos também têm o menu. Alertas e Conexões bancárias deixam todas
+  as ações à vista; nas conversas da Valora IA, a lixeira fica à vista na que está aberta e
+  aparece nas outras com o ponteiro ou o teclado.
+- O nome do menu diz de qual registro ele é. Onde dois podem ter o mesmo nome, leva mais
+  uma coisa que a linha mostra: "Mais opções de Banco, Conta corrente".
+- Editar, desativar, pausar ou excluir muda só a linha, e na hora. Depois a lista é relida em
+  silêncio (`load({ quiet: true })`), sem dar lugar à forma de carregamento. Um registro novo
+  ainda não está na lista: ela é lida com a forma de carregamento, para não parecer que nada
+  foi salvo, nem que ele é o único. Se só essa leitura falha, a mensagem é `SAVED_UNREAD`, que diz que a mudança foi
+  salva: quem lê "tente de novo" faz duas vezes. A opção que demora devolve a sua promessa, e o
+  ⋯ mostra a roda até o fim; não fica desligado, porque perderia o foco.
+- O que a lista recusa é dito acima dela, em um `Notice` com `onClose`. Com a lista rolada,
+  ele fica preso logo abaixo da barra do topo, ou no alto da janela, até ser fechado. Dentro de
+  um painel, como as regras de Alertas, ele vem acima do botão e fica preso ao pé da janela. De
+  duas mensagens, só a última fica presa, para uma não cobrir a outra. O segundo clique no X não
+  aperta o que veio para o lugar dele.
+- Um clique vale uma ação. Em `RowActions`, a segunda metade de um clique duplo não conta:
+  a linha pode ter mudado de lugar. Depois de uma escolha no menu, o mesmo aperto, no mesmo
+  ponto da tela ou com Enter de novo, só volta a valer com a resposta na tela e tempo para
+  vê-la (`NOTICED`): ali pode estar o botão de outra linha, ou a opção que desfaz a escolha.
+  Outra tecla no meio, ou outra linha trazida pela roda do mouse, já faz dele outro aperto.
+  Em Propostas, onde estava um passo aparece o seguinte, ou o de outra proposta, e ele
+  espera o mesmo tempo. Se o ponteiro foi até outra proposta que acabou de mudar de lugar,
+  basta a metade.
+- Pelo teclado, o menu não abre fora da vista: com a linha rolada para longe, o primeiro
+  Enter só a traz de volta.
 - Em listas longas, `table-scroll--sticky` mantém o cabeçalho visível, logo abaixo
   da barra do topo, a partir de 1360 px. Abaixo disso, o que não couber rola de
   lado dentro do painel, com uma sombra na borda enquanto houver mais colunas.
@@ -217,7 +313,11 @@ vencimento: quem confirma vê de onde o dinheiro sai ou onde ele entra.
 - Depois de editar ou excluir, a pessoa continua no mesmo lugar. A referência é a
   posição de uma linha vizinha, não a da rolagem: o conteúdo muda a largura das
   colunas e, com ela, a altura das linhas. Pelo mesmo motivo, o texto das ações da
-  linha não muda durante a gravação.
+  linha não muda durante a gravação. Quando a linha excluída leva o seu botão embora, o
+  foco vai para a linha vizinha inteira, onde um Enter a mais não faz nada, ou, sem
+  nenhuma, para a janela ou a página.
+- A linha de uma proposta aprovada também pede uma data. Abaixo de 1536 px ela ocupa duas
+  linhas, com o campo ao lado do botão dele.
 - A janela abre em 1280 × 800 e pode chegar a 1000 × 680. Em 1280 toda tabela
   precisa caber inteira.
 - Informação de apoio vai na segunda linha da célula (`cell-subtitle`) antes de
@@ -252,9 +352,10 @@ está digitando.
 ## Montagem de uma tela
 
 ```tsx
-<PageHeader title="…" description="…" actions={…} />
+<PageHeader title="…" actions={…} />
 {!loading && !loadFailed && <MetricStrip label="…">…</MetricStrip>}
-{showForm && <form className="panel form-panel">…</form>}
+{showForm && <form className="panel form-panel">…{formError && <Notice tone="error">…</Notice>}</form>}
+{!loadFailed && error && <Notice tone="error" onClose={() => setError("")}>{error}</Notice>}
 <section className="panel table-panel">
   {loading ? <LoadingState label="…" />
     : loadFailed ? <LoadErrorState title="…" message={error} onRetry={load} />
@@ -264,7 +365,71 @@ está digitando.
 ```
 
 `loadFailed` só vale quando não há nada para mostrar. Se a leitura falhar com
-dados na tela, eles ficam e o erro aparece em um `Notice`.
+dados na tela, eles ficam e o erro aparece em um `Notice`. Ele vem de `loaded`, que diz se a
+última leitura deu certo, e não da mensagem: abrir o formulário limpa a mensagem, e a lista
+que não foi lida diria que está vazia.
+
+O que o formulário recusa é dito nele (`formError`); o resto, acima da lista (`error`), com o
+formulário aberto ou não. Excluir o registro que está aberto no formulário fecha o
+formulário. O que é gravado em mais de uma etapa sabe o que já entrou quando para no meio, e
+salvar de novo não repete nada (itens de uma proposta, importação de extrato).
+
+Enquanto o formulário é salvo, o que o fecharia ou o encheria com outro registro fica parado,
+como o mês do Planejamento (`MonthPicker` com `disabled`).
+
+Mudar um registro que foi excluído em outro computador, ou que a pessoa não pode mais mudar,
+não dá erro no banco, só não muda nada. A tela confere se alguma linha voltou, pergunta qual
+dos dois aconteceu (`whyUnsaved`, em `lib/recordUses.ts`), diz isso e deixa o formulário aberto.
+
+O que mudou em outro lugar não é desfeito pela edição que já estava aberta. Lançamentos e
+Recorrências só gravam se o registro ainda está como o formulário o abriu. Se não está, nada é
+salvo: o formulário recebe o que é novo, mantém o que a pessoa mudou, e ela confere e salva de
+novo. Uma proposta que mudou, nela ou nos itens, precisa ser aberta de novo, porque o total dela
+é o deles.
+
+### Extrato do banco
+
+`lib/statementImport.ts` lê o que os bancos exportam: data com ou sem o ano, o sinal antes ou
+depois do valor, acentos em Windows-1252 ou UTF-16, as linhas de título acima dos nomes das
+colunas, e a planilha que na verdade é um texto ou uma página. O mês só vem antes do dia quando o
+próprio arquivo prova. A linha que não dá para entender fica de fora, sem data nem valor
+inventados.
+
+O que não é um movimento também fica de fora: o saldo e o total, quando a linha não diz mais nada
+("SALDO DO DIA" sim, "Saldo da obra" não), e o que está embaixo de "Lançamentos futuros" ou na
+folha com esse nome, mesmo que o arquivo comece por aí. A palavra que um banco novo usar no saldo
+entra em `BALANCE_WORDS`; a que chegou sem uma letra com acento vale quando as outras encaixam em
+uma delas ("SALDO DI?RIO" sim, "Saldo sal?o" não). As duas telas dizem, onde se vê sem rolar a
+lista, quantas linhas ficaram de fora e por quê (`leftOutOfStatement`): nada some sem aviso. Se não
+sobra nenhum movimento, o arquivo é recusado e a mensagem diz o que ele tem.
+
+Sem uma descrição, vale o que o movimento é (Pix, tarifa) e de quem ou para quem. O que o banco
+escreve na linha de baixo, como quem pagou, vai junto, depois de " • ".
+
+Se é entrada ou saída, cada linha diz por si. O D ou o C, ou "Entrada" e "Saída", em uma coluna
+feita para isso, vale mais do que o sinal: ali o menos é de um estorno. O sinal vale mais do que
+as outras palavras, porque "Débito" e "Crédito" também são formas de pagar. Com uma coluna para
+as entradas e outra para as saídas, o valor está nelas, e o "Total" é o saldo; nas de um
+contador está o número das contas, e o valor fica na coluna "Valor". Se só sobram as palavras,
+"débito" e "saída" valem mais, e entre as outras vale a primeira: "Pix recebido - Compra de
+camisa" é uma entrada. O que foi desfeito troca de lado: "Devolução de compra" é uma entrada, e
+"Estorno de venda", uma saída. A linha que não diz entra como receita, e a tela conta quantas são
+e pede para conferir (`sidelessStatement`). A fatura de um cartão é recusada, com o motivo: nela a
+compra não tem sinal e entraria como receita.
+
+Na Conciliação, cada linha é gravada com o número que o banco deu a ela ou, sem ele, com o
+lugar dela no arquivo. Por isso as que ficam de fora também contam no lugar das outras. Quando
+o número é de muitas, ou outra linha ocupa aquele lugar, o dia e o valor vão junto, para uma
+não passar por outra já conciliada. Com o mesmo número e o mesmo valor em dias próximos, a tela
+pergunta ("Duplicidade?"). No Open Finance o número é de um movimento só: se o valor é outro,
+foi o banco que corrigiu. O que a pessoa decidiu (ignorar, deixar sem categoria) vale enquanto
+o extrato está aberto, também depois de confirmar as outras linhas.
+
+Até a 1.0.49 os arquivos em Windows-1252 perdiam os acentos, e da linha com mais de um texto só
+um era salvo. O que foi salvo assim ainda é reconhecido (`savedSignatures`): primeiro a linha que
+diz tudo igual, depois a que diz só uma parte. Na Conciliação, esta só quando há uma linha salva
+para cada linha do arquivo que pode ser ela: na dúvida a tela pergunta, em vez de esconder uma
+linha nova. Em Importar extrato são marcadas tantas linhas quantas já estão na conta.
 
 ## O que a consolidação removeu
 

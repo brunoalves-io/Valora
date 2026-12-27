@@ -21,6 +21,8 @@ import {
   percentFormat,
   plural,
   RankList,
+  RowActions,
+  SAVED_UNREAD,
   Statement,
   StatusBanner,
   TimeChart,
@@ -234,8 +236,8 @@ export function MonthlyClosingPage() {
   // Whether the last read worked: the next one can then replace it in place.
   const loaded = useRef(false);
 
-  /** `quiet` keeps what is on the screen, messages included, while it is read again. */
-  async function load({ quiet = false } = {}) {
+  /** `quiet` keeps what is on the screen, messages included, while it is read again; `saved` when the month was just closed. */
+  async function load({ quiet = false, saved = false } = {}) {
     if (!supabase || !activeCompany) return;
 
     const read = ++latestRead.current;
@@ -262,7 +264,8 @@ export function MonthlyClosingPage() {
 
     if (previewResult.error || closingResult.error) {
       setError(
-        previewResult.error?.message ||
+        (saved && SAVED_UNREAD) ||
+          previewResult.error?.message ||
           closingResult.error?.message ||
           "Não foi possível montar o fechamento mensal.",
       );
@@ -360,10 +363,11 @@ export function MonthlyClosingPage() {
           : closeError.message,
       );
     } else {
-      setPendingClose(false);
-      await load();
+      // By the time the question goes away, the month shows as closed.
+      await load({ quiet: true, saved: true });
     }
 
+    setPendingClose(false);
     setClosing(false);
   }
 
@@ -399,11 +403,8 @@ export function MonthlyClosingPage() {
     );
 
     if (invokeError || !data?.answer) {
-      setError(
-        invokeError?.message ||
-          data?.error ||
-          "A Valora IA não conseguiu gerar o resumo deste fechamento.",
-      );
+      // The error of the call itself is in English and gives no reason.
+      setError(data?.error || "A Valora IA não conseguiu gerar o resumo deste fechamento. Tente novamente em instantes.");
       setGeneratingAI(false);
       return;
     }
@@ -504,7 +505,6 @@ export function MonthlyClosingPage() {
   const header = (
     <PageHeader
       title="Fechamento mensal"
-      description="O resultado de cada mês registrado como relatório, para comparar a evolução da empresa."
       actions={
         <>
           <MonthPicker
@@ -576,7 +576,7 @@ export function MonthlyClosingPage() {
     <>
       {header}
 
-      {error && <Notice tone="error">{error}</Notice>}
+      {error && <Notice tone="error" onClose={() => setError("")}>{error}</Notice>}
 
       <StatusBanner
         tone={status === "closed" ? "healthy" : status === "ready" ? "warning" : "neutral"}
@@ -634,10 +634,7 @@ export function MonthlyClosingPage() {
 
       <div className="main-aside">
         <section className="panel panel--flush">
-          <PanelHeader
-            title="Demonstração do resultado"
-            description="Como a receita do mês virou resultado líquido."
-          />
+          <PanelHeader title="Demonstração do resultado" />
           <Statement
             label={`Demonstração do resultado de ${monthLabel(selectedStart).toLowerCase()}`}
             rowClassName="monthly-dre-row"
@@ -654,7 +651,7 @@ export function MonthlyClosingPage() {
 
         <div className="stack">
           <section className="panel">
-            <PanelHeader title="Maiores despesas" description="Categorias que mais pesaram no mês." />
+            <PanelHeader title="Maiores despesas" />
             {topCategories.length === 0 ? (
               <p className="empty-inline">Nenhuma despesa paga nesta competência.</p>
             ) : (
@@ -671,7 +668,7 @@ export function MonthlyClosingPage() {
           </section>
 
           <section className="panel">
-            <PanelHeader title="Margens e pendências" description="Rentabilidade e vencidos sem baixa no fim do mês." />
+            <PanelHeader title="Margens e pendências" description="Em atraso é o que venceu e estava sem baixa no fim do mês." />
             <dl className="sum-list sum-list--full">
               <div><dt>Margem bruta</dt><dd>{percent.format(numberValue(displayed.dre?.gross_margin))}</dd></div>
               <div><dt>Margem operacional</dt><dd>{percent.format(numberValue(displayed.dre?.operating_margin))}</dd></div>
@@ -742,7 +739,6 @@ export function MonthlyClosingPage() {
         <section className="panel">
           <PanelHeader
             title="Metas"
-            description="O que foi planejado e o que aconteceu."
             aside={goals.length > 0 && `${displayed.goals_achieved} de ${displayed.goals_total} atingidas`}
           />
           {goals.length === 0 ? (
@@ -772,7 +768,7 @@ export function MonthlyClosingPage() {
         <section className={history.length === 0 ? "panel monthly-performance-panel is-empty" : "panel monthly-performance-panel"}>
           <PanelHeader
             title="Histórico"
-            description="Meses fechados. Escolha um mês para abrir o relatório."
+            description="Escolha um mês para abrir o relatório."
             aside={history.length > 0 && plural(history.length, "mês fechado", "meses fechados")}
           />
           {history.length === 0 ? (
@@ -811,7 +807,7 @@ export function MonthlyClosingPage() {
             <p>Resultado, mudanças desde o fechamento anterior e prioridades para o próximo mês.</p>
 
             {selectedClosing?.ai_summary ? (
-              <div className="monthly-ai-summary ai-brief-answer">{selectedClosing.ai_summary}</div>
+              <div className="monthly-ai-summary">{selectedClosing.ai_summary}</div>
             ) : (
               <p className="monthly-ai-empty">
                 {selectedClosing
@@ -835,7 +831,7 @@ export function MonthlyClosingPage() {
             </div>
 
             {selectedClosing && canManage && (
-              <div className="ai-brief-actions">
+              <div className="monthly-ai-actions">
                 <button
                   className="ghost write-action"
                   type="button"
@@ -891,7 +887,7 @@ export function MonthlyClosingPage() {
                         {item.goals_total > 0 ? `${item.goals_achieved} de ${item.goals_total}` : "—"}
                       </td>
                       <td>
-                        <div className="record-actions">
+                        <RowActions>
                           {current ? (
                             <span className="record-current">Em exibição</span>
                           ) : (
@@ -906,7 +902,7 @@ export function MonthlyClosingPage() {
                               Abrir
                             </button>
                           )}
-                        </div>
+                        </RowActions>
                       </td>
                     </tr>
                   );

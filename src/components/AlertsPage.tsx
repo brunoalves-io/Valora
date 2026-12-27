@@ -1,7 +1,8 @@
 // TSX · AlertsPage.tsx · what needs attention, and the rules that watch for it · React
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { useCompany } from "../contexts/CompanyContext";
 import { writtenDate } from "../lib/dates";
+import { parseMoney } from "../lib/money";
 import { supabase } from "../lib/supabase";
 import { InterfaceIcon } from "./InterfaceIcon";
 import { useAfterRecurringSync } from "./RecurringSyncGate";
@@ -11,11 +12,16 @@ import {
   LoadErrorState,
   LoadingState,
   money,
+  NO_ACCESS,
   Notice,
   PageHeader,
   PanelHeader,
+  RowActions,
+  SAVED_UNREAD,
   Segmented,
 } from "./ui";
+import { afterPress } from "./ui/afterPress";
+import { dropSecondClick } from "./ui/dropSecondClick";
 
 type AlertSeverity = "info" | "warning" | "critical";
 type AlertTarget =
@@ -62,6 +68,13 @@ type AutomationRule = {
   threshold: number | string;
 };
 
+/** What each action leaves in the alert, as in the database. */
+const AFTER = {
+  read: { is_read: true },
+  unread: { is_read: false },
+  dismiss: { is_read: true, is_dismissed: true },
+  restore: { is_dismissed: false },
+};
 
 const ruleMeta: Record<
   RuleKind,
@@ -132,6 +145,84 @@ function describeEmpty(dismissed: number, rulesOff: number) {
   );
 }
 
+type SaveNumber = () => Promise<boolean>;
+
+/** A number of a rule. It is saved when the person is done with it, not at each key. */
+function RuleNumber({ label, value, days, numbers, onSave }: {
+  label: string;
+  value: number;
+  /** The least and the most days that it takes. Without them, it is an amount. */
+  days?: [least: number, most: number];
+  /** What saves each number of the panel, for the button that applies them. */
+  numbers: RefObject<Set<SaveNumber>>;
+  /** Answers whether it was saved. */
+  onSave: (value: number) => Promise<boolean>;
+}) {
+  const [typed, setTyped] = useState<string | null>(null);
+  /** Why what was typed is not the number of the rule. It stays there, with this note, and the saved one goes on. */
+  const [problem, setProblem] = useState("");
+  // Coming or going, it moves what is under it.
+  const say = (note: string) => afterPress(() => setProblem(note));
+  // On its way to the server. Typing the old number again is a change from this one.
+  const sending = useRef<number | null>(null);
+
+  /** Answers whether what is typed is saved, or on its way. */
+  const save: SaveNumber = async () => {
+    if (typed === null) return true;
+    const number = !typed.trim()
+      ? NaN
+      : days
+        ? Math.min(days[1], Math.max(days[0], Math.round(Number(typed))))
+        : parseMoney(typed);
+    if (!Number.isFinite(number)) {
+      say(days ? `Digite um número de ${days[0]} a ${days[1]}.` : "Digite um valor, como 1.500,00.");
+      return false;
+    }
+    // Already on its way: it stays there until the answer comes.
+    if (number === sending.current) return true;
+
+    say("");
+    if (number !== (sending.current ?? value)) {
+      sending.current = number;
+      const saved = await onSave(number);
+      const isLast = sending.current === number;
+      if (isLast) sending.current = null;
+      // It is sent again when the person leaves the field, or applies the rules.
+      if (!saved && isLast) say("Não foi salvo.");
+      if (!saved) return false;
+    }
+    // Now it shows what is saved, unless more was typed meanwhile.
+    setTyped((current) => (current === typed ? null : current));
+    return true;
+  };
+  useEffect(() => {
+    numbers.current.add(save);
+    return () => void numbers.current.delete(save);
+  });
+
+  return (
+    <label>
+      {label}
+      <span className="input-group">
+        {!days && <span aria-hidden="true">R$</span>}
+        <input
+          {...(days ? { type: "number", min: days[0], max: days[1] } : { inputMode: "decimal" })}
+          value={typed ?? String(value).replace(".", ",")}
+          aria-invalid={problem ? true : undefined}
+          onChange={(event) => {
+            setTyped(event.target.value);
+            setProblem("");
+          }}
+          onBlur={() => void save()}
+          onKeyDown={(event) => { if (event.key === "Enter") void save(); }}
+        />
+        {days && <span>{value === 1 ? "dia" : "dias"}</span>}
+      </span>
+      {problem && <small role="alert">{problem}</small>}
+    </label>
+  );
+}
+
 export function AlertsPage({
   onNavigate,
   onChanged,
@@ -148,6 +239,8 @@ export function AlertsPage({
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
+  /** The last change of a rule that was not saved. It is said until that same one is, whatever happens to the others. */
+  const [refused, setRefused] = useState<{ change: string; rule: string; message: string } | null>(null);
 
   const canConfigure = activeRole === "owner" || activeRole === "admin";
 
@@ -157,13 +250,22 @@ export function AlertsPage({
   const outdated = useRef(false);
   // Whether the last read worked: the next one can then replace it in place.
   const loaded = useRef(false);
+  // An alert was changed here since then: that was saved, even if the list cannot be read again.
+  const saved = useRef(false);
+  // Changes of the rules on their way to the server. Each one answers why it was refused, or "".
+  const savingRules = useRef(new Set<Promise<string>>());
+  // What was saved in them since the last read began: the list that it brings may be of before that.
+  const savedRules = useRef(new Map<string, Partial<AutomationRule>>());
   const dismissedChoice = useRef<HTMLInputElement>(null);
+  const rulesPanel = useRef<HTMLElement>(null);
+  const ruleNumbers = useRef(new Set<SaveNumber>());
 
   /** `quiet` keeps what is on the screen, messages included, while it is read again. */
   async function load({ refresh = true, quiet = false } = {}) {
     if (!supabase || !activeCompany) return;
 
     const read = ++latestRead.current;
+    savedRules.current.clear();
     outdated.current ||= refresh;
     if (!quiet) {
       setLoading(true);
@@ -187,7 +289,12 @@ export function AlertsPage({
 
       if (refreshError || planningRefreshError) {
         loaded.current = false;
-        setError(refreshError?.message || planningRefreshError?.message || "Não foi possível atualizar os alertas.");
+        setError(
+          (saved.current && SAVED_UNREAD) ||
+            refreshError?.message ||
+            planningRefreshError?.message ||
+            "Não foi possível atualizar os alertas.",
+        );
         setLoading(false);
         return;
       }
@@ -209,15 +316,17 @@ export function AlertsPage({
 
     if (alertResult.error || ruleResult.error) {
       setError(
-        alertResult.error?.message ||
+        (saved.current && SAVED_UNREAD) ||
+          alertResult.error?.message ||
           ruleResult.error?.message ||
           "Não foi possível carregar os alertas.",
       );
       loaded.current = false;
     } else {
       loaded.current = true;
+      saved.current = false;
       setAlerts((alertResult.data ?? []) as AlertItem[]);
-      setRules((ruleResult.data ?? []) as AutomationRule[]);
+      setRules(((ruleResult.data ?? []) as AutomationRule[]).map((rule) => ({ ...rule, ...savedRules.current.get(rule.id) })));
     }
 
     setLoading(false);
@@ -260,97 +369,121 @@ export function AlertsPage({
     });
   }, [listedAlerts, filter]);
 
-  async function setState(item: AlertItem, action: "read" | "unread" | "dismiss" | "restore") {
-    if (!supabase) return;
+  /** Answers whether it was saved. The list shows it at once. */
+  async function save(item: AlertItem, action: keyof typeof AFTER) {
+    if (!supabase) return false;
 
-    setError("");
     const { error: stateError } = await supabase.rpc("set_alert_state", {
       p_alert_id: item.id,
       p_action: action,
     });
 
+    // Of the last one asked for: of many, some may be saved and the rest refused.
+    saved.current = !stateError;
     if (stateError) {
       setError(stateError.message);
-      return;
+      return false;
     }
 
-    await load({ refresh: false });
+    setAlerts((current) => current.map((alert) => (alert.id === item.id ? { ...alert, ...AFTER[action] } : alert)));
+    return true;
   }
 
-  async function openAlert(item: AlertItem) {
+  async function setState(item: AlertItem, action: keyof typeof AFTER) {
+    setError("");
+    if (await save(item, action)) await load({ refresh: false, quiet: true });
+  }
+
+  function openAlert(item: AlertItem) {
     if (!item.target_page) return;
-
-    if (!item.is_read) {
-      await setState(item, "read");
-    }
-
+    // Nobody has to wait for it to be marked.
+    if (!item.is_read) void setState(item, "read");
     onNavigate(item.target_page);
   }
 
-  async function refreshNow() {
+  /** Sends the numbers that still wait in the rules, typed now or refused before. Answers whether nothing is left to save. */
+  async function saveNumbers() {
+    const saved = await Promise.all([...ruleNumbers.current].map((save) => save()));
+    const refusals = await Promise.all(savingRules.current);
+    if (!saved.includes(false) && !refusals.some(Boolean)) return true;
+    // What is not a number is not sent, and its note says what to type.
+    rulesPanel.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+    return false;
+  }
+
+  /** The alerts are calculated with the numbers on the screen, or not at all. */
+  async function refreshNow({ closeRules = false } = {}) {
     setRefreshing(true);
-    await load();
+    if (await saveNumbers()) {
+      if (closeRules) setShowSettings(false);
+      setRefused(null);
+      await load();
+    }
     setRefreshing(false);
   }
 
   async function markAllRead() {
-    if (!supabase) return;
-
     const unread = alerts.filter((item) => !item.is_read && !item.is_dismissed);
     setError("");
 
     for (const item of unread) {
-      const { error: stateError } = await supabase.rpc("set_alert_state", {
-        p_alert_id: item.id,
-        p_action: "read",
-      });
-      if (stateError) {
-        setError(stateError.message);
-        break;
-      }
+      if (!(await save(item, "read"))) break;
     }
 
     await load({ refresh: false, quiet: true });
   }
 
+  /** Answers whether it was saved. */
   async function updateRule(
     rule: AutomationRule,
     patch: Partial<Pick<AutomationRule, "enabled" | "days_before" | "horizon_days" | "threshold">>,
   ) {
-    if (!supabase || !canConfigure) return;
+    if (!supabase || !canConfigure) return false;
+    const client = supabase;
 
-    setError("");
+    // One at a time: of two changes in a row, the last one is the one that stays.
+    const request = Promise.all(savingRules.current).then(async () => {
+      const { data, error: updateError } = await client
+        .from("automation_rules")
+        .update({
+          ...patch,
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", rule.id)
+        .select("id");
+      return updateError ? updateError.message : data.length > 0 ? "" : NO_ACCESS;
+    });
+    savingRules.current.add(request);
+    const message = await request;
+    savingRules.current.delete(request);
 
-    const { error: updateError } = await supabase
-      .from("automation_rules")
-      .update({
-        ...patch,
-        updated_at: new Date().toISOString(),
-      })
-      .eq("id", rule.id);
+    const change = `${rule.id} ${Object.keys(patch)}`;
+    // Above the button of the rules, it moves that one as it comes and goes.
+    afterPress(() =>
+      setRefused((current) =>
+        message ? { change, rule: ruleMeta[rule.kind].title, message } : current?.change === change ? null : current,
+      ),
+    );
+    if (message) return false;
 
-    if (updateError) {
-      setError(updateError.message);
-      return;
-    }
-
+    savedRules.current.set(rule.id, { ...savedRules.current.get(rule.id), ...patch });
     setRules((current) =>
       current.map((item) => (item.id === rule.id ? { ...item, ...patch } : item)),
     );
-  }
-
-  async function saveSettings() {
-    setShowSettings(false);
-    await refreshNow();
+    return true;
   }
 
   const loadFailed = Boolean(error) && !loading && alerts.length === 0 && rules.length === 0;
+  const refusal = refused && (
+    <Notice tone="error" title={`A regra “${refused.rule}” não foi salva`} onClose={() => setRefused(null)}>
+      {refused.message}
+    </Notice>
+  );
 
   return (
     <>
       <PageHeader
         title="Alertas"
-        description="O Valora acompanha vencimentos, faturas, recorrências, caixa, orçamentos e metas."
         actions={
           <>
             {canConfigure && (
@@ -381,11 +514,11 @@ export function AlertsPage({
         }
       />
 
-      {showSettings && canConfigure && (
-        <section className="panel">
+      {showSettings && canConfigure ? (
+        <section className="panel" ref={rulesPanel}>
           <PanelHeader
             title="Regras automáticas"
-            description="Ligue, desligue e ajuste quando cada alerta deve aparecer. Os ajustes são salvos na hora."
+            description="Os ajustes são salvos na hora."
           />
           <div className="row-list">
             {rules.map((rule) => {
@@ -411,63 +544,31 @@ export function AlertsPage({
 
                   {meta.mode === "days" && (
                     <div className="setting-fields">
-                      <label>
-                        Avisar com antecedência de
-                        <span className="input-group">
-                          <input
-                            type="number"
-                            min="0"
-                            max="90"
-                            value={rule.days_before}
-                            onChange={(event) =>
-                              void updateRule(rule, {
-                                days_before: Math.max(0, Math.min(90, Number(event.target.value))),
-                              })
-                            }
-                          />
-                          <span>{rule.days_before === 1 ? "dia" : "dias"}</span>
-                        </span>
-                      </label>
+                      <RuleNumber
+                        label="Avisar com antecedência de"
+                        value={rule.days_before}
+                        days={[0, 90]}
+                        numbers={ruleNumbers}
+                        onSave={(days_before) => updateRule(rule, { days_before })}
+                      />
                     </div>
                   )}
 
                   {meta.mode === "projection" && (
                     <div className="setting-fields">
-                      <label>
-                        Horizonte
-                        <span className="input-group">
-                          <input
-                            type="number"
-                            min="1"
-                            max="365"
-                            value={rule.horizon_days}
-                            onChange={(event) =>
-                              void updateRule(rule, {
-                                horizon_days: Math.max(
-                                  1,
-                                  Math.min(365, Number(event.target.value)),
-                                ),
-                              })
-                            }
-                          />
-                          <span>{rule.horizon_days === 1 ? "dia" : "dias"}</span>
-                        </span>
-                      </label>
-                      <label>
-                        Limite mínimo
-                        <span className="input-group">
-                          <span aria-hidden="true">R$</span>
-                          <input
-                            value={String(rule.threshold)}
-                            onChange={(event) =>
-                              void updateRule(rule, {
-                                threshold: Number(event.target.value.replace(",", ".")) || 0,
-                              })
-                            }
-                            inputMode="decimal"
-                          />
-                        </span>
-                      </label>
+                      <RuleNumber
+                        label="Horizonte"
+                        value={rule.horizon_days}
+                        days={[1, 365]}
+                        numbers={ruleNumbers}
+                        onSave={(horizon_days) => updateRule(rule, { horizon_days })}
+                      />
+                      <RuleNumber
+                        label="Limite mínimo"
+                        value={Number(rule.threshold)}
+                        numbers={ruleNumbers}
+                        onSave={(threshold) => updateRule(rule, { threshold })}
+                      />
                     </div>
                   )}
                 </div>
@@ -475,15 +576,17 @@ export function AlertsPage({
             })}
           </div>
 
+          {refusal}
+
           <div className="form-actions">
-            <button type="button" className="primary" onClick={() => void saveSettings()}>
+            <button type="button" className="primary" onClick={() => void refreshNow({ closeRules: true })}>
               Aplicar e recalcular
             </button>
           </div>
         </section>
-      )}
+      ) : refusal}
 
-      {!loadFailed && error && <Notice tone="error">{error}</Notice>}
+      {!loadFailed && error && <Notice tone="error" onClose={() => setError("")}>{error}</Notice>}
 
       <section className="panel table-panel">
         {!loadFailed && (
@@ -591,12 +694,12 @@ export function AlertsPage({
                 {item.amount !== null && (
                   <strong className="alert-row-amount num">{money.format(Number(item.amount))}</strong>
                 )}
-                <div className="alert-row-actions">
+                <RowActions className="alert-row-actions">
                   {!item.is_dismissed && (
                     <button
                       type="button"
                       className="table-action read-action"
-                      onClick={() => void setState(item, item.is_read ? "unread" : "read")}
+                      onClick={(event) => dropSecondClick(event, setState(item, item.is_read ? "unread" : "read"))}
                     >
                       {item.is_read ? "Marcar como não lido" : "Marcar como lido"}
                     </button>
@@ -604,18 +707,16 @@ export function AlertsPage({
                   <button
                     type="button"
                     className="table-action read-action"
-                    onClick={() =>
-                      void setState(item, item.is_dismissed ? "restore" : "dismiss")
-                    }
+                    onClick={(event) => dropSecondClick(event, setState(item, item.is_dismissed ? "restore" : "dismiss"))}
                   >
                     {item.is_dismissed ? "Restaurar" : "Dispensar"}
                   </button>
                   {item.target_page && !item.is_dismissed && (
-                    <button type="button" className="ghost" onClick={() => void openAlert(item)}>
+                    <button type="button" className="ghost" onClick={() => openAlert(item)}>
                       {targetLabels[item.target_page] ?? "Abrir módulo"}
                     </button>
                   )}
-                </div>
+                </RowActions>
               </li>
             ))}
           </ul>

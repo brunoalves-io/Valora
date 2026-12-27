@@ -1,10 +1,22 @@
 // TSX · CategoriesPage.tsx · categories, subcategories and their DRE group · React
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { InterfaceIcon } from "./InterfaceIcon";
-import { Badge, EmptyState, Flow, LoadErrorState, LoadingState, Notice, PageHeader } from "./ui";
+import {
+  Badge,
+  describeError,
+  EmptyState,
+  Flow,
+  LoadErrorState,
+  LoadingState,
+  Notice,
+  PageHeader,
+  RowActions,
+  RowMenu,
+  SAVED_UNREAD,
+} from "./ui";
 import { useCompany } from "../contexts/CompanyContext";
-import { findUse } from "../lib/recordUses";
+import { findUse, whyUnsaved } from "../lib/recordUses";
 import { supabase } from "../lib/supabase";
 import { getDeleteErrorMessage } from "../lib/deleteErrors";
 
@@ -83,6 +95,8 @@ export function CategoriesPage() {
   const [pendingDelete, setPendingDelete] = useState<Category | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  // What the form refuses is said in it. The rest is said above the list, with the form open too.
+  const [formError, setFormError] = useState("");
   const [form, setForm] = useState({
     name: "",
     type: "expense" as CategoryType,
@@ -90,20 +104,31 @@ export function CategoriesPage() {
     dre_group: "operating_expense" as DreGroup,
   });
 
-  async function load() {
+  // An older read that answers after a newer one is dropped.
+  const latestRead = useRef(0);
+  // Whether the last read worked. After one that did not, nothing in the list does not mean that there is nothing.
+  const [loaded, setLoaded] = useState(false);
+
+  /** `quiet` keeps what is on the screen, messages included, while it is read again; `saved` when that follows a change. */
+  async function load({ quiet = false, saved = false } = {}) {
     if (!supabase || !activeCompany) return;
-    setLoading(true);
-    setError("");
+    const read = ++latestRead.current;
+    if (!quiet) {
+      setLoading(true);
+      setError("");
+    }
 
     const { data, error: queryError } = await supabase
       .from("categories")
       .select("*")
       .eq("company_id", activeCompany.id)
       .order("name");
+    if (read !== latestRead.current) return;
 
-    if (queryError) setError(queryError.message);
+    if (queryError) setError(saved ? SAVED_UNREAD : queryError.message);
     else setCategories((data ?? []) as Category[]);
 
+    setLoaded(!queryError);
     setLoading(false);
   }
 
@@ -142,12 +167,14 @@ export function CategoriesPage() {
     setEditingId(null);
     setShowForm(false);
     setError("");
+    setFormError("");
   }
 
   function openNewCategory() {
     setEditingId(null);
     setForm({ name: "", type: "expense", parent_id: "", dre_group: "operating_expense" });
     setError("");
+    setFormError("");
     setShowForm(true);
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
@@ -161,6 +188,7 @@ export function CategoriesPage() {
       dre_group: category.dre_group ?? defaultDreGroup(category.type),
     });
     setError("");
+    setFormError("");
     setShowForm(true);
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
@@ -198,60 +226,66 @@ export function CategoriesPage() {
     if (!supabase || !activeCompany) return;
 
     if (!form.name.trim()) {
-      setError("Informe um nome para a categoria.");
+      setFormError("Informe um nome para a categoria.");
       return;
     }
 
     setSaving(true);
-    setError("");
+    setFormError("");
 
     const typeProblem = await findTypeProblem();
     if (typeProblem) {
-      setError(typeProblem);
+      setFormError(typeProblem);
       setSaving(false);
       return;
     }
 
+    const payload = {
+      name: form.name.trim(),
+      type: form.type,
+      parent_id: parentId || null,
+      dre_group: form.dre_group,
+    };
     const mutation = editingId
       ? supabase
           .from("categories")
-          .update({
-            name: form.name.trim(),
-            type: form.type,
-            parent_id: parentId || null,
-            dre_group: form.dre_group,
-          })
+          .update(payload)
           .eq("id", editingId)
           .eq("company_id", activeCompany.id)
-      : supabase.from("categories").insert({
-          company_id: activeCompany.id,
-          name: form.name.trim(),
-          type: form.type,
-          parent_id: parentId || null,
-          dre_group: form.dre_group,
-        });
+          .select("id")
+      : supabase.from("categories").insert({ company_id: activeCompany.id, ...payload });
 
-    const { error: mutationError } = await mutation;
+    const { data: updated, error: mutationError } = await mutation;
+
+    if (editingId && updated?.length === 0) {
+      setFormError(await whyUnsaved(activeCompany.id, "categories", editingId));
+      setSaving(false);
+      await load({ quiet: true });
+      return;
+    }
 
     if (mutationError) {
       const missingDreField =
         mutationError.message.toLowerCase().includes("dre_group");
-      setError(
+      setFormError(
         missingDreField
           ? "Aplique a migration 20261029_014_professional_dre.sql no Supabase antes de salvar a classificação DRE."
           : mutationError.code === "23505"
             ? "Já existe uma categoria com este nome e tipo."
             : editingId
-              ? "Não foi possível atualizar esta categoria."
+              ? describeError(mutationError.message, "Não foi possível atualizar esta categoria.")
               : mutationError.message,
       );
       setSaving(false);
       return;
     }
 
+    // The row has it before the list is read again: opened from there meanwhile, the form would bring the old data back.
+    setCategories((current) => current.map((row) => (row.id === editingId ? { ...row, ...payload } : row)));
     setSaving(false);
     resetForm();
-    await load();
+    // One just created is not in the list yet: on the screen, it would seem not to have been saved.
+    await load({ quiet: Boolean(editingId), saved: true });
   }
 
   function requestDeleteCategory(category: Category) {
@@ -278,13 +312,21 @@ export function CategoriesPage() {
       return;
     }
 
+    // Its subcategories stay, on their own from here on.
+    setCategories((current) =>
+      current
+        .filter((row) => row.id !== category.id)
+        .map((row) => (row.parent_id === category.id ? { ...row, parent_id: null } : row)),
+    );
     setDeletingId(null);
     setPendingDelete(null);
-    await load();
+    if (editingId === category.id) resetForm();
+    await load({ quiet: true, saved: true });
   }
 
   async function toggleActive(category: Category) {
     if (!supabase) return;
+    setError("");
 
     const { error: updateError } = await supabase
       .from("categories")
@@ -296,16 +338,18 @@ export function CategoriesPage() {
       return;
     }
 
-    await load();
+    setCategories((current) =>
+      current.map((row) => (row.id === category.id ? { ...row, active: !category.active } : row)),
+    );
+    await load({ quiet: true, saved: true });
   }
 
-  const loadFailed = Boolean(error) && !loading && !showForm && categories.length === 0;
+  const loadFailed = !loaded && !loading && categories.length === 0;
 
   return (
     <>
       <PageHeader
         title="Categorias"
-        description="Estruture receitas e despesas com categorias e subcategorias."
         actions={
           <button
             type="button"
@@ -314,6 +358,7 @@ export function CategoriesPage() {
               if (showForm) resetForm();
               else openNewCategory();
             }}
+            disabled={saving}
           >
             {showForm ? "Fechar" : <><span className="button-plus">+</span> Nova categoria</>}
           </button>
@@ -384,9 +429,9 @@ export function CategoriesPage() {
               </label>
             </div>
           </div>
-          {error && <Notice tone="error">{error}</Notice>}
+          {formError && <Notice tone="error">{formError}</Notice>}
           <div className="form-actions">
-            <button type="button" className="ghost" onClick={resetForm}>Cancelar</button>
+            <button type="button" className="ghost" onClick={resetForm} disabled={saving}>Cancelar</button>
             <button className="primary" disabled={saving} aria-busy={saving || undefined}>
               {saving ? "Salvando..." : editingId ? "Salvar alterações" : "Salvar categoria"}
             </button>
@@ -394,7 +439,7 @@ export function CategoriesPage() {
         </form>
       )}
 
-      {!showForm && !loadFailed && error && <Notice tone="error">{error}</Notice>}
+      {!loadFailed && error && <Notice tone="error" onClose={() => setError("")}>{error}</Notice>}
 
       <section className="panel table-panel">
         {loading ? (
@@ -438,22 +483,18 @@ export function CategoriesPage() {
                     <td className="cell-muted">{dreGroupLabels[category.dre_group ?? defaultDreGroup(category.type)]}</td>
                     <td><Badge tone={category.active ? "success" : "neutral"}>{category.active ? "Ativa" : "Inativa"}</Badge></td>
                     <td>
-                      <div className="record-actions">
-                        <button type="button" className="table-action" onClick={() => editCategory(category)}>
+                      <RowActions>
+                        <button type="button" className="table-action" onClick={() => editCategory(category)} disabled={saving}>
                           Editar
                         </button>
-                        <button type="button" className="table-action" onClick={() => void toggleActive(category)}>
-                          {category.active ? "Desativar" : "Reativar"}
-                        </button>
-                        <button
-                          type="button"
-                          className="table-action danger"
-                          onClick={() => requestDeleteCategory(category)}
-                          disabled={deletingId === category.id}
-                        >
-                          {deletingId === category.id ? "Excluindo..." : "Excluir"}
-                        </button>
-                      </div>
+                        <RowMenu
+                          name={`${category.name}, ${typeLabels[category.type]}`}
+                          items={[
+                            { label: category.active ? "Desativar" : "Reativar", onSelect: () => toggleActive(category) },
+                            { label: "Excluir", onSelect: () => requestDeleteCategory(category), danger: true },
+                          ]}
+                        />
+                      </RowActions>
                     </td>
                   </tr>
                 ))}
@@ -466,7 +507,7 @@ export function CategoriesPage() {
         open={Boolean(pendingDelete)}
         title="Excluir categoria?"
         description={pendingDelete ? `Você está prestes a excluir “${pendingDelete.name}”.` : ""}
-        warning="Lançamentos serão preservados sem a categoria. Subcategorias também ficarão sem categoria principal."
+        warning="Lançamentos e recorrências serão preservados sem a categoria. Subcategorias também ficarão sem categoria principal. Os orçamentos e as regras de categorização que a usam serão excluídos."
         confirmLabel="Excluir categoria"
         busy={Boolean(deletingId)}
         onCancel={() => { if (!deletingId) setPendingDelete(null); }}
