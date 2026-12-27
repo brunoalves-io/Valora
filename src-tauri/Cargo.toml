@@ -22,3 +22,6 @@ reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"
 url = "2"
 base64 = "0.22"
 minisign-verify = "0.3"
+
+[target.'cfg(windows)'.dependencies]
+windows-registry = "0.6"

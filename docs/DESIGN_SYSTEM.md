@@ -97,7 +97,8 @@ O Valora segue o claro ou escuro do Windows. Em Configurações, "Aparência" de
 dos dois; a escolha vale na hora, só naquele computador, e não depende de permissão na
 empresa. `index.html` lê a escolha antes da primeira pintura, para a janela não abrir
 branca e depois escurecer; `src/lib/theme.ts` cuida do resto, inclusive de avisar a barra
-de título.
+de título. Antes da página, quem pinta a janela é `src-tauri/src/lib.rs`, com a mesma cor
+de fundo do escuro: mudou uma, mude a outra.
 
 - **Um só lugar.** As cores do escuro são os mesmos tokens com outros valores, no bloco
   `[data-valora-theme="dark"]` de `design-system.css`. Nenhuma tela tem regra própria para

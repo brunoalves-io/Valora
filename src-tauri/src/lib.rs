@@ -267,9 +267,29 @@ fn set_window_theme(
     window.set_theme(theme).map_err(|error| error.to_string())
 }
 
+/// Whether Windows is using the dark theme for its programs.
+#[cfg(target_os = "windows")]
+fn windows_is_dark() -> bool {
+    windows_registry::CURRENT_USER
+        .open(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize")
+        .and_then(|key| key.get_u32("AppsUseLightTheme"))
+        .is_ok_and(|light| light == 0)
+}
+
+#[cfg(not(target_os = "windows"))]
+fn windows_is_dark() -> bool {
+    false
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let mut context = tauri::generate_context!();
+    if windows_is_dark() {
+        // The dark page background of design-system.css. Without it the window is white until the page appears.
+        for window in &mut context.config_mut().app.windows {
+            window.background_color = Some(tauri::window::Color(15, 24, 37, 255));
+        }
+    }
     let mut builder = tauri::Builder::default();
     if let Some((pubkey, endpoint)) = updater_config() {
         // Supply the plugin's required Config before it is deserialized at startup.
