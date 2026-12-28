@@ -9,9 +9,15 @@ const FIELDS = 'input:not(:disabled, [type="hidden"]), select:not(:disabled), te
 export const goToForm = () =>
   window.scrollTo({ top: 0, behavior: window.scrollY > 2 * window.innerHeight ? "auto" : "smooth" });
 
+/** Fields that `refuseField` marked. One that React marks by itself, such as a date that does not exist, keeps its mark. */
+const refusedHere = new WeakSet<Element>();
+
 /** What was refused before no longer says anything about what the form has now. */
-export function clearRefused(form: HTMLElement | null) {
-  form?.querySelectorAll("[data-field][aria-invalid]").forEach((field) => field.removeAttribute("aria-invalid"));
+export function clearRefused(form: Element | null | undefined) {
+  form?.querySelectorAll("[data-field][aria-invalid]").forEach((field) => {
+    if (refusedHere.delete(field)) field.removeAttribute("aria-invalid");
+  });
+  form?.querySelectorAll("[data-refused]").forEach((field) => field.removeAttribute("data-refused"));
 }
 
 /**
@@ -52,12 +58,29 @@ export function useFormFocus(opened: string | false | null) {
   }, [opened]);
 }
 
+/**
+ * What the browser refuses as a form is sent, saying why, is marked until it changes. Its own `:user-invalid` is not used
+ * for that: it also marks a field that was only left, with no reason in sight, and one that was emptied after saving.
+ */
+export function markRefusedFields() {
+  document.addEventListener("invalid", ({ target }) => (target as Element).setAttribute("data-refused", ""), true);
+  for (const type of ["input", "change", "submit"]) {
+    document.addEventListener(type, ({ target }) => {
+      if (target instanceof HTMLFormElement) clearRefused(target);
+      else if (target instanceof Element) target.removeAttribute("data-refused");
+    }, true);
+  }
+}
+
 /** Takes the person to the field that was refused, marked until something changes in the form. The reason is in the notice. */
 export function refuseField(form: HTMLElement, name: string) {
   clearRefused(form);
   const field = form.querySelector<HTMLElement>(`[data-field="${name}"]`);
   if (!field) return;
-  field.setAttribute("aria-invalid", "true");
+  if (!field.hasAttribute("aria-invalid")) {
+    field.setAttribute("aria-invalid", "true");
+    refusedHere.add(field);
+  }
   const changed = new AbortController();
   for (const type of ["input", "change", "submit"]) {
     form.addEventListener(type, () => { changed.abort(); clearRefused(form); }, { capture: true, signal: changed.signal });

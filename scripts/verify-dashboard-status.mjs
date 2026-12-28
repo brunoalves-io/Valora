@@ -531,6 +531,15 @@ function proposalSteps(app) {
   };
 }
 
+/** Whether a field, or the frame around it, is marked as refused. */
+const isRed = field => field.evaluate(node => {
+  const frame = node.closest('.input-group') ?? node;
+  const probe = document.body.appendChild(Object.assign(document.createElement('i'), { style: 'color: var(--valora-danger)' }));
+  const red = getComputedStyle(probe).color;
+  probe.remove();
+  return getComputedStyle(frame).borderTopColor === red;
+});
+
 const scenarios = {
   'nothing wrong: green, with the balance in 30 days': async app => {
     await app.open({ entries: [receive(2000, 10), pay(1000, 12)] });
@@ -2457,6 +2466,32 @@ const scenarios = {
     await onTop();
   },
 
+  'a date that is refused keeps its mark until it is right, also when the calendar gives it': async app => {
+    const { page, form } = app;
+    await app.open({ tables: { categories: [], cost_centers: [], business_partners: [] } });
+    await app.go('Lançamentos');
+    await page.getByRole('button', { name: 'Novo lançamento' }).first().click();
+    const due = page.getByLabel('Vencimento');
+    await app.field('Descrição').fill('Luz');
+    await app.field('Valor').fill('50');
+    const red = async () => { await page.waitForTimeout(200); return isRed(due); };
+    await due.fill('31/02/2027');
+    await page.keyboard.press('Tab');
+    assert.deepEqual([await red(), /não existe/.test(await due.getAttribute('title'))], [true, true]);
+    await app.field('Descrição').fill('Água');
+    assert.equal(await red(), true);
+    // Empty, only the browser refuses it, and the day chosen in the calendar is no typing.
+    await due.fill('');
+    await page.keyboard.press('Tab');
+    assert.equal(await red(), false);
+    await form.getByRole('button', { name: /^Salvar/ }).click();
+    assert.equal(await red(), true);
+    await due.focus();
+    await page.keyboard.press('F4');
+    await page.keyboard.press('Enter');
+    assert.deepEqual([await red(), /^\d\d\/\d\d\/\d{4}$/.test(await due.inputValue()), app.writes()], [false, true, []]);
+  },
+
   'the premises of a scenario are typed as they are, and stay while another report is seen': async app => {
     const { page } = app;
     await app.open({ entries: [receive(1000, 10)] });
@@ -2545,6 +2580,228 @@ const scenarios = {
     await frame.hover();
     await page.waitForTimeout(200);
     assert.equal((await colors())[0], true);
+  },
+
+  'a premise that is refused says why and is left out, and any other is used without red': async app => {
+    const { page } = app;
+    await app.open({ entries: [receive(1000, 10)] });
+    await app.go('Relatórios');
+    await page.locator('.view-tabs').getByRole('button', { name: 'Cenários', exact: true }).click();
+    const type = async (label, value) => {
+      const field = page.getByLabel(label);
+      await field.click();
+      await page.keyboard.press('Control+a');
+      await page.keyboard.type(value);
+      await page.keyboard.press('Tab');
+      await page.waitForTimeout(200);
+      const balance = (await page.locator('.scenario-result .metric').first().innerText()).match(/R\$\s([\d.,]+)/)[1];
+      return [await field.inputValue(), await isRed(field), await page.locator('label').filter({ has: field }).getByRole('alert').allTextContents(), balance];
+    };
+    const percent = ['Use de −100 a 300. Não entrou na simulação.'];
+    const days = ['Use dias inteiros, de 0 a 120. Não entrou na simulação.'];
+    assert.deepEqual(await type(/^Receitas/, '2.5'), ['2.5', false, [], '11.025,00']);
+    assert.deepEqual(await type(/^Receitas/, '500'), ['500', true, percent, '11.000,00']);
+    assert.equal(await page.getByRole('button', { name: 'Limpar' }).count(), 1);
+    assert.deepEqual(await type(/^Receitas/, '-'), ['', false, [], '11.000,00']);
+    assert.deepEqual(await type(/^Atraso/, '-5'), ['-5', true, days, '11.000,00']);
+    assert.deepEqual(await type(/^Atraso/, '2.5'), ['2.5', true, days, '11.000,00']);
+    assert.deepEqual(await type(/^Atraso/, '120'), ['120', false, [], '10.000,00']);
+  },
+
+  'a form that stays open after saving is not marked in red, and says what is missing': async app => {
+    const { page, form } = app;
+    await app.open({ tables: { categories: [category('Luz')], cost_centers: [], financial_budgets: [], financial_goals: [] } });
+    await app.go('Planejamento');
+    const red = async () => [await isRed(form.locator('select').nth(1)), await isRed(app.field('Limite do mês'))];
+    await page.getByRole('button', { name: 'Novo orçamento' }).first().click();
+    await form.locator('select').nth(1).selectOption('Luz');
+    await app.field('Limite do mês').click();
+    await page.keyboard.type('100');
+    await page.keyboard.press('Enter');
+    await page.getByText('Orçamento de Luz salvo').waitFor();
+    await app.answered();
+    await page.waitForTimeout(200);
+    assert.deepEqual(await red(), [false, false]);
+    // Only left, a number that does not fit is not red yet: nothing on the screen would say why.
+    const percent = page.getByLabel(/^Avisar quando chegar a/);
+    await percent.fill('150');
+    await page.keyboard.press('Tab');
+    await page.waitForTimeout(200);
+    assert.equal(await isRed(percent), false);
+    await form.getByRole('button', { name: 'Salvar orçamento' }).click();
+    await page.waitForTimeout(200);
+    assert.deepEqual([await red(), await isRed(percent)], [[true, true], true]);
+    await percent.fill('90');
+    await app.field('Limite do mês').fill('5');
+    await page.waitForTimeout(200);
+    assert.deepEqual([await red(), await isRed(percent)], [[true, false], false]);
+    assert.deepEqual(app.writes(), ['POST financial_budgets']);
+  },
+
+  'the role given to someone else is said to who does not see the list, and moves nothing': async app => {
+    const { page } = app;
+    const person = (name, role) => ({ user_id: name, full_name: name, email: null, role, joined_at: `${TODAY}T12:00:00Z` });
+    await app.open({ tables: { team_invitations: [] } });
+    Object.assign(app.companies[0], { list_company_team: () => [person('Ana', 'member')], update_company_member_role: () => null });
+    await app.go('Equipe');
+    const role = page.getByRole('combobox', { name: 'Papel de Ana' });
+    await role.waitFor();
+    const { y } = await role.boundingBox();
+    await role.selectOption('admin');
+    await page.getByRole('status').filter({ hasText: 'Papel de Ana salvo: Administrador.' }).waitFor({ state: 'attached' });
+    assert.equal((await role.boundingBox()).y, y);
+  },
+
+  'a rule of one very long word does not widen the table of the statement': async app => {
+    const { page } = app;
+    const word = 'pagamentofornecedorreferencia20261224ab';
+    await app.open({ tables: { categories: [category('Contas')], bank_reconciliations: [], bank_categorization_rules: [textRule(word)] } });
+    await app.go('Conciliação bancária');
+    await app.statement([word.toUpperCase(), -150]);
+    await page.getByText(`Regra: “${word}”`).waitFor();
+    assert.equal(await page.locator('td.cell-category').first().evaluate(node => node.offsetWidth <= 240), true);
+  },
+
+  'the search and the help do not open behind the notice of a new version': async app => {
+    const { page } = app;
+    await app.open({});
+    await page.locator('.workspace h1').first().waitFor();
+    await page.evaluate(() => { window.__TAURI_INTERNALS__ = { invoke: () => new Promise(answer => { window.newVersion = answer; }) }; });
+    await page.clock.runFor(3000);
+    await page.evaluate(() => window.newVersion({ enabled: true, available: true, version: '9.9.9', currentVersion: '1.0.0' }));
+    const notice = page.getByRole('dialog', { name: 'Nova versão disponível' });
+    await notice.waitFor();
+    for (const key of ['Control+k', 'F1']) {
+      await page.keyboard.press(key);
+      await page.waitForTimeout(100);
+      assert.equal(await page.locator('[aria-modal="true"]').count(), 1, key);
+    }
+    await notice.getByRole('button', { name: 'Agora não' }).click();
+    await notice.waitFor({ state: 'detached' });
+    await page.keyboard.press('Control+k');
+    await page.locator('#command-palette-input').waitFor();
+  },
+
+  'a company that could not be created says so, wherever the person clicked meanwhile': async app => {
+    const { page } = app;
+    await app.open([{ tables: { bank_connection_accounts: [] } }, { name: 'Outra' }]);
+    const trigger = page.getByRole('button', { name: /^Empresa ativa/ });
+    await trigger.click();
+    await page.getByRole('button', { name: /^Nova empresa/ }).click();
+    const name = page.getByLabel('Nome da nova empresa');
+    await name.fill('Oficina');
+    app.failing.add('create_company_with_owner');
+    const refusal = page.locator('#company-create-error');
+    for (const elsewhere of [page.locator('.workspace h1').first(), trigger]) {
+      const creating = app.hold('create_company_with_owner');
+      await name.press('Enter');
+      await creating.asked();
+      assert.equal(await page.locator('.company-menu-item:not(.active)').isDisabled(), true);
+      await elsewhere.click();
+      await page.waitForTimeout(100);
+      creating.release();
+      await refusal.waitFor();
+      assert.equal(await name.inputValue(), 'Oficina');
+      await name.press('End');
+    }
+    // Someone who was already writing somewhere else keeps the focus, and the next click outside closes the menu.
+    await page.locator('.workspace h1').first().click();
+    await page.locator('.company-menu').waitFor({ state: 'detached' });
+    await app.go('Contas e caixas');
+    await page.getByRole('button', { name: 'Nova conta' }).first().click();
+    await trigger.click();
+    await page.getByRole('button', { name: /^Nova empresa/ }).click();
+    const creating = app.hold('create_company_with_owner');
+    await name.press('Enter');
+    await creating.asked();
+    await app.field('Nome').focus();
+    creating.release();
+    await refusal.waitFor();
+    assert.equal(await app.field('Nome').evaluate(node => node === document.activeElement), true);
+    await page.keyboard.type('Reserva');
+    assert.deepEqual([await app.field('Nome').inputValue(), await name.inputValue()], ['Reserva', 'Oficina']);
+    await page.keyboard.press('Tab');
+    await page.locator('.company-menu').waitFor({ state: 'detached' });
+  },
+
+  'an entry is in the list as soon as it is saved, and the next one can be typed': async app => {
+    const { page, form } = app;
+    await app.open({ entries: [pay(10, 20, { description: 'Depois' }), pay(10, -20, { description: 'Antes' })], tables: { categories: [], cost_centers: [], business_partners: [] } });
+    await app.go('Lançamentos');
+    await page.getByText('Depois').first().waitFor();
+    const open = () => page.getByRole('button', { name: 'Novo lançamento' }).first().click();
+    const names = () => page.locator('tbody tr').allInnerTexts().then(rows => rows.map(row => /Depois|Antes|Luz/.exec(row)?.[0]));
+    await open();
+    await app.field('Descrição').fill('Luz');
+    await app.field('Valor').fill('50');
+    const { entries } = app.companies[0];
+    // The server answers by date.
+    entries.push = entry => entries.splice(1, 0, entry);
+    const reading = app.hold('GET transactions');
+    await form.getByRole('button', { name: /^Salvar/ }).click();
+    await reading.asked();
+    await form.waitFor({ state: 'detached', timeout: 2000 });
+    assert.deepEqual(await names(), ['Depois', 'Luz', 'Antes']);
+    await open();
+    await app.field('Descrição').fill('Água');
+    reading.release();
+    await app.answered();
+    await page.waitForTimeout(100);
+    assert.equal(await app.field('Descrição').inputValue(), 'Água');
+    assert.deepEqual([await names(), app.writes()], [['Depois', 'Luz', 'Antes'], ['POST transactions']]);
+  },
+
+  'a list shown whole stays whole after an entry is saved, and an edited one goes to its new day': async app => {
+    const { page, form } = app;
+    const many = Array.from({ length: 101 }, (_, index) => pay(10, -index, { id: `old-${index}`, description: `Conta ${index}` }));
+    await app.open({ entries: many, tables: { categories: [], cost_centers: [], business_partners: [] } });
+    await app.go('Lançamentos');
+    await page.getByRole('button', { name: /^Mostrar (mais|todos)/ }).last().click();
+    const rows = page.locator('tbody tr');
+    await page.waitForFunction(() => document.querySelectorAll('tbody tr').length === 101);
+    await page.getByRole('button', { name: 'Novo lançamento' }).first().click();
+    await app.field('Descrição').fill('Antiga');
+    await app.field('Valor').fill('50');
+    await page.getByLabel('Vencimento').fill(day(-300).split('-').reverse().join('/'));
+    await form.getByRole('button', { name: /^Salvar/ }).click();
+    await form.waitFor({ state: 'detached' });
+    await app.answered();
+    await page.waitForTimeout(100);
+    assert.deepEqual([await rows.count(), /Antiga/.test(await rows.last().innerText())], [102, true]);
+
+    await rows.last().getByRole('button', { name: /^Editar/ }).click();
+    await page.getByLabel('Vencimento').fill(day(5).split('-').reverse().join('/'));
+    const reading = app.hold('GET transactions');
+    await form.getByRole('button', { name: /^Salvar/ }).click();
+    await reading.asked();
+    await form.waitFor({ state: 'detached' });
+    assert.match(await rows.first().innerText(), /Antiga/);
+    reading.release();
+    await app.answered();
+  },
+
+  'the analysis of an entry says that it runs and that its suggestion is there': async app => {
+    const { page } = app;
+    await app.open({ tables: { categories: [], cost_centers: [], business_partners: [] } });
+    let answer;
+    await page.route('**/functions/v1/valora-ai', async route => {
+      if (route.request().method() === 'OPTIONS') return route.fallback();
+      await new Promise(resolve => { answer = resolve; });
+      return route.fulfill({ headers: { 'access-control-allow-origin': '*' }, json: { draft: { type: 'expense', description: 'Luz', amount: 50, due_date: TODAY, status: 'pending', account_id: null, category_id: null, cost_center_id: null, partner_id: null, tag_ids: [], warnings: [], confidence: 'high', summary: '' } } });
+    });
+    await app.go('Lançamentos');
+    await page.getByRole('button', { name: /IA/ }).filter({ visible: true }).last().click();
+    const text = page.locator('#ai-transaction-text');
+    await text.click();
+    await page.keyboard.type('Paguei a luz');
+    await page.keyboard.press('Enter');
+    const said = words => page.getByRole('dialog').getByRole('status').filter({ hasText: words }).waitFor({ state: 'attached' });
+    await said('Analisando…');
+    while (!answer) await page.waitForTimeout(20);
+    answer();
+    await said('Sugestão pronta. Revise antes de criar.');
+    assert.equal(await text.evaluate(node => node === document.activeElement), true);
+    await page.unroute('**/functions/v1/valora-ai');
   },
 
   'the settings of the automation are all saved, however fast they are chosen': async app => {

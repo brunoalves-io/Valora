@@ -285,6 +285,8 @@ export function DateInput({
       setDraft(null);
       if (date !== value) onChange(date);
     });
+    // Nothing was typed: a form that had refused the date before learns here that it has another one.
+    inputRef.current?.dispatchEvent(new Event("change", { bubbles: true }));
     closePicker(true);
   };
 
@@ -717,6 +719,8 @@ export function DateInput({
         autoComplete="off"
         placeholder="dd/mm/aaaa"
         maxLength={10}
+        aria-invalid={problem ? true : undefined}
+        title={problem || props.title}
         className={["date-input", className].filter(Boolean).join(" ")}
         data-picker-open={open ? "true" : undefined}
         value={text}

@@ -74,6 +74,8 @@ export function TeamPage() {
   // What the form refuses is said in it. The rest is said above the list, with the form open too.
   const [formError, setFormError] = useState("");
   const [success, setSuccess] = useState("");
+  /** A role that was saved, for who does not see the row. */
+  const [spoken, setSpoken] = useState("");
 
   const canManageTeam = activeRole === "owner" || activeRole === "admin";
   const canManageAdmins = activeRole === "owner";
@@ -177,6 +179,7 @@ export function TeamPage() {
     const companyId = activeCompany.id;
     setError("");
     setSuccess("");
+    setSpoken("");
 
     const { accepted, last } = await roles.choose(
       member.user_id,
@@ -193,6 +196,7 @@ export function TeamPage() {
 
     // The row already shows it, and a notice would move the next one from under the pointer. One's own role can change the screen.
     if (last && member.user_id === user?.id) setSuccess("Papel atualizado.");
+    if (last && member.user_id !== user?.id) setSpoken(`Papel de ${nameOf(member)} salvo: ${roleLabels[nextRole]}.`);
     if (member.user_id !== user?.id) return load({ quiet: true, saved: true });
 
     // Changing one's own role can take this list away. The role is read first, and the effect above
@@ -352,6 +356,7 @@ export function TeamPage() {
 
       {!loadFailed && error && <Notice tone="error" onClose={() => setError("")}>{error}</Notice>}
       {success && <Notice tone="success">{success}</Notice>}
+      <p className="visually-hidden" role="status">{spoken}</p>
       {/* The last one, which stays in sight: what was saved does not hide what was not. */}
       {refused.length > 0 && (
         <Notice tone="error" onClose={roles.forgetRefusals}>

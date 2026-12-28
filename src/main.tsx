@@ -1,6 +1,7 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";
+import { markRefusedFields } from "./components/ui/formFocus";
 import { startTheme } from "./lib/theme";
 import "./styles.css";
 import "./styles/design-system.css";
@@ -17,6 +18,7 @@ window.addEventListener("keydown", (event) => {
 }, true);
 
 startTheme();
+markRefusedFields();
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>

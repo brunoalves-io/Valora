@@ -117,6 +117,8 @@ export function AITransactionDialog({
   const [analyzing, setAnalyzing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  /** How the analysis goes, for who does not see it: the focus stays in the text. */
+  const [progress, setProgress] = useState("");
   // The answer to what was asked before the window was closed is not for what is in it now.
   const latestAsk = useRef(0);
   const working = analyzing || saving;
@@ -130,6 +132,7 @@ export function AITransactionDialog({
     setAnalyzing(false);
     setSaving(false);
     setError("");
+    setProgress("");
   }, [open]);
 
   const visibleCategories = useMemo(
@@ -176,6 +179,7 @@ export function AITransactionDialog({
     const ask = ++latestAsk.current;
     setAnalyzing(true);
     setError("");
+    setProgress("Analisando…");
 
     const { data, error: invokeError } = await supabase.functions.invoke(
       "valora-ai",
@@ -208,6 +212,7 @@ export function AITransactionDialog({
 
       setError(friendlyError(String(message)));
       setAnalyzing(false);
+      setProgress("");
       return;
     }
 
@@ -223,6 +228,7 @@ export function AITransactionDialog({
     });
     setAmountText(moneyInput(next.amount));
     setAnalyzing(false);
+    setProgress("Sugestão pronta. Revise antes de criar.");
   }
 
   function toggleTag(tagId: string) {
@@ -337,6 +343,7 @@ export function AITransactionDialog({
         </>
       }
     >
+      <p className="visually-hidden" role="status">{progress}</p>
       <div className="ai-prompt">
         <label htmlFor="ai-transaction-text" className="field-label">O que aconteceu?</label>
         <textarea

@@ -478,7 +478,7 @@ button.icon-button[aria-busy="true"] > .icon { display: none; }
   select option:disabled { color: var(--valora-muted-soft); }
   select option::checkmark { flex: none; width: 1rem; height: 1rem; background: currentColor; mask: var(--valora-check-mask) center / contain no-repeat; content: ""; color: var(--valora-accent); }
 }
-:where(input, select, textarea):hover:not(:disabled, :focus, :user-invalid, [aria-invalid="true"]) { border-color: var(--valora-muted); }
+:where(input, select, textarea):hover:not(:disabled, :focus, [data-refused]:invalid, [aria-invalid="true"]) { border-color: var(--valora-muted); }
 :is(input:not([type="checkbox"], [type="radio"], [type="file"], [type="range"]), select, textarea):focus {
   outline: 2px solid var(--valora-focus-color);
   outline-offset: -1px;
@@ -491,8 +491,8 @@ button.icon-button[aria-busy="true"] > .icon { display: none; }
   cursor: not-allowed;
 }
 :where(input, textarea)[readonly] { border-color: var(--valora-border); background-color: var(--valora-surface-soft); }
-:is(input, select, textarea):is(:user-invalid, [aria-invalid="true"]) { border-color: var(--valora-danger); }
-:is(input, select, textarea):is(:user-invalid, [aria-invalid="true"]):focus { outline-color: var(--valora-danger); }
+:is(input, select, textarea):is([data-refused]:invalid, [aria-invalid="true"]) { border-color: var(--valora-danger); }
+:is(input, select, textarea):is([data-refused]:invalid, [aria-invalid="true"]):focus { outline-color: var(--valora-danger); }
 :where(input[type="checkbox"], input[type="radio"]) {
   flex: none;
   width: 1.125rem;
@@ -529,10 +529,10 @@ label > small { color: var(--valora-muted); font-size: var(--valora-text-small);
   font-size: var(--valora-text-body);
   transition: border-color var(--valora-duration-fast) var(--valora-ease);
 }
-.input-group:hover:not(:focus-within, :has(:disabled, :user-invalid, [aria-invalid="true"])) { border-color: var(--valora-muted); }
+.input-group:hover:not(:focus-within, :has(:disabled, [data-refused]:invalid, [aria-invalid="true"])) { border-color: var(--valora-muted); }
 .input-group:focus-within { outline: 2px solid var(--valora-focus-color); outline-offset: -1px; }
-.input-group:has(> :is(:user-invalid, [aria-invalid="true"])) { border-color: var(--valora-danger); }
-.input-group:has(> :is(:user-invalid, [aria-invalid="true"])):focus-within { outline-color: var(--valora-danger); }
+.input-group:has(> :is([data-refused]:invalid, [aria-invalid="true"])) { border-color: var(--valora-danger); }
+.input-group:has(> :is([data-refused]:invalid, [aria-invalid="true"])):focus-within { outline-color: var(--valora-danger); }
 .input-group:has(:disabled) { border-color: var(--valora-border-strong); background-color: var(--valora-surface-sunken); }
 .input-group > :is(input, select) {
   flex: 1;

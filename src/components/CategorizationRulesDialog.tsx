@@ -1,5 +1,6 @@
 // TSX · CategorizationRulesDialog.tsx · rules that name the category of bank movements · React
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { clearRefused } from "./ui/formFocus";
 import { ConfirmDialog } from "./ConfirmDialog";
 import {
   Badge,
@@ -134,6 +135,7 @@ export function CategorizationRulesDialog({
 
     setEditingId(null);
     setError("");
+    clearRefused(patternField.current?.form);
     setForm({
       pattern: "",
       match_mode: "contains",

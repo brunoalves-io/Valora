@@ -1,6 +1,7 @@
 // TSX · AuthScreen.tsx · sign in and sign up · React
 import { useState, type FormEvent } from "react";
 import { useAuth } from "../contexts/AuthContext";
+import { clearRefused } from "./ui/formFocus";
 import { EntryHeading, EntryLayout } from "./EntryLayout";
 import { StatusIcon } from "./StatusIcon";
 import { Notice } from "./ui";
@@ -256,7 +257,7 @@ export function AuthScreen() {
 
         <p className="entry-switch">
           {isLogin ? "Primeira vez aqui?" : "Já usa o Valora?"}
-          <button type="button" className="text-button" onClick={switchMode} disabled={busy}>
+          <button type="button" className="text-button" onClick={(event) => { clearRefused(event.currentTarget.form); switchMode(); }} disabled={busy}>
             {isLogin ? "Ainda não tenho conta" : "Já tenho uma conta"}
           </button>
         </p>

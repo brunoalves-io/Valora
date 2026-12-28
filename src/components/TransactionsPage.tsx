@@ -59,10 +59,11 @@ type Transaction = {
   cost_center_id: string | null;
   partner_id: string | null;
   updated_at: string;
+  created_at: string;
 };
 
 const TRANSACTION_COLUMNS =
-  "id, description, amount, type, status, due_date, paid_at, account_id, category_id, cost_center_id, partner_id, updated_at";
+  "id, description, amount, type, status, due_date, paid_at, account_id, category_id, cost_center_id, partner_id, updated_at, created_at";
 
 const NOT_CHANGED = "Não foi possível atualizar o lançamento. Tente novamente.";
 
@@ -133,6 +134,9 @@ export function TransactionsPage() {
   const latestExtras = useRef(0);
   // Whether the last read worked: the next one can then replace it in place.
   const [loaded, setLoaded] = useState(false);
+  // As it is on the screen now: the list can change while something is being saved.
+  const view = useRef({ tagFilter, listBusy, transactions, total, loaded });
+  view.current = { tagFilter, listBusy, transactions, total, loaded };
   const listEnd = useRef<HTMLParagraphElement>(null);
   const editedRow = useRef<{ id: string; beside: string; top: number } | null>(null);
 
@@ -222,7 +226,7 @@ export function TransactionsPage() {
    * Everything this screen shows. `quiet` keeps the list in place, with as many entries as it had,
    * while it is read again; `saved` when that follows a change. Returns what went wrong, if anything did.
    */
-  async function load({ quiet = false, saved = false, tag = tagFilter } = {}) {
+  async function load({ quiet = false, saved = false, tag = view.current.tagFilter, added = 0 } = {}) {
     if (!supabase || !activeCompany) return "";
     const read = ++latestRead.current;
     if (!quiet) {
@@ -230,7 +234,8 @@ export function TransactionsPage() {
       setError("");
     }
     // With "show more" still on its way, this read brings those entries too.
-    const shown = listBusy === "all" ? Infinity : transactions.length + (listBusy === "more" ? PAGE_SIZE : 0);
+    const { listBusy: busy, transactions: rows } = view.current;
+    const shown = busy === "all" ? Infinity : rows.length + added + (busy === "more" ? PAGE_SIZE : 0);
 
     const [txResult, listResult] = await Promise.all([
       readTransactions(quiet ? Math.max(PAGE_SIZE, shown) : PAGE_SIZE, tag),
@@ -252,7 +257,8 @@ export function TransactionsPage() {
 
     setLoaded(!failure);
     setLoading(false);
-    setListBusy(null);
+    // Another choice made while the tags were read is still on its way.
+    if (read === latestRead.current) setListBusy(null);
     return failure;
   }
 
@@ -507,6 +513,7 @@ export function TransactionsPage() {
 
     setSaving(true);
     setFormError("");
+    let shownToo = 0;
 
     if (editing) {
       const change = {
@@ -546,7 +553,10 @@ export function TransactionsPage() {
       }
 
       // Even if the list cannot be read again, the row shows what was saved.
-      setTransactions((current) => current.map((row) => (row.id === editing.id ? now ?? { ...row, ...change } : row)));
+      const shown = now ?? { ...editing, ...change };
+      const { transactions: rows } = view.current;
+      if (shown.due_date === editing.due_date) setTransactions(rows.map((row) => (row.id === editing.id ? shown : row)));
+      else place(shown, rows.filter((row) => row.id !== editing.id));
     } else if (installments > 1) {
       const { error: installmentError } = await supabase.rpc("create_installment_series", {
         p_company_id: activeCompany.id,
@@ -567,7 +577,7 @@ export function TransactionsPage() {
         return;
       }
     } else {
-      const { error: insertError } = await supabase.from("transactions").insert({
+      const { data: added, error: insertError } = await supabase.from("transactions").insert({
         company_id: activeCompany.id,
         type: form.type,
         description: form.description.trim(),
@@ -579,19 +589,38 @@ export function TransactionsPage() {
         category_id: links.category.id || null,
         cost_center_id: links.costCenter.id || null,
         partner_id: links.partner.id || null,
-      });
+      })
+        .select(TRANSACTION_COLUMNS)
+        .overrideTypes<Transaction[], { merge: false }>();
 
       if (insertError) {
         setFormError(insertError.message);
         setSaving(false);
         return;
       }
+
+      // A list by tag does not have it, and one that was not read would seem to have only it.
+      if (added[0] && !view.current.tagFilter && view.current.loaded) {
+        place(added[0], view.current.transactions);
+        setTotal((count) => count + 1);
+        shownToo = 1;
+      }
     }
 
-    const failure = await load({ quiet: true, saved: true });
+    // It is saved: the form closes while the list is read again.
     setSaving(false);
     resetForm();
-    if (failure) setError(failure);
+    await load({ quiet: true, saved: true, added: shownToo });
+  }
+
+  /** Where the next reading puts it, so that no row moves then: the last one created comes first in its day. */
+  function place(entry: Transaction, others: Transaction[]) {
+    const after = others.findIndex((row) =>
+      row.due_date === entry.due_date ? row.created_at <= entry.created_at : row.due_date < entry.due_date);
+    // Further down than what is shown: "show more" brings it.
+    if (after < 0 && view.current.total > view.current.transactions.length) return setTransactions(others);
+    const at = after < 0 ? others.length : after;
+    setTransactions([...others.slice(0, at), entry, ...others.slice(at)]);
   }
 
   const loadFailed = !loaded && !loading && !tagFilter && transactions.length === 0;

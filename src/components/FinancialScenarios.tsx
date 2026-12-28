@@ -201,6 +201,55 @@ export const noPremises = (): Premises => ({
   oneOffDate: todayIso(),
 });
 
+type Limits = { least: number; most: number; step: "any" | 1; refusal: string };
+
+const PERCENT: Limits = { least: -100, most: 300, step: "any", refusal: "Use de −100 a 300. Não entrou na simulação." };
+const DAYS: Limits = { least: 0, most: 120, step: 1, refusal: "Use dias inteiros, de 0 a 120. Não entrou na simulação." };
+
+function fits(value: string, { least, most, step }: Limits) {
+  const number = Number(value);
+  return number >= least && number <= most && (step === "any" || Number.isInteger(number));
+}
+
+/** What the simulation uses: a number that its field refuses counts as none. */
+const usedNumber = (value: string, limits: Limits) => (fits(value, limits) ? Number(value) : 0);
+
+function PremiseNumber({ className, label, unit, hint, limits, value, onChange }: {
+  className: string;
+  label: string;
+  unit: string;
+  hint: string;
+  limits: Limits;
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  const refused = !fits(value, limits);
+
+  return (
+    <label className={className}>
+      {label}
+      <span className="input-group">
+        <input
+          type="number"
+          min={limits.least}
+          max={limits.most}
+          step={limits.step}
+          placeholder="0"
+          value={value}
+          aria-invalid={refused || undefined}
+          onChange={(event) => onChange(event.target.value)}
+          onBlur={({ target }) => {
+            // A lone minus sign is no number yet: left there, it would seem to count.
+            if (target.validity.badInput) target.value = "";
+          }}
+        />
+        <span aria-hidden="true">{unit}</span>
+      </span>
+      {refused ? <small role="alert">{limits.refusal}</small> : <small>{hint}</small>}
+    </label>
+  );
+}
+
 export function FinancialScenarios({
   premises,
   onChange,
@@ -212,9 +261,9 @@ export function FinancialScenarios({
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const { horizon, monthlyExpense, monthlyExpenseStart, oneOffType, oneOffAmount, oneOffDate } = premises;
-  const incomeChangePct = Number(premises.incomeChange);
-  const expenseChangePct = Number(premises.expenseChange);
-  const incomeDelayDays = Math.max(0, Number(premises.incomeDelay));
+  const incomeChangePct = usedNumber(premises.incomeChange, PERCENT);
+  const expenseChangePct = usedNumber(premises.expenseChange, PERCENT);
+  const incomeDelayDays = usedNumber(premises.incomeDelay, DAYS);
   const change = (changed: Partial<Premises>) => onChange({ ...premises, ...changed });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -470,7 +519,7 @@ export function FinancialScenarios({
           <PanelHeader
             title="Premissas"
             description="Os dados reais não mudam."
-            aside={!scenarioIsNeutral && (
+            aside={(!scenarioIsNeutral || premises.incomeChange || premises.expenseChange || premises.incomeDelay) && (
               <button className="text-button" type="button" onClick={resetScenario}>Limpar</button>
             )}
           />
@@ -503,56 +552,35 @@ export function FinancialScenarios({
           </div>
 
           <div className="form-grid">
-            <label className="col-6">
-              Receitas
-              <span className="input-group">
-                <input
-                  type="number"
-                  min="-100"
-                  max="300"
-                  step="1"
-                  placeholder="0"
-                  value={premises.incomeChange}
-                  onChange={(event) => change({ incomeChange: event.target.value })}
-                />
-                <span aria-hidden="true">%</span>
-              </span>
-              <small>Use −10 para uma queda de 10%.</small>
-            </label>
+            <PremiseNumber
+              className="col-6"
+              label="Receitas"
+              unit="%"
+              hint="Use −10 para uma queda de 10%."
+              limits={PERCENT}
+              value={premises.incomeChange}
+              onChange={(incomeChange) => change({ incomeChange })}
+            />
 
-            <label className="col-6">
-              Despesas
-              <span className="input-group">
-                <input
-                  type="number"
-                  min="-100"
-                  max="300"
-                  step="1"
-                  placeholder="0"
-                  value={premises.expenseChange}
-                  onChange={(event) => change({ expenseChange: event.target.value })}
-                />
-                <span aria-hidden="true">%</span>
-              </span>
-              <small>Vale para tudo o que está a pagar.</small>
-            </label>
+            <PremiseNumber
+              className="col-6"
+              label="Despesas"
+              unit="%"
+              hint="Vale para tudo o que está a pagar."
+              limits={PERCENT}
+              value={premises.expenseChange}
+              onChange={(expenseChange) => change({ expenseChange })}
+            />
 
-            <label className="col-12">
-              Atraso dos recebimentos
-              <span className="input-group">
-                <input
-                  type="number"
-                  min="0"
-                  max="120"
-                  step="1"
-                  placeholder="0"
-                  value={premises.incomeDelay}
-                  onChange={(event) => change({ incomeDelay: event.target.value })}
-                />
-                <span aria-hidden="true">dias</span>
-              </span>
-              <small>Empurra as contas a receber para a frente.</small>
-            </label>
+            <PremiseNumber
+              className="col-12"
+              label="Atraso dos recebimentos"
+              unit="dias"
+              hint="Empurra as contas a receber para a frente."
+              limits={DAYS}
+              value={premises.incomeDelay}
+              onChange={(incomeDelay) => change({ incomeDelay })}
+            />
 
             <label className="col-6">
               Nova despesa mensal

@@ -107,8 +107,12 @@ não redefine a aparência delas.
 - **Enquanto salva ou lê:** o que ainda não pode ser usado fica no lugar, apagado, para nada mudar de posição sob o
   mouse. O campo em que a pessoa escreve fica só para leitura, e não desabilitado, que perderia o cursor. O formulário
   se libera assim que a gravação responde, sem esperar as contas da tela, e o que já foi digitado depois dela fica.
+- **Vermelho sempre com palavras:** um campo fica vermelho quando algo diz por quê: a frase da tela (`aria-invalid`) ou
+  a do navegador ao salvar (`data-refused`, posto por `markRefusedFields`). O `:user-invalid` não é usado, porque marca
+  também o campo de que só se saiu e o que foi esvaziado depois de salvar. Uma data que não existe diz o motivo ao parar
+  o mouse nela e ao salvar. Em Cenários, um número recusado não entra na conta.
 - **Janelas uma sobre a outra:** todas têm o mesmo `z-index`, e a última aberta fica por cima, que é a que tem o teclado.
-  A busca Ctrl+K toma o lugar da ajuda.
+  A busca Ctrl+K toma o lugar da ajuda. Com o aviso de versão nova na tela, nem a busca nem a ajuda abrem.
 - **Zoom:** Ctrl + e Ctrl − aumentam e diminuem a tela. A janela mínima (1000 px) em 200% equivale a
   500 px de largura: nada pode ser cortado ali.
 - **Cor:** superfícies (`bg`, `surface`, `surface-soft`, `surface-sunken`), preenchimento

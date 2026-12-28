@@ -160,7 +160,7 @@
 .reconciliation-table .cell-decision { width: 23rem; min-width: 14.5rem; }
 .reconciliation-table .cell-decision > .cell-muted { display: block; padding-block-start: .4375rem; }
 .reconciliation-table :is(.cell-category, .cell-decision) > .cell-subtitle { margin-block-start: .25rem; text-wrap: pretty; }
-.reconciliation-table .cell-category > .cell-subtitle { display: flex; flex-wrap: wrap; gap: 0 var(--valora-space-3); }
+.reconciliation-table .cell-category > .cell-subtitle { display: flex; flex-wrap: wrap; gap: 0 var(--valora-space-3); overflow-wrap: anywhere; }
 .link-button { color: var(--valora-primary-ink); font-size: inherit; font-weight: var(--valora-weight-semibold); border-radius: .25rem; }
 .link-button:active:not(:disabled) { color: var(--valora-text-strong); }
 .link-button:hover:not(:disabled) { text-decoration: underline; text-underline-offset: .1875rem; }

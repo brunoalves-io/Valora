@@ -302,9 +302,14 @@ function Workspace() {
   );
 
   useEffect(() => {
+    /** The notice of a new version is outside this screen, and over all of it: what opened here would be hidden. */
+    const behindAnotherWindow = () =>
+      Array.from(document.querySelectorAll('[aria-modal="true"]')).some((dialog) => !dialog.closest(".shell"));
+
     function handleGlobalShortcut(event: KeyboardEvent) {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
+        if (behindAnotherWindow()) return;
         // The search takes the place of the help: behind it, nothing typed would get there.
         const overHelp = helpShown.current;
         setHelpOpen(false);
@@ -313,6 +318,7 @@ function Workspace() {
 
       if (event.key === "F1") {
         event.preventDefault();
+        if (behindAnotherWindow()) return;
         setHelpOpen(true);
       }
     }

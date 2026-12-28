@@ -295,6 +295,7 @@ function CompanySwitcher({
   onSettings: () => void;
 }) {
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const nameField = useRef<HTMLInputElement>(null);
   const [open, setOpen] = useState(false);
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState("");
@@ -309,6 +310,21 @@ function CompanySwitcher({
     setCreating(false);
     setError("");
   }
+
+  // With the focus in another field while the answer came, leaving it does not close the menu: the next click does,
+  // or the next field that has the focus.
+  useEffect(() => {
+    if (!open) return;
+    const closeFromOutside = ({ target }: Event) => {
+      if (!asked.current && !triggerRef.current?.parentElement?.contains(target as Node)) close();
+    };
+    document.addEventListener("pointerdown", closeFromOutside);
+    document.addEventListener("focusin", closeFromOutside);
+    return () => {
+      document.removeEventListener("pointerdown", closeFromOutside);
+      document.removeEventListener("focusin", closeFromOutside);
+    };
+  }, [open]);
 
   /** Giving up on a new company returns the focus to the trigger: left nowhere, nothing else closes the menu. */
   function stopCreating() {
@@ -338,6 +354,8 @@ function CompanySwitcher({
       setError(
         createError instanceof Error ? createError.message : "Não foi possível criar a empresa.",
       );
+      // A click outside left the focus nowhere, or on the page around: it comes back to the name. Not from another field.
+      if (document.activeElement?.matches("body, main")) nameField.current?.focus();
     } finally {
       asked.current = false;
       setSaving(false);
@@ -348,6 +366,8 @@ function CompanySwitcher({
     <div
       className="company-switcher"
       onBlur={(event) => {
+        // What is being created is still on its way: the menu stays, to show how it ended.
+        if (asked.current) return;
         const next = event.relatedTarget as Node | null;
         if (!next || !event.currentTarget.contains(next)) close();
       }}
@@ -364,6 +384,7 @@ function CompanySwitcher({
         className={open ? "company-switcher-trigger open" : "company-switcher-trigger"}
         ref={triggerRef}
         onClick={() => {
+          if (asked.current) return;
           setOpen((value) => !value);
           setError("");
         }}
@@ -400,6 +421,8 @@ function CompanySwitcher({
                   type="button"
                   key={company.id}
                   className={active ? "company-menu-item active" : "company-menu-item"}
+                  // Another company takes this menu away, and with it the answer about the new one.
+                  disabled={saving}
                   onClick={() => {
                     // The one already open: the person stays where they are, with what they were typing.
                     if (active) triggerRef.current?.focus();
@@ -457,6 +480,7 @@ function CompanySwitcher({
               <label>
                 Nome da nova empresa
                 <input
+                  ref={nameField}
                   value={name}
                   onChange={(event) => {
                     setName(event.target.value);
