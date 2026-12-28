@@ -13,6 +13,7 @@ import {
   RowMenu,
   SAVED_UNREAD,
   useFormFocus,
+  goToForm,
 } from "./ui";
 import { useCompany } from "../contexts/CompanyContext";
 import { activeFirst } from "../lib/listOrder";
@@ -89,7 +90,7 @@ export function CostCentersPage() {
     setError("");
     setFormError("");
     setShowForm(true);
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    goToForm();
   }
 
   function editCostCenter(item: CostCenter) {
@@ -101,7 +102,7 @@ export function CostCentersPage() {
     setError("");
     setFormError("");
     setShowForm(true);
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    goToForm();
   }
 
   async function submit(event: FormEvent) {

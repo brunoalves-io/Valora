@@ -19,6 +19,7 @@ import {
   RowMenu,
   SAVED_UNREAD,
   useFormFocus,
+  goToForm,
 } from "./ui";
 import { useCompany } from "../contexts/CompanyContext";
 import { activeFirst } from "../lib/listOrder";
@@ -230,7 +231,7 @@ export function BusinessPartnersPage({ view }: { view: ViewKind }) {
     setError("");
     setFormError("");
     setShowForm(true);
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    goToForm();
   }
 
   function editPartner(partner: Partner) {
@@ -248,7 +249,7 @@ export function BusinessPartnersPage({ view }: { view: ViewKind }) {
     setError("");
     setFormError("");
     setShowForm(true);
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    goToForm();
   }
 
   /**

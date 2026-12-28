@@ -1,5 +1,5 @@
 // TSX · ConfirmDialog.tsx · short decision before an action that matters · React
-import type { ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useModal } from "./ui/useModal";
 
 type ConfirmDialogProps = {
@@ -35,6 +35,13 @@ export function ConfirmDialog({
   // Cancel is the first control, so it gets the initial focus: Enter never destroys anything by accident.
   const { dialogRef, onBackdropMouseDown } = useModal({ open, busy, onClose: onCancel });
 
+  // At work it keeps at least the width it had: Cancel does not slide.
+  const confirmRef = useRef<HTMLButtonElement>(null);
+  const [width, setWidth] = useState(0);
+  useLayoutEffect(() => {
+    if (open && !busy) setWidth(confirmRef.current?.offsetWidth ?? 0);
+  }, [open, busy, confirmLabel]);
+
   if (!open) return null;
 
   return (
@@ -69,7 +76,9 @@ export function ConfirmDialog({
             {cancelLabel}
           </button>
           <button
+            ref={confirmRef}
             type="button"
+            style={busy ? { minWidth: width } : undefined}
             className={"confirm-dialog-confirm confirm-dialog-confirm--" + tone}
             onClick={onConfirm}
             disabled={busy}

@@ -25,6 +25,7 @@ import {
   Segmented,
   useFormFocus,
   refuseField,
+  goToForm,
 } from "./ui";
 import { useCompany } from "../contexts/CompanyContext";
 import { classification, readLists, type Lists } from "../lib/classification";
@@ -342,7 +343,7 @@ export function RecurrencesPage() {
     setFormError("");
     setChanged(false);
     setShowForm(true);
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    goToForm();
   }
 
   function editRule(rule: RecurringRule) {
@@ -352,7 +353,7 @@ export function RecurrencesPage() {
     setFormError("");
     setChanged(false);
     setShowForm(true);
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    goToForm();
   }
 
   /** Puts in the list what the database saved. A reading already on its way has the values from before. */

@@ -24,6 +24,7 @@ import {
   Segmented,
   useFormFocus,
   refuseField,
+  goToForm,
 } from "./ui";
 import {
   TransactionOrganizerDialog,
@@ -67,10 +68,6 @@ const NOT_CHANGED = "Não foi possível atualizar o lançamento. Tente novamente
 
 /** Entries shown at first and added by each “Mostrar mais”. */
 const PAGE_SIZE = 100;
-
-/** The form opens under the title. From far down a long list, gliding past every row would only delay it. */
-const goToForm = () =>
-  window.scrollTo({ top: 0, behavior: window.scrollY > 2 * window.innerHeight ? "auto" : "smooth" });
 
 /** The form of a new entry. Until an account is chosen, it is the first one. */
 const newForm = () => ({

@@ -30,6 +30,7 @@ import {
   SAVED_UNREAD,
   useFormFocus,
   refuseField,
+  goToForm,
 } from "./ui";
 
 type BudgetScope = "category" | "cost_center";
@@ -470,7 +471,7 @@ export function PlanningPage() {
   function openNew(form: "budget" | "goal") {
     closeForm();
     setOpenForm(form);
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    goToForm();
   }
 
   // Saving a budget or a goal that already exists updates it: editing only fills the same form.
@@ -484,7 +485,7 @@ export function PlanningPage() {
     });
     setEditing({ id: item.id, label });
     setOpenForm("budget");
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    goToForm();
   }
 
   function editGoal(goal: Goal) {
@@ -492,7 +493,7 @@ export function PlanningPage() {
     setGoalForm({ kind: goal.kind, amount: moneyInput(goal.amount) });
     setEditing({ id: goal.id, label: goalLabels[goal.kind] });
     setOpenForm("goal");
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    goToForm();
   }
 
   async function saveBudget(event: FormEvent) {

@@ -18,6 +18,7 @@ import {
   SAVED_UNREAD,
   useFormFocus,
   refuseField,
+  goToForm,
 } from "./ui";
 import { innermostPlace } from "./ui/rowFocus";
 import { useCompany } from "../contexts/CompanyContext";
@@ -160,7 +161,7 @@ export function AccountsPage() {
     setError("");
     setFormError("");
     setShowForm(true);
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    goToForm();
   }
 
   /** The list and the statement take each other's place, and the button that was pressed leaves with one of them. */
@@ -179,7 +180,7 @@ export function AccountsPage() {
     setError("");
     setFormError("");
     setShowForm(true);
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    goToForm();
   }
 
   async function submit(event: FormEvent) {

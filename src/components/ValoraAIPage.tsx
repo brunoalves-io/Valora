@@ -187,6 +187,13 @@ export function ValoraAIPage() {
   const [tags, setTags] = useState<NamedItem[]>([]);
   const [error, setError] = useState("");
   const endRef = useRef<HTMLDivElement | null>(null);
+  /** The conversation whose end was last shown, and the one just made here: there is nothing to read of it yet. */
+  const shownConversation = useRef<string | null>(null);
+  const justCreated = useRef<string | null>(null);
+  // The answer of an older read is dropped, and so is one for a conversation that is no longer on the screen.
+  const latestMessages = useRef(0);
+  const onScreen = useRef<string | null>(null);
+  onScreen.current = activeConversationId;
 
   const canManage = activeRole === "owner" || activeRole === "admin";
 
@@ -257,6 +264,7 @@ export function ValoraAIPage() {
   async function loadMessages(conversationId: string) {
     if (!supabase) return;
 
+    const read = ++latestMessages.current;
     setLoadingMessages(true);
     setMessagesFailed(false);
     setError("");
@@ -266,6 +274,7 @@ export function ValoraAIPage() {
       .select("id, role, content, metadata, created_at")
       .eq("conversation_id", conversationId)
       .order("created_at", { ascending: true });
+    if (read !== latestMessages.current) return;
 
     if (queryError) {
       setMessagesFailed(true);
@@ -292,21 +301,31 @@ export function ValoraAIPage() {
   }, [activeCompany?.id]);
 
   useEffect(() => {
+    latestMessages.current += 1;
+    setLoadingMessages(false);
+    setMessagesFailed(false);
     if (!activeConversationId) {
       setMessages([]);
       return;
     }
 
-    void loadMessages(activeConversationId);
+    // Read back now, it would come empty and take the question just sent off the screen.
+    const isNew = justCreated.current === activeConversationId;
+    justCreated.current = null;
+    if (!isNew) void loadMessages(activeConversationId);
   }, [activeConversationId]);
 
   useEffect(() => {
     // With nothing said yet, the question at the top is what matters, not the end of the suggestions.
     if (messages.length === 0 && !sending) {
+      shownConversation.current = null;
       endRef.current?.closest(".ai-scroll")?.scrollTo({ top: 0 });
       return;
     }
-    endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+    // One just opened is already at its end. Only what is said now glides in.
+    const isShown = shownConversation.current === activeConversationId;
+    shownConversation.current = activeConversationId;
+    endRef.current?.scrollIntoView({ behavior: isShown ? "smooth" : "auto", block: "end" });
   }, [messages, sending]);
 
   const hasMessages = messages.length > 0;
@@ -456,7 +475,7 @@ export function ValoraAIPage() {
       return false;
     }
 
-    setMessages((current) => [...current, savedAssistant as Message]);
+    if (onScreen.current === conversationId) setMessages((current) => [...current, savedAssistant as Message]);
     if (aiData.actionId) {
       await loadActionHistory();
     }
@@ -515,6 +534,7 @@ export function ValoraAIPage() {
 
       conversationId = conversation.id;
       createdConversation = true;
+      justCreated.current = conversation.id;
       setActiveConversationId(conversation.id);
       setConversations((current) => [conversation as Conversation, ...current]);
     }
@@ -541,7 +561,8 @@ export function ValoraAIPage() {
       { role: "user" as const, content: clean },
     ].slice(-12);
 
-    setMessages((current) => [...current, optimisticUser]);
+    // A new one starts empty, whatever was opened while it was being made.
+    setMessages((current) => (createdConversation ? [optimisticUser] : [...current, optimisticUser]));
 
     const { data: savedUser, error: userSaveError } = await supabase
       .from("ai_messages")

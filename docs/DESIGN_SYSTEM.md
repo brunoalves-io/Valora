@@ -95,8 +95,14 @@ não redefine a aparência delas.
 - **Folga da janela:** 10 px (`--valora-dock`) entre as barras, ou o menu, e a borda.
 - **Largura do conteúdo:** 110 rem; 124 rem em monitores grandes. Em ultrawide o
   conteúdo fica centralizado em vez de esticar.
-- **Movimento:** 110 e 170 ms nos controles e menus, de 200 a 420 ms em janelas, medidores e gráficos; `prefers-reduced-motion` desliga. O que abre muitas vezes por dia (menu
-  das linhas, busca) aparece sem animação, e a troca de tema muda tudo de uma vez.
+- **Movimento:** 110 e 170 ms nos controles e menus, de 200 a 260 ms em janelas e medidores; `prefers-reduced-motion` desliga. O que abre muitas vezes por dia (menu
+  das linhas, listas dos campos, busca) aparece sem animação; os gráficos mudam junto com a escala, e a troca de tema,
+  de uma vez.
+- **Resposta ao clique:** o que se aperta ganha um fundo mais forte, ou outra cor no texto, enquanto o mouse está
+  pressionado; a opção que já está escolhida não muda. Um interruptor, uma tag ou
+  uma escolha muda no clique, sem esperar o servidor, e volta atrás, com aviso, se for recusado. Um botão que trabalha
+  mostra isso e reserva lugar para "Salvando…", para não empurrar o vizinho; frase de espera longa ainda o alarga.
+  Atualizar uma lista não a tira da tela.
 - **Zoom:** Ctrl + e Ctrl − aumentam e diminuem a tela. A janela mínima (1000 px) em 200% equivale a
   500 px de largura: nada pode ser cortado ali.
 - **Cor:** superfícies (`bg`, `surface`, `surface-soft`, `surface-sunken`), preenchimento

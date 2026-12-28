@@ -19,6 +19,7 @@ import {
   RowActions,
   SAVED_UNREAD,
   Segmented,
+  goToForm,
 } from "./ui";
 import { afterPress } from "./ui/afterPress";
 import { dropSecondClick } from "./ui/dropSecondClick";
@@ -254,6 +255,8 @@ export function AlertsPage({
   const saved = useRef(false);
   // Changes of the rules on their way to the server. Each one answers why it was refused, or "".
   const savingRules = useRef(new Set<Promise<string>>());
+  /** The switches turned and not saved yet: where each one goes, and what the server has. */
+  const switching = useRef(new Map<string, { to: boolean; saved: boolean }>());
   // What was saved in them since the last read began: the list that it brings may be of before that.
   const savedRules = useRef(new Map<string, Partial<AutomationRule>>());
   const dismissedChoice = useRef<HTMLInputElement>(null);
@@ -326,7 +329,12 @@ export function AlertsPage({
       loaded.current = true;
       saved.current = false;
       setAlerts((alertResult.data ?? []) as AlertItem[]);
-      setRules(((ruleResult.data ?? []) as AutomationRule[]).map((rule) => ({ ...rule, ...savedRules.current.get(rule.id) })));
+      setRules(((ruleResult.data ?? []) as AutomationRule[]).map((rule) => ({
+        ...rule,
+        ...savedRules.current.get(rule.id),
+        // One on its way stays as it was turned.
+        ...(switching.current.has(rule.id) && { enabled: switching.current.get(rule.id)!.to }),
+      })));
     }
 
     setLoading(false);
@@ -417,7 +425,8 @@ export function AlertsPage({
     if (await saveNumbers()) {
       if (closeRules) setShowSettings(false);
       setRefused(null);
-      await load();
+      setError("");
+      await load({ quiet: loaded.current });
     }
     setRefreshing(false);
   }
@@ -440,6 +449,16 @@ export function AlertsPage({
   ) {
     if (!supabase || !canConfigure) return false;
     const client = supabase;
+
+    // The switch turns with the click, and goes back if that is refused.
+    const { enabled } = patch;
+    const turn = { to: enabled ?? rule.enabled, saved: switching.current.get(rule.id)?.saved ?? rule.enabled };
+    const show = (on: boolean) =>
+      setRules((current) => current.map((item) => (item.id === rule.id ? { ...item, enabled: on } : item)));
+    if (enabled !== undefined) {
+      switching.current.set(rule.id, turn);
+      show(enabled);
+    }
 
     // One at a time: of two changes in a row, the last one is the one that stays.
     const request = Promise.all(savingRules.current).then(async () => {
@@ -464,12 +483,23 @@ export function AlertsPage({
         message ? { change, rule: ruleMeta[rule.kind].title, message } : current?.change === change ? null : current,
       ),
     );
+    if (enabled !== undefined) {
+      const last = switching.current.get(rule.id);
+      if (last && !message) last.saved = enabled;
+      // Turned again meanwhile, it stays as the last click left it.
+      if (last === turn) {
+        switching.current.delete(rule.id);
+        show(message ? turn.saved : enabled);
+      }
+    }
     if (message) return false;
 
     savedRules.current.set(rule.id, { ...savedRules.current.get(rule.id), ...patch });
-    setRules((current) =>
-      current.map((item) => (item.id === rule.id ? { ...item, ...patch } : item)),
-    );
+    if (enabled === undefined) {
+      setRules((current) =>
+        current.map((item) => (item.id === rule.id ? { ...item, ...patch } : item)),
+      );
+    }
     return true;
   }
 
@@ -493,7 +523,7 @@ export function AlertsPage({
                 aria-expanded={showSettings}
                 onClick={() => {
                   setShowSettings(!showSettings);
-                  if (!showSettings) window.scrollTo({ top: 0, behavior: "smooth" });
+                  if (!showSettings) goToForm();
                 }}
               >
                 <InterfaceIcon name="rules" />
@@ -579,8 +609,14 @@ export function AlertsPage({
           {refusal}
 
           <div className="form-actions">
-            <button type="button" className="primary" onClick={() => void refreshNow({ closeRules: true })}>
-              Aplicar e recalcular
+            <button
+              type="button"
+              className="primary"
+              onClick={() => void refreshNow({ closeRules: true })}
+              disabled={refreshing}
+              aria-busy={refreshing || undefined}
+            >
+              {refreshing ? "Aplicando…" : "Aplicar e recalcular"}
             </button>
           </div>
         </section>

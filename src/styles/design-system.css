@@ -79,6 +79,7 @@
   --valora-danger: #a82f41;
   --valora-danger-soft: #fcf0f2;
   --valora-danger-line: #f0cdd3;
+  --valora-danger-pressed: #f0cdd3;
   --valora-danger-bar: #bf4456;
   --valora-danger-fill: #a82f41;
   --valora-danger-fill-hover: #8e2334;
@@ -236,6 +237,7 @@
   --valora-danger: #ff9cab;
   --valora-danger-soft: #402432;
   --valora-danger-line: #6d3b4a;
+  --valora-danger-pressed: #623543;
   --valora-danger-bar: #e8708a;
   --valora-info: #a5cee9;
   --valora-info-soft: #20354b;
@@ -285,7 +287,7 @@ button.primary, button.ghost,
     color var(--valora-duration-fast) var(--valora-ease),
     scale var(--valora-duration) var(--valora-ease-out);
 }
-:is(button.primary, button.ghost, .confirm-dialog-cancel, .confirm-dialog-confirm):active:not(:disabled) { scale: .975; }
+:is(button.primary, button.ghost, .confirm-dialog-cancel, .confirm-dialog-confirm):active:not(:disabled) { scale: .975; transition-duration: var(--valora-duration-fast); }
 
 button.primary, .confirm-dialog-confirm--primary {
   background-color: var(--valora-primary);
@@ -315,6 +317,7 @@ button.ghost:disabled, .confirm-dialog-cancel:disabled {
   color: var(--valora-muted-soft);
 }
 /* Working: keeps its colour and shows progress next to the words. */
+button.ghost[aria-busy="true"] { color: var(--valora-text); }
 button.primary[aria-busy="true"], .confirm-dialog-confirm--primary[aria-busy="true"] {
   background-color: var(--valora-primary);
   color: var(--valora-on-primary);
@@ -362,6 +365,7 @@ button.table-action.danger:hover:not(:disabled), button.table-action.danger:focu
   background-color: var(--valora-danger-soft);
   color: var(--valora-danger);
 }
+button.table-action.danger:active:not(:disabled) { background-color: var(--valora-danger-pressed); }
 button.table-action:disabled, button.text-button:disabled { color: var(--valora-muted-soft); opacity: .7; }
 
 button.icon-button {
@@ -456,7 +460,6 @@ button.icon-button[aria-busy="true"] > .icon { display: none; }
     border-radius: var(--valora-radius-lg);
     background-color: var(--valora-surface);
     box-shadow: var(--valora-shadow-md);
-    animation: valora-pop-in var(--valora-duration) var(--valora-ease-out);
   }
   select option {
     align-items: center;
@@ -567,6 +570,7 @@ input.switch::after {
 }
 input.switch:checked { border-color: var(--valora-accent); background-color: var(--valora-accent); }
 input.switch:checked::after { background: var(--valora-on-accent); transform: translateX(1rem); }
+:is(input.switch:active, label:active > input.switch):not(:disabled) { box-shadow: inset 0 0 0 1.5rem rgb(var(--valora-ink) / 12%); }
 input.switch:disabled { opacity: .55; }
 
 /* --- 5. Messages ------------------------------------------------------------- */
@@ -659,8 +663,9 @@ input.switch:disabled { opacity: .55; }
   box-shadow: var(--valora-shadow-md);
 }
 .dialog, .confirm-dialog, .command-palette, .help-drawer { border-radius: var(--valora-radius-xl); box-shadow: var(--valora-shadow-lg); }
-/* A small one grows from the control that opened it. What opens many times a day, the row menus and the search, just shows. */
+/* A small one grows from the control that opened it. What opens many times a day (row menus, lists of a field, search) just shows. */
 .company-menu, .month-picker-popover, .date-picker { animation: valora-pop-in var(--valora-duration) var(--valora-ease-out) both; }
+:is(.month-picker-popover, .date-picker)[data-side="top"] { --pop-from: .25rem; }
 
 /* Dialogs: header, scrolling body, footer. Same backdrop, close button and button order for forms,
    confirmations and the update notice. */
@@ -770,7 +775,7 @@ input.switch:disabled { opacity: .55; }
 @keyframes valora-overlay-in { from { background-color: transparent; } }
 @keyframes valora-shimmer { from { background-position: 100% 0; } to { background-position: -50% 0; } }
 @keyframes valora-dialog-in { from { opacity: 0; transform: translateY(.5rem) scale(.985); } }
-@keyframes valora-pop-in { from { opacity: 0; transform: translateY(-.25rem) scale(.985); } }
+@keyframes valora-pop-in { from { opacity: 0; transform: translateY(var(--pop-from, -.25rem)) scale(.985); } }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
@@ -781,6 +786,8 @@ input.switch:disabled { opacity: .55; }
     transition: none !important;
     scroll-behavior: auto !important;
   }
+  /* This wait is not movement: without it, every quick read would flash the shapes. */
+  .loading-state { animation-delay: 120ms !important; }
 }
 @media (forced-colors: active) {
   button, .badge:is(.badge--warning, .badge--danger, .badge--info), .notice, .panel, .metrics, .segmented, .sidebar, .entry-card, .executive-status-banner { border: 1px solid ButtonText; }

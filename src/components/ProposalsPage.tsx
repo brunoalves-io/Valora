@@ -23,6 +23,7 @@ import {
   useFormFocus,
   clearRefused,
   refuseField,
+  goToForm,
 } from "./ui";
 import { dropSecondClick, NOTICED } from "./ui/dropSecondClick";
 import { useCompany } from "../contexts/CompanyContext";
@@ -393,7 +394,7 @@ export function ProposalsPage() {
     setError("");
     setFormError("");
     setShowForm(true);
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    goToForm();
   }
 
   async function editProposal(proposal: Proposal) {
@@ -439,7 +440,7 @@ export function ProposalsPage() {
     setItems(savedItems);
     setFormError("");
     setShowForm(true);
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    goToForm();
   }
 
   async function submit(event: FormEvent) {

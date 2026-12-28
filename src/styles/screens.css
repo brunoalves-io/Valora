@@ -37,6 +37,7 @@
 .entry-options { display: grid; gap: var(--valora-space-2); padding: 0; list-style: none; }
 .entry-options button { display: grid; grid-template-columns: 2.25rem minmax(0, 1fr) 1.25rem; align-items: center; gap: var(--valora-space-3); width: 100%; min-height: 4rem; padding: var(--valora-space-3) var(--valora-space-4); border: 1px solid var(--valora-border-strong); border-radius: var(--valora-radius-md); text-align: start; transition: background-color var(--valora-duration-fast) var(--valora-ease), border-color var(--valora-duration-fast) var(--valora-ease); }
 .entry-options button:hover { border-color: var(--valora-border-control); background-color: var(--valora-surface-hover); }
+.entry-options button:active { background-color: rgb(var(--valora-ink) / 10%); }
 .entry-options button > span:nth-child(2) { display: grid; overflow-wrap: anywhere; }
 .entry-options strong { color: var(--valora-text-strong); font-weight: var(--valora-weight-semibold); }
 .entry-options :is(small, svg) { color: var(--valora-muted); }
@@ -118,6 +119,7 @@
 .ai-prompt-examples button { min-height: 2.75rem; padding: var(--valora-space-2) var(--valora-space-4); color: var(--valora-text); text-align: start; }
 .ai-prompt-examples button + button { border-block-start: 1px solid var(--valora-border-subtle); }
 .ai-prompt-examples button:hover:not(:disabled) { background-color: var(--valora-surface-hover); color: var(--valora-text-strong); }
+.ai-prompt-examples button:active:not(:disabled) { background-color: rgb(var(--valora-ink) / 10%); }
 .ai-review { display: grid; gap: var(--valora-space-4); padding-block-start: var(--valora-space-5); border-block-start: 1px solid var(--valora-border); }
 .ai-review-heading { display: flex; align-items: center; justify-content: space-between; gap: var(--valora-space-3); }
 
@@ -155,6 +157,7 @@
 .scenario-presets > button { display: grid; align-content: start; gap: .125rem; min-height: 4rem; padding: var(--valora-space-3); border: 1px solid var(--valora-border); border-radius: var(--valora-radius-sm); background-color: var(--valora-surface); color: var(--valora-muted); font-size: var(--valora-text-small); line-height: 1.4; text-align: start; transition: border-color var(--valora-duration-fast), background-color var(--valora-duration-fast); }
 .scenario-presets strong { color: var(--valora-text-strong); font-weight: var(--valora-weight-semibold); }
 .scenario-presets > button:hover { border-color: var(--valora-border-strong); background-color: var(--valora-surface-hover); }
+.scenario-presets > button:active { background-color: rgb(var(--valora-ink) / 10%); }
 .scenario-presets > button[aria-pressed="true"] { border-color: var(--valora-accent); background-color: var(--valora-primary-soft); box-shadow: inset 0 0 0 1px var(--valora-accent); }
 /* An outline here would hide the focus ring, so with forced colours the chosen one gets a thicker border. */
 @media (forced-colors: active) { .scenario-presets > button[aria-pressed="true"] { border: 3px solid Highlight; padding: calc(var(--valora-space-3) - 2px); } }
@@ -179,15 +182,17 @@
 .ai-conversation-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; border-radius: var(--valora-radius-sm); }
 .ai-conversation-item:hover { background-color: rgb(var(--valora-ink) / 4.5%); }
 .ai-conversation-item.active { background-color: var(--valora-surface); box-shadow: 0 0 0 1px var(--valora-border), var(--valora-shadow-xs); }
+.ai-conversation-item:not(.active):has(> .ai-conversation-open:active) { background-color: rgb(var(--valora-ink) / 10%); }
 .ai-conversation-open { display: grid; min-width: 0; min-height: 3.25rem; padding: var(--valora-space-2) var(--valora-space-3); border-radius: inherit; text-align: start; }
 .ai-conversation-open > strong { overflow: hidden; color: var(--valora-text); font-weight: var(--valora-weight-medium); text-overflow: ellipsis; white-space: nowrap; }
 .ai-conversation-item.active strong { color: var(--valora-text-strong); font-weight: var(--valora-weight-semibold); }
 .ai-conversation-open > span { color: var(--valora-muted); font-size: var(--valora-text-small); font-variant-numeric: tabular-nums; }
 .ai-conversation-delete { margin-inline-end: .375rem; color: var(--valora-muted); }
-.ai-conversation-delete:hover { color: var(--valora-danger); }
+button.ai-conversation-delete:hover:not(:disabled) { color: var(--valora-danger); }
 @media (hover: hover) { .ai-conversation-item:not(.active, :hover, :focus-within) > .ai-conversation-delete { opacity: 0; } }
 .ai-action-item { display: grid; grid-template-columns: 1.25rem minmax(0, 1fr); gap: var(--valora-space-1) var(--valora-space-3); width: 100%; padding: var(--valora-space-3); border-radius: var(--valora-radius-sm); text-align: start; }
 .ai-action-item:hover:not(:disabled) { background-color: rgb(var(--valora-ink) / 4.5%); }
+.ai-action-item:active:not(:disabled) { background-color: rgb(var(--valora-ink) / 10%); }
 .ai-action-item > svg { width: 1.25rem; height: 1.25rem; color: var(--valora-muted); }
 .ai-action-item > strong { color: var(--valora-text-strong); font-weight: var(--valora-weight-medium); line-height: 1.4; }
 .ai-action-item > span { display: flex; flex-wrap: wrap; grid-column: 2; align-items: center; gap: var(--valora-space-1) var(--valora-space-2); color: var(--valora-muted); font-size: var(--valora-text-small); font-variant-numeric: tabular-nums; }
@@ -225,6 +230,7 @@
 .ai-suggestions li + li > button::before { content: ""; position: absolute; inset: 0 var(--valora-space-3) auto calc(1.25rem + 2 * var(--valora-space-3)); height: 1px; background-color: var(--valora-border-subtle); }
 .ai-suggestions li:is(:hover, :has(:focus-visible)) > button::before, .ai-suggestions li:is(:hover, :has(:focus-visible)) + li > button::before { opacity: 0; }
 .ai-suggestions button:hover:not(:disabled) { background-color: var(--valora-surface-hover); color: var(--valora-text-strong); }
+.ai-suggestions button:active:not(:disabled) { background-color: rgb(var(--valora-ink) / 10%); }
 .ai-suggestions svg { width: 1.25rem; height: 1.25rem; color: var(--valora-muted); }
 
 /* An answer is plain text on the page; only an action gets a frame. */

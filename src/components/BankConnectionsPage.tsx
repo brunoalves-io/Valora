@@ -229,6 +229,7 @@ export function BankConnectionsPage() {
   const [connecting, setConnecting] = useState(false);
   const [syncingId, setSyncingId] = useState("");
   const [linkingId, setLinkingId] = useState("");
+  const [linkingTo, setLinkingTo] = useState("");
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const [loadFailed, setLoadFailed] = useState(false);
@@ -557,6 +558,7 @@ export function BankConnectionsPage() {
     if (!supabase || !activeCompany || !canManage || linkingId) return;
 
     setLinkingId(externalAccount.id);
+    setLinkingTo(localAccountId);
     setError("");
     setSuccess("");
 
@@ -616,7 +618,7 @@ export function BankConnectionsPage() {
       />
 
       {error && !nothingLoaded && <Notice tone="error" onClose={() => setError("")}>{error}</Notice>}
-      {success && <Notice tone="success">{success}</Notice>}
+      {success && <Notice tone="success" onClose={() => setSuccess("")}>{success}</Notice>}
 
       {!firstLoad && !nothingLoaded && !config && (
         <Notice
@@ -845,7 +847,7 @@ export function BankConnectionsPage() {
                             </span>
                             <select
                               aria-label={`Conta do Valora para ${account.name}${account.number_masked ? ` (${account.number_masked})` : ""}`}
-                              value={account.local_account_id ?? ""}
+                              value={linkingId === account.id ? linkingTo : account.local_account_id ?? ""}
                               onChange={(event) =>
                                 void linkLocalAccount(account, event.target.value)
                               }

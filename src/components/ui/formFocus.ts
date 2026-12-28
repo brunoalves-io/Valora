@@ -5,6 +5,10 @@ import { dropSecondEnter } from "./useModal";
 
 const FIELDS = 'input:not(:disabled, [type="hidden"]), select:not(:disabled), textarea:not(:disabled)';
 
+/** The forms open under the title. From far down a long list, gliding past every row would only delay it. */
+export const goToForm = () =>
+  window.scrollTo({ top: 0, behavior: window.scrollY > 2 * window.innerHeight ? "auto" : "smooth" });
+
 /** What was refused before no longer says anything about what the form has now. */
 export function clearRefused(form: HTMLElement | null) {
   form?.querySelectorAll("[data-field][aria-invalid]").forEach((field) => field.removeAttribute("aria-invalid"));

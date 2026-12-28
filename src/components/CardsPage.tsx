@@ -21,6 +21,7 @@ import {
   SAVED_UNREAD,
   useFormFocus,
   refuseField,
+  goToForm,
 } from "./ui";
 import { useCompany } from "../contexts/CompanyContext";
 import { classification, readLists, useFirstAccount, type Lists } from "../lib/classification";
@@ -249,7 +250,7 @@ export function CardsPage() {
     setError("");
     setCardError("");
     setShowCardForm(true);
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    goToForm();
   }
 
   function editCard(card: Card) {
@@ -267,14 +268,14 @@ export function CardsPage() {
     setError("");
     setCardError("");
     setShowCardForm(true);
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    goToForm();
   }
 
   function openNewPurchase() {
     setPurchaseForm({ ...purchaseForm, card_id: purchaseCardId || activeCards[0]?.id || "" });
     setPurchaseError("");
     setShowPurchaseForm(true);
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    goToForm();
   }
 
   async function createCard(event: FormEvent) {

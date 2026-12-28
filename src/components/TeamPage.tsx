@@ -16,6 +16,7 @@ import {
   RowActions,
   SAVED_UNREAD,
   useFormFocus,
+  goToForm,
 } from "./ui";
 import { dropSecondClick } from "./ui/dropSecondClick";
 
@@ -54,6 +55,9 @@ const roleDescriptions: Record<TeamRole, string> = {
 export function TeamPage() {
   const { user } = useAuth();
   const { activeCompany, activeRole, refreshCompanies } = useCompany();
+  // The role chosen for each person while it is saved. They are sent one at a time, in the order they were chosen.
+  const [chosenRoles, setChosenRoles] = useState<Record<string, { role: TeamRole }>>({});
+  const roleQueue = useRef<Promise<unknown>>(Promise.resolve());
   const [members, setMembers] = useState<TeamMember[]>([]);
   const [invitations, setInvitations] = useState<Invitation[]>([]);
   const [email, setEmail] = useState("");
@@ -164,16 +168,31 @@ export function TeamPage() {
     await load({ saved: true });
   }
 
+  /** The list shows the new role at once, and the one before again if it is refused. */
   async function updateRole(member: TeamMember, nextRole: Exclude<TeamRole, "owner">) {
-    if (!supabase || !activeCompany || member.role === nextRole) return;
+    if (!supabase || !activeCompany || (chosenRoles[member.user_id]?.role ?? member.role) === nextRole) return;
 
+    const client = supabase;
+    const companyId = activeCompany.id;
+    const choice = { role: nextRole };
+    setChosenRoles((current) => ({ ...current, [member.user_id]: choice }));
     setError("");
     setSuccess("");
 
-    const { error: rpcError } = await supabase.rpc("update_company_member_role", {
-      p_company_id: activeCompany.id,
-      p_user_id: member.user_id,
-      p_role: nextRole,
+    const saving = roleQueue.current.then(() =>
+      client.rpc("update_company_member_role", {
+        p_company_id: companyId,
+        p_user_id: member.user_id,
+        p_role: nextRole,
+      }),
+    );
+    roleQueue.current = saving.catch(() => undefined);
+    const { error: rpcError } = await saving;
+    // A later choice for the same person stays on the screen until its own answer.
+    setChosenRoles((current) => {
+      if (current[member.user_id] !== choice) return current;
+      const { [member.user_id]: _answered, ...others } = current;
+      return others;
     });
 
     if (rpcError) {
@@ -274,7 +293,7 @@ export function TeamPage() {
             onClick={() => {
               setFormError("");
               setShowInvite(!showInvite);
-              if (!showInvite) window.scrollTo({ top: 0, behavior: "smooth" });
+              if (!showInvite) goToForm();
             }}
             disabled={busy}
           >
@@ -392,7 +411,7 @@ export function TeamPage() {
                             <select
                               className="cell-select"
                               aria-label={`Papel de ${memberName}`}
-                              value={member.role}
+                              value={chosenRoles[member.user_id]?.role ?? member.role}
                               onChange={(event) =>
                                 void updateRole(
                                   member,

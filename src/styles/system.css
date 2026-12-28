@@ -102,6 +102,7 @@ button.page-back {
   transition: background-color var(--valora-duration-fast) var(--valora-ease);
 }
 button.page-back:hover { background-color: var(--valora-fill-hover); }
+button.page-back:active { background-color: var(--valora-fill-pressed); }
 button.page-back svg { width: 1.25rem; height: 1.25rem; margin-inline-start: -.125rem; }
 
 /* Where title and actions share a line, the header stays in reach: it condenses into the bar, driven by the
@@ -182,6 +183,7 @@ details.disclosure > summary {
   cursor: pointer;
 }
 details.disclosure > summary::-webkit-details-marker { display: none; }
+details.disclosure > summary:active { background-color: rgb(var(--valora-ink) / 10%); }
 details.disclosure > summary::before {
   content: "";
   width: .5rem;
@@ -307,6 +309,7 @@ details.disclosure[open] > summary::before { transform: rotate(45deg) translate(
   transition: background-color var(--valora-duration-fast) var(--valora-ease), color var(--valora-duration-fast) var(--valora-ease);
 }
 .segmented > button:hover:not(:disabled, [aria-pressed="true"], [aria-selected="true"]) { background-color: rgb(var(--valora-ink) / 5%); color: var(--valora-text-strong); }
+.segmented > button:active:not(:disabled, [aria-pressed="true"], [aria-selected="true"]) { background-color: rgb(var(--valora-ink) / 10%); }
 .segmented > button:is([aria-pressed="true"], [aria-selected="true"]) {
   anchor-name: --choice;
   color: var(--valora-text-strong);
@@ -471,6 +474,8 @@ details.disclosure[open] > summary::before { transform: rotate(45deg) translate(
 .row-menu > button:is(:hover, :focus-visible) { background-color: var(--valora-fill); color: var(--valora-text-strong); }
 .row-menu > button:focus-visible { outline: 2px solid var(--valora-focus-color); outline-offset: -2px; }
 .row-menu > button.danger:is(:hover, :focus-visible) { background-color: var(--valora-danger-soft); color: var(--valora-danger); }
+.row-menu > button:active { background-color: var(--valora-fill-pressed); }
+.row-menu > button.danger:active { background-color: var(--valora-danger-pressed); }
 .row-menu > hr { margin: .375rem .625rem; border: 0; border-block-start: 1px solid var(--valora-border); }
 
 /* Long lists keep their column names in sight. Below this width the table scrolls sideways instead. */
@@ -537,7 +542,7 @@ details.disclosure[open] > summary::before { transform: rotate(45deg) translate(
 
 .meter { position: relative; height: .5rem; border-radius: var(--valora-radius-pill); background-color: var(--valora-bar-track); }
 .meter > i { position: absolute; inset-block: 0; inset-inline-start: 0; }
-.meter-value, .meter-projected { max-width: 100%; border-radius: inherit; transition: width 420ms var(--valora-ease-out); }
+.meter-value, .meter-projected { max-width: 100%; border-radius: inherit; transition: width 240ms var(--valora-ease-out); }
 .meter-value { background-color: var(--meter-color); }
 .meter-projected { background-color: var(--meter-color); opacity: .32; }
 .meter > .meter-mark { inset-block: -.1875rem; width: 2px; margin-inline-start: -1px; border-radius: 1px; background-color: var(--valora-text); opacity: .55; }
@@ -598,6 +603,9 @@ details.disclosure[open] > summary::before { transform: rotate(45deg) translate(
 }
 @media (max-width: 719px) { .form-grid > :is(.col-4, .col-7) { grid-column: 1 / -1; } }
 .form-actions > button { min-height: var(--valora-field-height); padding-inline: var(--valora-space-5); }
+/* Room for "Salvando…" and its spinner: Cancelar does not slide as the work begins. */
+@media (min-width: 30rem) { .form-actions > button.primary { min-width: 10.75rem; } }
+.confirm-dialog-confirm { min-width: 9.5rem; }
 .inline-form { display: flex; gap: var(--valora-space-2); max-width: 28rem; }
 .inline-form > button { flex: none; min-height: var(--valora-field-height); }
 .form-hint { color: var(--valora-muted); font-size: var(--valora-text-small); }
@@ -665,8 +673,10 @@ details.disclosure[open] > summary::before { transform: rotate(45deg) translate(
   font-weight: var(--valora-weight-medium);
   transition: background-color var(--valora-duration-fast) var(--valora-ease), border-color var(--valora-duration-fast) var(--valora-ease);
 }
-.chip:hover:not(:disabled) { border-color: var(--valora-border-control); background-color: var(--valora-surface-hover); }
+.chip:hover:not(:disabled, [aria-pressed="true"]) { border-color: var(--valora-border-control); background-color: var(--valora-surface-hover); }
+.chip:active:not(:disabled, [aria-pressed="true"]) { background-color: rgb(var(--valora-ink) / 10%); }
 .chip[aria-pressed="true"] { border-color: var(--valora-accent); background-color: var(--valora-primary-soft); color: var(--valora-primary-ink); }
+.chip[aria-pressed="true"]:active:not(:disabled) { background-color: var(--valora-success-line); }
 .chip[aria-pressed="true"]::before { content: ""; width: .8125rem; height: .8125rem; background: currentColor; -webkit-mask: var(--valora-check-mask) center / contain no-repeat; mask: var(--valora-check-mask) center / contain no-repeat; }
 .chip:disabled { color: var(--valora-muted); }
 
@@ -713,6 +723,7 @@ details.disclosure[open] > summary::before { transform: rotate(45deg) translate(
   transition: background-color var(--valora-duration-fast) var(--valora-ease), border-color var(--valora-duration-fast) var(--valora-ease);
 }
 .month-picker-trigger:hover { border-color: var(--valora-border-control); background-color: var(--valora-surface-hover); }
+.month-picker-trigger:active { background-color: rgb(var(--valora-ink) / 10%); }
 .month-picker-trigger[aria-expanded="true"] { outline: 2px solid var(--valora-focus-color); outline-offset: -1px; }
 .month-picker-value { white-space: nowrap; }
 .month-picker-icon { display: grid; color: var(--valora-muted); }
@@ -729,6 +740,7 @@ details.disclosure[open] > summary::before { transform: rotate(45deg) translate(
 .month-picker-popover[data-align="end"] { inset-inline-end: 0; }
 .month-picker-popover[data-align="start"] { inset-inline-start: 0; transform-origin: top left; }
 .month-picker-popover[data-side="top"] { inset-block: auto calc(100% + .375rem); transform-origin: bottom right; }
+.month-picker-popover[data-side="top"][data-align="start"] { transform-origin: bottom left; }
 .date-picker { position: fixed; inset: auto; z-index: 1000; width: 19rem; max-width: calc(100vw - 1rem); height: auto; margin: 0; overflow: visible; text-align: start; transform-origin: top left; }
 .date-picker[data-side="top"] { transform-origin: bottom left; }
 
@@ -762,6 +774,8 @@ details.disclosure[open] > summary::before { transform: rotate(45deg) translate(
 :is(.month-picker-today, .date-picker-today, .date-picker-clear) { min-height: 2.25rem; padding: 0 var(--valora-space-3); border-radius: var(--valora-radius-sm); color: var(--valora-primary-ink); font-size: var(--valora-text-body); font-weight: var(--valora-weight-semibold); }
 .date-picker-clear { color: var(--valora-muted); }
 :is(.month-picker-today, .date-picker-today, .date-picker-clear):hover:not(:disabled) { background-color: rgb(var(--valora-ink) / 6%); }
+:is(.month-picker-nav, .date-picker-nav, .date-picker-title, .month-picker-today, .date-picker-today, .date-picker-clear):active:not(:disabled),
+:is(.month-picker-month, .date-picker-month, .date-picker-day):active:not(:disabled, [aria-disabled="true"], [aria-pressed="true"]) { background-color: rgb(var(--valora-ink) / 12%); }
 :is(.month-picker-today, .date-picker-today, .date-picker-clear):disabled { opacity: .45; }
 @media (forced-colors: active) {
   :is(.month-picker-month, .date-picker-day, .date-picker-month)[aria-pressed="true"] { forced-color-adjust: none; background: Highlight; color: HighlightText; }
@@ -901,7 +915,7 @@ details.disclosure[open] > summary::before { transform: rotate(45deg) translate(
 .chart-grid { position: absolute; inset-inline: 0; height: 1px; margin-block-end: -.5px; background-color: var(--valora-border-subtle); }
 .chart-grid.is-zero { background-color: var(--valora-chart-zero); }
 .chart-bars { position: absolute; inset-block-start: 0; display: flex; align-items: flex-end; justify-content: center; gap: 2px; }
-.chart-bar { width: min(1.5rem, 34%); min-height: 2px; border-radius: .25rem .25rem 0 0; background-color: var(--tone); transition: height 240ms var(--valora-ease-out); forced-color-adjust: none; }
+.chart-bar { width: min(1.5rem, 34%); min-height: 2px; border-radius: .25rem .25rem 0 0; background-color: var(--tone); forced-color-adjust: none; }
 .chart-bar[data-empty] { visibility: hidden; }
 .chart-line { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
 .chart-stroke { fill: none; stroke: var(--tone); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
@@ -925,6 +939,7 @@ details.disclosure[open] > summary::before { transform: rotate(45deg) translate(
 /* The layer that reads the pointer covers the whole column of a date, never only the painted mark. */
 .chart-hit { position: absolute; grid-column: 2; inset: 0; z-index: 2; display: flex; border-radius: .375rem; }
 .chart-band { flex: 1; min-width: 0; padding: 0; border-radius: .375rem; }
+button.chart-band:active { background-color: rgb(var(--valora-ink) / 10%); }
 .chart-under { position: absolute; grid-column: 2; inset: 0; pointer-events: none; }
 .chart-under > i { position: absolute; inset-block: 0; border-radius: .375rem; background-color: rgb(var(--valora-ink) / 4.5%); }
 .chart-under > .is-selected { background-color: var(--valora-accent-tint); }

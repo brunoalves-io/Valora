@@ -1694,8 +1694,9 @@ const scenarios = {
     await page.waitForTimeout(100);
     assert.deepEqual([app.writes(), await pattern.count()], [[], 1]);
     await page.clock.runFor(100);
+    const words = await pattern.inputValue(); // once it is saved, the field is empty
     await page.keyboard.press('Enter');
-    await app.offers([`${await pattern.inputValue()}: Editar ⋯ Pausar, Excluir`]);
+    await app.offers([`${words}: Editar ⋯ Pausar, Excluir`]);
     assert.deepEqual(app.writes(), ['POST bank_categorization_rules']);
     await page.keyboard.press('Escape');
 
@@ -2285,6 +2286,40 @@ const scenarios = {
     await app.savedUnread('remove_company_member', 'list_company_team', () => remove('Bia'));
     assert.equal(await page.getByRole('row').filter({ hasText: 'Bia' }).count(), 0);
     await inTheList(() => remove('Caio'));
+  },
+
+  'every role chosen in the team is saved, even while another is still being saved': async app => {
+    const { page } = app;
+    const people = ['Ana', 'Bia'].map(name => ({ user_id: name, full_name: name, email: null, role: 'member', joined_at: `${TODAY}T12:00:00Z` }));
+    await app.open({});
+    const company = app.companies[0];
+    const saved = [];
+    company.list_company_team = () => people.map(person => ({ ...person }));
+    company.update_company_member_role = ({ p_user_id: id, p_role: role }) => {
+      saved.push(`${id} ${role}`);
+      people.find(person => person.user_id === id).role = role;
+    };
+    await app.go('Equipe');
+    const role = name => page.getByRole('combobox', { name: `Papel de ${name}` });
+    const shown = async () => [await role('Ana').inputValue(), await role('Bia').inputValue()];
+    await role('Ana').waitFor();
+    const saving = app.hold('update_company_member_role');
+    await role('Ana').selectOption('viewer');
+    await saving.asked();
+    // Another person, and then the first one again: all of it is on the screen before the first answer.
+    await role('Bia').selectOption('admin');
+    await role('Ana').selectOption('admin');
+    await page.waitForTimeout(50);
+    assert.deepEqual([await shown(), saved], [['admin', 'admin'], []]);
+    saving.release();
+    await app.idle();
+    assert.deepEqual([await shown(), saved], [['admin', 'admin'], ['Ana viewer', 'Bia admin', 'Ana admin']]);
+
+    // A refused one goes back to the role it had, and says why.
+    app.failing.add('update_company_member_role');
+    await role('Bia').selectOption('viewer');
+    await page.getByText('Falha simulada').waitFor();
+    assert.deepEqual([await shown(), saved.length], [['admin', 'admin'], 3]);
   },
 
   'an amount and a date are saved as they were typed': async app => {

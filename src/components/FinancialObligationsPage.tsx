@@ -25,6 +25,7 @@ import {
   Segmented,
   useFormFocus,
   refuseField,
+  goToForm,
 } from "./ui";
 
 type ObligationType = "income" | "expense";
@@ -163,7 +164,7 @@ export function FinancialObligationsPage({ type }: { type: ObligationType }) {
   function toggleForm() {
     setFormError("");
     setShowForm(!showForm);
-    if (!showForm) window.scrollTo({ top: 0, behavior: "smooth" });
+    if (!showForm) goToForm();
   }
 
   async function submit(event: FormEvent) {

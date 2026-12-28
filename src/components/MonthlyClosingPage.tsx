@@ -26,6 +26,7 @@ import {
   Statement,
   StatusBanner,
   TimeChart,
+  goToForm,
 } from "./ui";
 import { innermostPlace } from "./ui/rowFocus";
 
@@ -886,7 +887,7 @@ export function MonthlyClosingPage() {
                                 setMonth(item.period_start.slice(0, 7));
                                 // This button gives its place to "Em exibição".
                                 innermostPlace()?.focus({ preventScroll: true });
-                                window.scrollTo({ top: 0, behavior: "smooth" });
+                                goToForm();
                               }}
                             >
                               Abrir

@@ -68,6 +68,7 @@ export function CashFlowProjection() {
   const [horizon, setHorizon] = useState<Horizon>(30);
   const [accountId, setAccountId] = useState("");
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
 
   // An older read that answers after a newer one is dropped.
@@ -128,6 +129,11 @@ export function CashFlowProjection() {
     setAccountId("");
     void load();
   }, [activeCompany?.id]);
+  async function refresh() {
+    setRefreshing(true);
+    await load({ quiet: loaded.current });
+    setRefreshing(false);
+  }
   useAfterRecurringSync(() => void load({ quiet: loaded.current }));
 
   const projection = useMemo(() => {
@@ -287,8 +293,8 @@ export function CashFlowProjection() {
               ))}
             </select>
           </div>
-          <button className="ghost" type="button" onClick={() => void load()}>
-            <InterfaceIcon name="sync" /> Atualizar
+          <button className="ghost" type="button" onClick={() => void refresh()} disabled={refreshing} aria-busy={refreshing || undefined}>
+            {!refreshing && <InterfaceIcon name="sync" />} Atualizar
           </button>
         </div>
       </section>

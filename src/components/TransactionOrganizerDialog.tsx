@@ -113,6 +113,8 @@ export function TransactionOrganizerDialog({
   const [newTag, setNewTag] = useState("");
   const [loading, setLoading] = useState(false);
   const [savingTag, setSavingTag] = useState(false);
+  /** The tags whose change is on its way to the server. */
+  const savingTags = useRef(new Set<string>());
   const [uploading, setUploading] = useState(false);
   const [downloadingAttachmentId, setDownloadingAttachmentId] = useState<string | null>(null);
   const [removingAttachmentId, setRemovingAttachmentId] = useState<string | null>(null);
@@ -193,11 +195,21 @@ export function TransactionOrganizerDialog({
     void load();
   }, [open, transaction?.id, companyId]);
 
+  /** It is marked with the click, and goes back if that is refused. */
   async function toggleTag(tagId: string) {
-    if (!supabase || !transaction || !canManage || schemaReady !== true) return;
+    if (!supabase || !transaction || !canManage || schemaReady !== true || savingTags.current.has(tagId)) return;
 
     setError("");
     const selected = selectedTagIds.has(tagId);
+    const mark = (on: boolean) =>
+      setSelectedTagIds((current) => {
+        const next = new Set(current);
+        if (on) next.add(tagId);
+        else next.delete(tagId);
+        return next;
+      });
+    savingTags.current.add(tagId);
+    mark(!selected);
 
     const result = selected
       ? await supabase
@@ -212,18 +224,15 @@ export function TransactionOrganizerDialog({
           tag_id: tagId,
         });
 
-    // Already there: it was pressed twice, or marked on another computer.
+    savingTags.current.delete(tagId);
+
+    // Already there: it was marked on another computer.
     if (result.error && result.error.code !== "23505") {
+      mark(selected);
       setError(result.error.message);
       return;
     }
 
-    setSelectedTagIds((current) => {
-      const next = new Set(current);
-      if (selected) next.delete(tagId);
-      else next.add(tagId);
-      return next;
-    });
     await onChanged();
   }
 

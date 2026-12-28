@@ -24,6 +24,7 @@ import {
   SAVED_UNREAD,
   Segmented,
   sidelessStatement,
+  goToForm,
 } from "./ui";
 import { useCompany } from "../contexts/CompanyContext";
 import { settledDate } from "../lib/dates";
@@ -207,6 +208,8 @@ export function BankReconciliationPage() {
   const [linkedBankAccounts, setLinkedBankAccounts] = useState<LinkedBankAccount[]>([]);
   const [companyLinkedBankAccounts, setCompanyLinkedBankAccounts] = useState<CompanyLinkedBankAccount[]>([]);
   const [companyOpenFinanceFeed, setCompanyOpenFinanceFeed] = useState<CompanyBankMovement[]>([]);
+  /** What was just chosen, until it is saved. What runs by itself only follows what is saved. */
+  const [pendingSettings, setPendingSettings] = useState<AutomationSettings | null>(null);
   const [automationSettings, setAutomationSettings] = useState<AutomationSettings>({
     safe_auto_reconcile_enabled: false,
     minimum_auto_score: 92,
@@ -1019,6 +1022,7 @@ export function BankReconciliationPage() {
     }
 
     const next = { ...automationSettings, ...patch };
+    setPendingSettings(next);
     setAutomationSavingSettings(true);
     setError("");
 
@@ -1039,11 +1043,13 @@ export function BankReconciliationPage() {
 
     if (settingsError) {
       setError("Não foi possível salvar as configurações da automação segura. Verifique sua internet e tente de novo.");
+      setPendingSettings(null);
       setAutomationSavingSettings(false);
       return;
     }
 
     setAutomationSettings(next);
+    setPendingSettings(null);
     autoRunKeyRef.current = "";
     setAutomationSavingSettings(false);
   }
@@ -1521,6 +1527,7 @@ export function BankReconciliationPage() {
   const hasRows = Boolean(parsed && recommendations.length > 0);
   const fileNote = parsed ? leftOutOfStatement(parsed) : "";
   const visibleError = error && error !== OPEN_FINANCE_EMPTY_MESSAGE ? error : "";
+  const shownSettings = pendingSettings ?? automationSettings;
   const automationLocked = !canManageRules || automationSavingSettings || automationRunning;
 
   // What the button is about to do, in the same words the metrics and the badges use.
@@ -1557,7 +1564,7 @@ export function BankReconciliationPage() {
               className="ghost"
               onClick={() => {
                 setShowHelp(!showHelp);
-                if (!showHelp) window.scrollTo({ top: 0, behavior: "smooth" });
+                if (!showHelp) goToForm();
               }}
               aria-expanded={showHelp}
               aria-controls={showHelp ? "reconciliation-help" : undefined}
@@ -1959,7 +1966,7 @@ export function BankReconciliationPage() {
                         type="checkbox"
                         role="switch"
                         className="switch"
-                        checked={automationSettings.safe_auto_reconcile_enabled}
+                        checked={shownSettings.safe_auto_reconcile_enabled}
                         onChange={() =>
                           void updateAutomationSettings({
                             safe_auto_reconcile_enabled:
@@ -1978,7 +1985,7 @@ export function BankReconciliationPage() {
                         Confiança mínima
                         <select
                           className="compact-field"
-                          value={automationSettings.minimum_auto_score}
+                          value={shownSettings.minimum_auto_score}
                           onChange={(event) =>
                             void updateAutomationSettings({
                               minimum_auto_score: Number(event.target.value),
@@ -2001,7 +2008,7 @@ export function BankReconciliationPage() {
                         type="checkbox"
                         role="switch"
                         className="switch"
-                        checked={automationSettings.detect_duplicates}
+                        checked={shownSettings.detect_duplicates}
                         onChange={(event) =>
                           void updateAutomationSettings({
                             detect_duplicates: event.target.checked,
@@ -2022,7 +2029,7 @@ export function BankReconciliationPage() {
                         type="checkbox"
                         role="switch"
                         className="switch"
-                        checked={automationSettings.detect_transfers}
+                        checked={shownSettings.detect_transfers}
                         onChange={(event) =>
                           void updateAutomationSettings({
                             detect_transfers: event.target.checked,

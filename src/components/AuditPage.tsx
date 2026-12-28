@@ -112,14 +112,16 @@ export function AuditPage() {
   const [actionFilter, setActionFilter] = useState("");
   const [entityFilter, setEntityFilter] = useState("");
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
 
   const canViewAudit = activeRole === "owner" || activeRole === "admin";
 
-  async function load() {
+  /** With `quiet`, the list stays in place while it is read again. */
+  async function load({ quiet = false } = {}) {
     if (!supabase || !activeCompany || !canViewAudit) return;
 
-    setLoading(true);
+    if (!quiet) setLoading(true);
     setError("");
 
     const [logsResult, teamResult] = await Promise.all([
@@ -146,6 +148,12 @@ export function AuditPage() {
     }
 
     setLoading(false);
+  }
+
+  async function refresh() {
+    setRefreshing(true);
+    await load({ quiet: logs.length > 0 });
+    setRefreshing(false);
   }
 
   useEffect(() => {
@@ -222,8 +230,8 @@ export function AuditPage() {
       <PageHeader
         title={title}
         actions={
-          <button type="button" className="ghost" onClick={() => void load()} disabled={loading}>
-            <InterfaceIcon name="sync" />
+          <button type="button" className="ghost" onClick={() => void refresh()} disabled={loading || refreshing} aria-busy={refreshing || undefined}>
+            {!refreshing && <InterfaceIcon name="sync" />}
             Atualizar
           </button>
         }

@@ -15,6 +15,7 @@ import {
   RowMenu,
   SAVED_UNREAD,
   useFormFocus,
+  goToForm,
 } from "./ui";
 import { useCompany } from "../contexts/CompanyContext";
 import { findUse, whyUnsaved } from "../lib/recordUses";
@@ -178,7 +179,7 @@ export function CategoriesPage() {
     setError("");
     setFormError("");
     setShowForm(true);
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    goToForm();
   }
 
   function editCategory(category: Category) {
@@ -192,7 +193,7 @@ export function CategoriesPage() {
     setError("");
     setFormError("");
     setShowForm(true);
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    goToForm();
   }
 
   /** The saved group stays wherever the new type accepts it, so trying a type and going back does not change it. */
