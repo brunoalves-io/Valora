@@ -300,6 +300,10 @@ function CompanySwitcher({
   const [name, setName] = useState("");
   const [error, setError] = useState("");
 
+  // While it is being created: a second press would create another one with the same name.
+  const [saving, setSaving] = useState(false);
+  const asked = useRef(false);
+
   function close() {
     setOpen(false);
     setCreating(false);
@@ -308,12 +312,14 @@ function CompanySwitcher({
 
   /** Giving up on a new company returns the focus to the trigger: left nowhere, nothing else closes the menu. */
   function stopCreating() {
+    if (asked.current) return;
     triggerRef.current?.focus();
     setCreating(false);
     setError("");
   }
 
   async function addCompany() {
+    if (asked.current) return;
     const cleanName = name.trim();
     if (cleanName.length < 2) {
       setError("Informe um nome válido para a empresa.");
@@ -321,6 +327,8 @@ function CompanySwitcher({
     }
 
     setError("");
+    asked.current = true;
+    setSaving(true);
 
     try {
       await onCreate(cleanName);
@@ -330,6 +338,9 @@ function CompanySwitcher({
       setError(
         createError instanceof Error ? createError.message : "Não foi possível criar a empresa.",
       );
+    } finally {
+      asked.current = false;
+      setSaving(false);
     }
   }
 
@@ -390,7 +401,9 @@ function CompanySwitcher({
                   key={company.id}
                   className={active ? "company-menu-item active" : "company-menu-item"}
                   onClick={() => {
-                    onSelect(company.id);
+                    // The one already open: the person stays where they are, with what they were typing.
+                    if (active) triggerRef.current?.focus();
+                    else onSelect(company.id);
                     close();
                   }}
                   aria-current={active ? "true" : undefined}
@@ -450,6 +463,7 @@ function CompanySwitcher({
                     setError("");
                   }}
                   placeholder="Ex.: Nova empresa"
+                  readOnly={saving}
                   aria-invalid={error ? true : undefined}
                   aria-describedby={error ? "company-create-error" : undefined}
                   autoFocus
@@ -471,6 +485,7 @@ function CompanySwitcher({
                 <button
                   type="button"
                   className="company-create-cancel"
+                  disabled={saving}
                   onClick={() => {
                     stopCreating();
                     setName("");
@@ -478,8 +493,13 @@ function CompanySwitcher({
                 >
                   Cancelar
                 </button>
-                <button type="button" className="company-create-confirm" onClick={() => void addCompany()}>
-                  Criar empresa
+                <button
+                  type="button"
+                  className="company-create-confirm"
+                  onClick={() => void addCompany()}
+                  aria-busy={saving || undefined}
+                >
+                  {saving ? "Criando…" : "Criar empresa"}
                 </button>
               </div>
             </div>

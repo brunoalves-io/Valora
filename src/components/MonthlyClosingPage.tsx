@@ -515,16 +515,18 @@ export function MonthlyClosingPage() {
             max={currentMonthValue()}
             onChange={(value) => setMonth(value)}
           />
-          {ready && (
-            <button className="ghost" type="button" onClick={exportCsv}>
+          {/* In place while another month is read, so the month field does not move under the pointer. */}
+          {(loading || ready) && (
+            <button className="ghost" type="button" onClick={exportCsv} disabled={!ready}>
               <InterfaceIcon name="download" /> Exportar CSV
             </button>
           )}
-          {ready && canManage && !isCurrentMonth && (
+          {(loading || ready) && canManage && !isCurrentMonth && (
             <button
               className={selectedClosing ? "ghost write-action" : "primary"}
               type="button"
               onClick={() => setPendingClose(true)}
+              disabled={!ready}
             >
               {selectedClosing ? "Atualizar fechamento" : "Fechar mês"}
             </button>
@@ -783,7 +785,12 @@ export function MonthlyClosingPage() {
               table={false}
               label="Receitas e despesas dos meses fechados"
               selected={selectedStart}
-              onSelect={(key) => setMonth(key.slice(0, 7))}
+              onSelect={(key) => {
+                if (key === selectedStart) return;
+                setMonth(key.slice(0, 7));
+                innermostPlace()?.focus({ preventScroll: true });
+                goToForm();
+              }}
               points={history.map((item) => ({
                 key: item.period_start,
                 label: shortMonth(item.period_start),

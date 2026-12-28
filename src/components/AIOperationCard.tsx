@@ -59,7 +59,8 @@ type Props = {
   /** The records that were turned off: an action that uses one is refused, and lost. */
   turnedOff: Set<string>;
   canManage: boolean;
-  busy: boolean;
+  /** Which of the two answers is being saved, if this action has one on its way. */
+  busy?: "confirm" | "cancel";
   /** This action or another one is on its way: they go one at a time. */
   waiting: boolean;
   onConfirm: () => void;
@@ -249,6 +250,7 @@ export function AIOperationCard({
               className="ghost"
               onClick={onCancel}
               disabled={waiting}
+              aria-busy={busy === "cancel" || undefined}
             >
               Cancelar
             </button>
@@ -257,7 +259,7 @@ export function AIOperationCard({
               className="primary"
               onClick={onConfirm}
               disabled={waiting || !canManage || usesTurnedOff}
-              aria-busy={busy || undefined}
+              aria-busy={busy === "confirm" || undefined}
             >
               {isTransaction ? "Confirmar lançamento" : "Confirmar recorrência"}
             </button>

@@ -104,6 +104,11 @@ não redefine a aparência delas.
   lista, várias podem ser salvas ao mesmo tempo (`useSavedChoices`), e o aviso diz quais não foram. Um botão que trabalha
   mostra isso e reserva lugar para "Salvando…", para não empurrar o vizinho; frase de espera longa ainda o alarga.
   Atualizar uma lista não a tira da tela.
+- **Enquanto salva ou lê:** o que ainda não pode ser usado fica no lugar, apagado, para nada mudar de posição sob o
+  mouse. O campo em que a pessoa escreve fica só para leitura, e não desabilitado, que perderia o cursor. O formulário
+  se libera assim que a gravação responde, sem esperar as contas da tela, e o que já foi digitado depois dela fica.
+- **Janelas uma sobre a outra:** todas têm o mesmo `z-index`, e a última aberta fica por cima, que é a que tem o teclado.
+  A busca Ctrl+K toma o lugar da ajuda.
 - **Zoom:** Ctrl + e Ctrl − aumentam e diminuem a tela. A janela mínima (1000 px) em 200% equivale a
   500 px de largura: nada pode ser cortado ali.
 - **Cor:** superfícies (`bg`, `surface`, `surface-soft`, `surface-sunken`), preenchimento

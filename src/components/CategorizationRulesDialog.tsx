@@ -5,6 +5,7 @@ import {
   Badge,
   describeError,
   Dialog,
+  dropSecondEnter,
   Flow,
   LoadErrorState,
   Notice,
@@ -141,6 +142,8 @@ export function CategorizationRulesDialog({
     });
   }
 
+  const patternField = useRef<HTMLInputElement>(null);
+
   function editRule(rule: CategorizationRule) {
     setEditingId(rule.id);
     setError("");
@@ -150,6 +153,10 @@ export function CategorizationRulesDialog({
       transaction_type: rule.transaction_type,
       category_id: rule.category_id,
     });
+    // The form is at the top of the window, out of sight from the end of a long list.
+    patternField.current?.focus({ preventScroll: true });
+    patternField.current?.closest(".dialog-body")?.scrollTo({ top: 0 });
+    dropSecondEnter();
   }
 
   async function showChange(change: Change) {
@@ -330,6 +337,7 @@ export function CategorizationRulesDialog({
             <label className="col-9">
               Padrão da descrição
               <input
+                ref={patternField}
                 value={form.pattern}
                 data-autofocus
                 onChange={(event) =>
@@ -341,7 +349,8 @@ export function CategorizationRulesDialog({
                 placeholder="Ex.: enel, uber, claro internet"
                 maxLength={180}
                 required
-                disabled={!canManage || saving}
+                readOnly={saving}
+                disabled={!canManage}
               />
               <small>
                 Prefira o nome do estabelecimento ou uma expressão que não muda.

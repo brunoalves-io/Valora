@@ -175,19 +175,47 @@ function buildForecast(
   };
 }
 
-export function FinancialScenarios() {
+/** What was typed in the simulator. Reports keeps it, for when the person comes back from another tab. */
+export type Premises = {
+  horizon: Horizon;
+  /** The percentages and the days as they are typed: a lone "-" is still not a number. */
+  incomeChange: string;
+  expenseChange: string;
+  incomeDelay: string;
+  monthlyExpense: string;
+  monthlyExpenseStart: string;
+  oneOffType: TransactionType;
+  oneOffAmount: string;
+  oneOffDate: string;
+};
+
+export const noPremises = (): Premises => ({
+  horizon: 60,
+  incomeChange: "",
+  expenseChange: "",
+  incomeDelay: "",
+  monthlyExpense: "",
+  monthlyExpenseStart: todayIso(),
+  oneOffType: "expense",
+  oneOffAmount: "",
+  oneOffDate: todayIso(),
+});
+
+export function FinancialScenarios({
+  premises,
+  onChange,
+}: {
+  premises: Premises;
+  onChange: (premises: Premises) => void;
+}) {
   const { activeCompany } = useCompany();
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
-  const [horizon, setHorizon] = useState<Horizon>(60);
-  const [incomeChangePct, setIncomeChangePct] = useState(0);
-  const [expenseChangePct, setExpenseChangePct] = useState(0);
-  const [incomeDelayDays, setIncomeDelayDays] = useState(0);
-  const [monthlyExpense, setMonthlyExpense] = useState("");
-  const [monthlyExpenseStart, setMonthlyExpenseStart] = useState(todayIso());
-  const [oneOffType, setOneOffType] = useState<TransactionType>("expense");
-  const [oneOffAmount, setOneOffAmount] = useState("");
-  const [oneOffDate, setOneOffDate] = useState(todayIso());
+  const { horizon, monthlyExpense, monthlyExpenseStart, oneOffType, oneOffAmount, oneOffDate } = premises;
+  const incomeChangePct = Number(premises.incomeChange);
+  const expenseChangePct = Number(premises.expenseChange);
+  const incomeDelayDays = Math.max(0, Number(premises.incomeDelay));
+  const change = (changed: Partial<Premises>) => onChange({ ...premises, ...changed });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
@@ -355,21 +383,17 @@ export function FinancialScenarios() {
   ]);
 
   function resetScenario() {
-    setIncomeChangePct(0);
-    setExpenseChangePct(0);
-    setIncomeDelayDays(0);
-    setMonthlyExpense("");
-    setMonthlyExpenseStart(todayIso());
-    setOneOffType("expense");
-    setOneOffAmount("");
-    setOneOffDate(todayIso());
+    onChange({ ...noPremises(), horizon });
   }
 
   function applyPreset(preset: (typeof PRESETS)[number]) {
-    resetScenario();
-    setIncomeChangePct(preset.income);
-    setExpenseChangePct(preset.expense);
-    setIncomeDelayDays(preset.delay);
+    onChange({
+      ...noPremises(),
+      horizon,
+      incomeChange: String(preset.income || ""),
+      expenseChange: String(preset.expense || ""),
+      incomeDelay: String(preset.delay || ""),
+    });
   }
 
   if (loading) {
@@ -473,7 +497,7 @@ export function FinancialScenarios() {
             <Segmented
               label="Horizonte da simulação"
               value={String(horizon)}
-              onChange={(days) => setHorizon(Number(days) as Horizon)}
+              onChange={(days) => change({ horizon: Number(days) as Horizon })}
               options={[30, 60, 90].map((days) => ({ value: String(days), label: `${days} dias` }))}
             />
           </div>
@@ -487,8 +511,9 @@ export function FinancialScenarios() {
                   min="-100"
                   max="300"
                   step="1"
-                  value={incomeChangePct}
-                  onChange={(event) => setIncomeChangePct(Number(event.target.value))}
+                  placeholder="0"
+                  value={premises.incomeChange}
+                  onChange={(event) => change({ incomeChange: event.target.value })}
                 />
                 <span aria-hidden="true">%</span>
               </span>
@@ -503,8 +528,9 @@ export function FinancialScenarios() {
                   min="-100"
                   max="300"
                   step="1"
-                  value={expenseChangePct}
-                  onChange={(event) => setExpenseChangePct(Number(event.target.value))}
+                  placeholder="0"
+                  value={premises.expenseChange}
+                  onChange={(event) => change({ expenseChange: event.target.value })}
                 />
                 <span aria-hidden="true">%</span>
               </span>
@@ -519,8 +545,9 @@ export function FinancialScenarios() {
                   min="0"
                   max="120"
                   step="1"
-                  value={incomeDelayDays}
-                  onChange={(event) => setIncomeDelayDays(Math.max(0, Number(event.target.value)))}
+                  placeholder="0"
+                  value={premises.incomeDelay}
+                  onChange={(event) => change({ incomeDelay: event.target.value })}
                 />
                 <span aria-hidden="true">dias</span>
               </span>
@@ -536,7 +563,7 @@ export function FinancialScenarios() {
                   inputMode="decimal"
                   placeholder="0,00"
                   value={monthlyExpense}
-                  onChange={(event) => setMonthlyExpense(event.target.value)}
+                  onChange={(event) => change({ monthlyExpense: event.target.value })}
                 />
               </span>
               <small>Contratação, aluguel ou financiamento.</small>
@@ -548,7 +575,7 @@ export function FinancialScenarios() {
                 filter
                 required
                 value={monthlyExpenseStart}
-                onChange={setMonthlyExpenseStart}
+                onChange={(date) => change({ monthlyExpenseStart: date })}
               />
               <small>Repete todo mês até o fim do horizonte.</small>
             </label>
@@ -559,7 +586,7 @@ export function FinancialScenarios() {
                 <select
                   aria-label="Tipo do impacto pontual"
                   value={oneOffType}
-                  onChange={(event) => setOneOffType(event.target.value as TransactionType)}
+                  onChange={(event) => change({ oneOffType: event.target.value as TransactionType })}
                 >
                   <option value="expense">Saída</option>
                   <option value="income">Entrada</option>
@@ -572,7 +599,7 @@ export function FinancialScenarios() {
                     placeholder="0,00"
                     aria-label="Valor do impacto pontual"
                     value={oneOffAmount}
-                    onChange={(event) => setOneOffAmount(event.target.value)}
+                    onChange={(event) => change({ oneOffAmount: event.target.value })}
                   />
                 </span>
                 <DateInput
@@ -580,7 +607,7 @@ export function FinancialScenarios() {
                   required
                   aria-label="Data do impacto pontual"
                   value={oneOffDate}
-                  onChange={setOneOffDate}
+                  onChange={(date) => change({ oneOffDate: date })}
                 />
               </div>
               <small className="form-hint">Uma compra, um investimento, uma venda ou um aporte.</small>

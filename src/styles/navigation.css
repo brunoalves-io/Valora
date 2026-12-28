@@ -273,11 +273,13 @@
 .company-create-inline input { scroll-margin-block-end: 4.5rem; }
 .company-menu-error { color: var(--valora-danger); }
 .company-create-actions { display: flex; justify-content: flex-end; gap: .5rem; }
-:is(.company-create-cancel, .company-create-confirm) { min-height: 2.25rem; padding: 0 1rem; border-radius: var(--valora-radius-pill); font-weight: var(--valora-weight-semibold); }
+:is(.company-create-cancel, .company-create-confirm) { display: inline-flex; align-items: center; justify-content: center; gap: var(--valora-space-2); min-height: 2.25rem; padding: 0 1rem; border-radius: var(--valora-radius-pill); font-weight: var(--valora-weight-semibold); }
 .company-create-cancel { color: var(--valora-text); }
-.company-create-cancel:hover { background-color: rgb(var(--valora-ink) / 7%); }
-.company-create-cancel:active { background-color: rgb(var(--valora-ink) / 12%); }
-.company-create-confirm { background-color: var(--valora-primary); color: var(--valora-on-primary); }
+.company-create-cancel:disabled { color: var(--valora-muted-soft); }
+.company-create-cancel:hover:not(:disabled) { background-color: rgb(var(--valora-ink) / 7%); }
+.company-create-cancel:active:not(:disabled) { background-color: rgb(var(--valora-ink) / 12%); }
+/* The same width for "Criar empresa" and "Criando…": its neighbour stays in place. */
+.company-create-confirm { min-width: 8.25rem; background-color: var(--valora-primary); color: var(--valora-on-primary); }
 .company-create-confirm:hover { background-color: var(--valora-primary-hover); }
 .company-create-confirm:active { background-color: var(--valora-primary-pressed); }
 
@@ -285,7 +287,7 @@
 .command-palette-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 110;
+  z-index: 100;
   display: grid;
   justify-items: center;
   align-items: start;
@@ -317,7 +319,7 @@
 .command-palette-footer kbd { margin-inline-end: .25rem; }
 
 /* --- 5. Help ------------------------------------------------------------------------------- */
-.help-drawer-backdrop { position: fixed; inset: 0; z-index: 110; display: flex; justify-content: flex-end; padding: var(--valora-dock); background: var(--valora-overlay); animation: valora-overlay-in var(--valora-duration) var(--valora-ease) both; }
+.help-drawer-backdrop { position: fixed; inset: 0; z-index: 100; display: flex; justify-content: flex-end; padding: var(--valora-dock); background: var(--valora-overlay); animation: valora-overlay-in var(--valora-duration) var(--valora-ease) both; }
 .help-drawer { display: flex; flex-direction: column; width: min(28rem, 100%); animation: valora-drawer-in 240ms var(--valora-ease-out) both; }
 @keyframes valora-drawer-in { from { opacity: .4; transform: translateX(1.5rem); } }
 .help-drawer .dialog-body { gap: var(--valora-space-6); }

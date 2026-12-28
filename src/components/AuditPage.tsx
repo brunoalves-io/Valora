@@ -104,6 +104,8 @@ function describeLog(log: AuditLog) {
   return entityLabels[log.entity_type] ?? log.entity_type;
 }
 
+const LATEST = 300;
+
 export function AuditPage() {
   const { activeCompany, activeRole } = useCompany();
   const [logs, setLogs] = useState<AuditLog[]>([]);
@@ -130,7 +132,7 @@ export function AuditPage() {
         .select("id, actor_id, action, entity_type, entity_id, changes, created_at")
         .eq("company_id", activeCompany.id)
         .order("created_at", { ascending: false })
-        .limit(300),
+        .limit(LATEST),
       supabase.rpc("list_company_team", {
         p_company_id: activeCompany.id,
       }),
@@ -278,8 +280,12 @@ export function AuditPage() {
                 ))}
               </select>
             </div>
-            <span className="toolbar-count" role="status" title="A lista guarda os 300 eventos mais recentes">
-              {plural(filteredLogs.length, "evento", "eventos")}
+            <span className="toolbar-count" role="status">
+              {logs.length < LATEST
+                ? plural(filteredLogs.length, "evento", "eventos")
+                : hasFilters
+                  ? `${filteredLogs.length} dos ${LATEST} mais recentes`
+                  : `${LATEST} eventos mais recentes`}
             </span>
           </div>
         )}
@@ -297,6 +303,7 @@ export function AuditPage() {
             title="Nada encontrado com estes filtros"
             action={hasFilters && <button type="button" className="ghost" onClick={clearFilters}>Mostrar tudo</button>}
           >
+            {logs.length === LATEST && `A busca olha só os ${LATEST} eventos mais recentes. `}
             Mude a busca, a ação ou o módulo para ver outros eventos.
           </EmptyState>
         ) : (

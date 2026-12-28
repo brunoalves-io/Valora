@@ -119,6 +119,7 @@ export function AITransactionDialog({
   const [error, setError] = useState("");
   // The answer to what was asked before the window was closed is not for what is in it now.
   const latestAsk = useRef(0);
+  const working = analyzing || saving;
 
   useEffect(() => {
     latestAsk.current += 1;
@@ -164,7 +165,7 @@ export function AITransactionDialog({
   const partnerId = offered(visiblePartners, draft?.partner_id);
 
   async function analyze() {
-    if (!supabase || !companyId || analyzing) return;
+    if (!supabase || !companyId || working) return;
 
     const clean = text.trim();
     if (!clean) {
@@ -296,7 +297,6 @@ export function AITransactionDialog({
     onClose();
   }
 
-  const working = analyzing || saving;
   const confidence = draft ? confidenceCopy[draft.confidence] ?? confidenceCopy.medium : null;
 
   return (
@@ -304,7 +304,7 @@ export function AITransactionDialog({
       open={open}
       title="Criar lançamento com IA"
       description="Descreva a movimentação como você falaria. Nada é salvo sem a sua confirmação."
-      busy={working}
+      busy={saving}
       closeOnBackdrop={!text.trim() && !draft}
       onClose={onClose}
       note={draft ? undefined : "A IA usa os dados e o histórico desta empresa para sugerir os campos."}
@@ -347,7 +347,7 @@ export function AITransactionDialog({
           onChange={(event) => setText(event.target.value)}
           rows={draft ? 2 : 3}
           maxLength={2000}
-          disabled={working}
+          readOnly={working}
           onKeyDown={(event) => {
             if (
               event.key === "Enter" &&

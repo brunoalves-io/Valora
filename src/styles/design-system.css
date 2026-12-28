@@ -478,7 +478,7 @@ button.icon-button[aria-busy="true"] > .icon { display: none; }
   select option:disabled { color: var(--valora-muted-soft); }
   select option::checkmark { flex: none; width: 1rem; height: 1rem; background: currentColor; mask: var(--valora-check-mask) center / contain no-repeat; content: ""; color: var(--valora-accent); }
 }
-:where(input, select, textarea):hover:not(:disabled, :focus) { border-color: var(--valora-muted); }
+:where(input, select, textarea):hover:not(:disabled, :focus, :user-invalid, [aria-invalid="true"]) { border-color: var(--valora-muted); }
 :is(input:not([type="checkbox"], [type="radio"], [type="file"], [type="range"]), select, textarea):focus {
   outline: 2px solid var(--valora-focus-color);
   outline-offset: -1px;
@@ -529,8 +529,10 @@ label > small { color: var(--valora-muted); font-size: var(--valora-text-small);
   font-size: var(--valora-text-body);
   transition: border-color var(--valora-duration-fast) var(--valora-ease);
 }
-.input-group:hover:not(:focus-within, :has(:disabled)) { border-color: var(--valora-muted); }
+.input-group:hover:not(:focus-within, :has(:disabled, :user-invalid, [aria-invalid="true"])) { border-color: var(--valora-muted); }
 .input-group:focus-within { outline: 2px solid var(--valora-focus-color); outline-offset: -1px; }
+.input-group:has(> :is(:user-invalid, [aria-invalid="true"])) { border-color: var(--valora-danger); }
+.input-group:has(> :is(:user-invalid, [aria-invalid="true"])):focus-within { outline-color: var(--valora-danger); }
 .input-group:has(:disabled) { border-color: var(--valora-border-strong); background-color: var(--valora-surface-sunken); }
 .input-group > :is(input, select) {
   flex: 1;
@@ -672,6 +674,7 @@ input.switch:disabled { opacity: .55; }
 .dialog-backdrop, .confirm-dialog-backdrop {
   position: fixed;
   inset: 0;
+  /* The same for every window over the page: the last one opened is painted over the others, as it has the keyboard. */
   z-index: 100;
   display: grid;
   place-items: center;
@@ -679,7 +682,6 @@ input.switch:disabled { opacity: .55; }
   background: var(--valora-overlay);
   animation: valora-overlay-in var(--valora-duration) var(--valora-ease) both;
 }
-.confirm-dialog-backdrop { z-index: 120; }
 .dialog, .confirm-dialog {
   display: flex;
   flex-direction: column;
@@ -796,6 +798,9 @@ input.switch:disabled { opacity: .55; }
   /* That mark is drawn like the focus ring. The ones the keyboard reaches get a thicker line with the focus. */
   :is(.segmented button[aria-pressed="true"], :is(.nav-item, .settings)[aria-current]):focus-visible { outline-width: 5px; outline-offset: -5px; }
   .meter-value { background: Highlight !important; }
+  /* Only its colors tell on from off: here it is the checkbox of the system. */
+  input.switch { width: 1.125rem; height: 1.125rem; appearance: auto; }
+  input.switch::after { display: none; }
   /* The side left open is what shows the wheel turning. */
   button[aria-busy="true"]::before, .spinner { forced-color-adjust: none; border-color: ButtonText; border-inline-end-color: transparent; }
   .button-plus { forced-color-adjust: none; background: ButtonText; }

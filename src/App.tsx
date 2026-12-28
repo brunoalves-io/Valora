@@ -223,6 +223,8 @@ function Workspace() {
   const [reportView, setReportView] = useState<ReportView>();
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
+  const helpShown = useRef(false);
+  helpShown.current = helpOpen;
   const [online, setOnline] = useState(() => navigator.onLine);
   const { companies, activeCompany, activeRole, selectCompany, createCompany } = useCompany();
   const { user, signOut } = useAuth();
@@ -303,7 +305,10 @@ function Workspace() {
     function handleGlobalShortcut(event: KeyboardEvent) {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
-        setCommandPaletteOpen((open) => !open);
+        // The search takes the place of the help: behind it, nothing typed would get there.
+        const overHelp = helpShown.current;
+        setHelpOpen(false);
+        setCommandPaletteOpen((open) => overHelp || !open);
       }
 
       if (event.key === "F1") {

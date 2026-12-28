@@ -182,7 +182,7 @@ export function ValoraAIPage() {
   const [actionLogs, setActionLogs] = useState<AIActionLog[]>([]);
   // What became of an action confirmed here, from its own answer: that does not wait for the history to be read again.
   const [settled, setSettled] = useState<Record<string, Pick<AIActionLog, "status" | "error_message">>>({});
-  const [actionBusyId, setActionBusyId] = useState("");
+  const [actionBusy, setActionBusy] = useState<{ id: string; step: "confirm" | "cancel" } | null>(null);
   const [lists, setLists] = useState<Lists>({ accounts: [], categories: [], costCenters: [], partners: [] });
   const [tags, setTags] = useState<NamedItem[]>([]);
   const [error, setError] = useState("");
@@ -489,6 +489,8 @@ export function ValoraAIPage() {
 
     setSending(true);
     setError("");
+    // Another conversation may have been opened meanwhile: the answer is seen where the question is.
+    setActiveConversationId(retryRequest.conversationId);
 
     await requestAIAnswer(retryRequest.conversationId, retryRequest.messages);
 
@@ -595,16 +597,12 @@ export function ValoraAIPage() {
 
     setSending(false);
     await loadConversations(false);
-
-    if (createdConversation) {
-      setActiveConversationId(conversationId);
-    }
   }
 
   async function confirmAIAction(actionId: string) {
-    if (!supabase || !actionId || actionBusyId) return;
+    if (!supabase || !actionId || actionBusy) return;
 
-    setActionBusyId(actionId);
+    setActionBusy({ id: actionId, step: "confirm" });
     setError("");
 
     const { data, error: actionError } = await supabase.rpc(
@@ -628,13 +626,13 @@ export function ValoraAIPage() {
     }
 
     await Promise.all([loadActionHistory(), loadActionNames()]);
-    setActionBusyId("");
+    setActionBusy(null);
   }
 
   async function cancelAIAction(actionId: string) {
-    if (!supabase || !actionId || actionBusyId) return;
+    if (!supabase || !actionId || actionBusy) return;
 
-    setActionBusyId(actionId);
+    setActionBusy({ id: actionId, step: "cancel" });
     setError("");
 
     const { error: cancelError } = await supabase.rpc("cancel_ai_action", {
@@ -647,7 +645,7 @@ export function ValoraAIPage() {
     if (!cancelError && !listed) {
       setError("Não foi possível conferir se a proposta foi cancelada. Verifique sua internet e abra esta tela de novo.");
     }
-    setActionBusyId("");
+    setActionBusy(null);
   }
 
   function submit(event: FormEvent) {
@@ -877,8 +875,8 @@ export function ValoraAIPage() {
                             names={actionNames}
                             turnedOff={turnedOff}
                             canManage={canManage}
-                            busy={actionBusyId === actionId}
-                            waiting={Boolean(actionBusyId)}
+                            busy={actionBusy?.id === actionId ? actionBusy.step : undefined}
+                            waiting={Boolean(actionBusy)}
                             onConfirm={() => void confirmAIAction(actionId)}
                             onCancel={() => void cancelAIAction(actionId)}
                           />

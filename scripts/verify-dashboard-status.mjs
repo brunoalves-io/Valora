@@ -2397,6 +2397,319 @@ const scenarios = {
     assert.deepEqual([await shown(), saved()], [[own, own], [own, own]]);
   },
 
+  'a company is created once for each time it is asked, and the one already open changes nothing': async app => {
+    const { page, form } = app;
+    await app.open({ tables: { categories: [] } });
+    const trigger = page.getByRole('button', { name: /^Empresa ativa/ });
+    await app.go('Contas e caixas');
+    await page.getByRole('button', { name: 'Nova conta' }).first().click();
+    await app.field('Nome').fill('Reserva');
+    await trigger.click();
+    await page.locator('.company-menu-item.active').click();
+    await page.locator('.company-menu').waitFor({ state: 'detached' });
+    await page.waitForTimeout(50);
+    assert.deepEqual([await form.count() && await app.field('Nome').inputValue(), await trigger.evaluate(node => node === document.activeElement)], ['Reserva', true]);
+
+    await trigger.click();
+    await page.getByRole('button', { name: /^Nova empresa/ }).click();
+    const name = page.getByLabel('Nome da nova empresa');
+    await name.fill('Oficina');
+    const creating = app.hold('create_company_with_owner');
+    app.companies[0].create_company_with_owner = () => 'company-1';
+    await name.press('Enter');
+    await creating.asked();
+    const confirm = page.locator('.company-create-confirm');
+    assert.deepEqual([await confirm.textContent(), await confirm.getAttribute('aria-busy')], ['Criando…', 'true']);
+    await name.press('Enter');
+    await confirm.click();
+    creating.release();
+    await page.locator('.company-menu').waitFor({ state: 'detached' });
+    await app.answered();
+    assert.deepEqual(app.writes(), ['create_company_with_owner']);
+  },
+
+  'the search takes what is typed, over the help and over a question': async app => {
+    const { page } = app;
+    await app.open({ tables: { categories: [], cost_centers: [center('Loja')] } });
+    const search = page.locator('#command-palette-input');
+    /** On top for the eyes too, and with the keyboard. */
+    const onTop = async () => {
+      await page.waitForTimeout(100);
+      await page.keyboard.type('cart');
+      assert.deepEqual([await search.inputValue(), await search.evaluate(node => {
+        const { left, top, width, height } = node.getBoundingClientRect();
+        return document.elementFromPoint(left + width / 2, top + height / 2) === node;
+      })], ['cart', true]);
+    };
+    await app.go('Centros de custo');
+    await page.keyboard.press('F1');
+    await page.locator('.help-drawer').waitFor();
+    await page.keyboard.press('Control+k');
+    await onTop();
+    assert.equal(await page.locator('.help-drawer').count(), 0);
+    await page.keyboard.press('Control+k');
+    await search.waitFor({ state: 'detached' });
+
+    await app.more('Loja').click();
+    await app.option('Excluir').click();
+    await page.getByRole('alertdialog').waitFor();
+    await page.keyboard.press('Control+k');
+    await onTop();
+  },
+
+  'the premises of a scenario are typed as they are, and stay while another report is seen': async app => {
+    const { page } = app;
+    await app.open({ entries: [receive(1000, 10)] });
+    await app.go('Relatórios');
+    const tab = name => page.locator('.view-tabs').getByRole('button', { name, exact: true }).click();
+    await tab('Cenários');
+    const income = page.getByLabel(/^Receitas/);
+    await income.click();
+    await page.keyboard.press('Control+a');
+    await page.keyboard.type('-10');
+    const typed = async () => [await income.inputValue(), await page.getByRole('button', { name: /^Receitas −10%/ }).getAttribute('aria-pressed')];
+    assert.deepEqual(await typed(), ['-10', 'true']);
+    await page.keyboard.press('Control+a');
+    await page.keyboard.press('Backspace');
+    assert.deepEqual(await typed(), ['', 'false']);
+    await page.keyboard.type('-10');
+    await tab('Projeção');
+    await tab('Cenários');
+    await income.waitFor();
+    assert.deepEqual(await typed(), ['-10', 'true']);
+    await page.getByRole('button', { name: 'Limpar' }).click();
+    assert.deepEqual(await typed(), ['', 'false']);
+  },
+
+  'a budget is saved while the figures of the last one are still being read': async app => {
+    const { page, form } = app;
+    await app.open({ tables: { categories: [category('Luz'), category('Aluguel')], cost_centers: [], financial_budgets: [], financial_goals: [] } });
+    await app.go('Planejamento');
+    await page.getByRole('button', { name: 'Novo orçamento' }).first().click();
+    const target = form.locator('select').nth(1);
+    const save = async (name, amount) => {
+      await target.selectOption(name);
+      await app.field('Limite do mês').fill(amount);
+      await form.getByRole('button', { name: 'Salvar orçamento' }).click({ timeout: 2000 });
+      await page.getByText(`Orçamento de ${name} salvo em R$\u00a0${amount},00.`).waitFor();
+    };
+    const reading = app.hold('refresh_financial_planning_alerts');
+    await save('Luz', '100');
+    await reading.asked();
+    await save('Aluguel', '900');
+    // The first one again, before any list was read: it is the same budget.
+    await save('Luz', '150');
+    reading.release();
+    await app.answered();
+    assert.deepEqual(app.writes(), ['POST financial_budgets', 'POST financial_budgets', 'PATCH financial_budgets']);
+    assert.deepEqual(app.companies[0].tables.financial_budgets.map(({ category_id: id, amount }) => [id, amount]), [['Luz', 150], ['Aluguel', 900]]);
+
+    // A new goal is already where the next reading puts it.
+    app.companies[0].tables.financial_goals.push({ ...planned('expense'), company_id: 'company-1' });
+    await app.go('Início');
+    await app.go('Planejamento');
+    const goals = page.locator('.panel, section').filter({ has: page.getByRole('heading', { name: 'Metas do mês' }) }).last();
+    await goals.getByText('Limite de despesas').first().waitFor();
+    await page.getByRole('button', { name: 'Nova meta' }).first().click();
+    await form.locator('select').first().selectOption('cash');
+    await app.field('Valor').fill('500');
+    const again = app.hold('refresh_financial_planning_alerts');
+    await form.getByRole('button', { name: 'Salvar meta' }).click();
+    await again.asked();
+    const rows = () => goals.getByRole('row').allInnerTexts().then(texts => texts.slice(1).map(text => /mínimo/i.test(text) ? 'cash' : 'expense'));
+    assert.deepEqual(await rows(), ['cash', 'expense']);
+    again.release();
+    await app.answered();
+  },
+
+  'a value that was refused is marked in red, also inside a frame and under the pointer': async app => {
+    const { page, form } = app;
+    await app.open({ tables: { categories: [] } });
+    await app.go('Lançamentos');
+    await page.getByRole('button', { name: 'Novo lançamento' }).first().click();
+    await app.field('Descrição').fill('Luz');
+    const amount = app.field('Valor');
+    const frame = form.locator('.input-group').filter({ has: page.locator('[data-field]') }).first();
+    await amount.fill('0');
+    await form.getByRole('button', { name: /^Salvar/ }).click();
+    await form.locator('[aria-invalid="true"]').waitFor();
+    const colors = () => frame.evaluate(node => {
+      const probe = node.appendChild(Object.assign(document.createElement('i'), { style: 'color: var(--valora-danger)' }));
+      const red = getComputedStyle(probe).color;
+      probe.remove();
+      const { borderTopColor, outlineColor } = getComputedStyle(node);
+      return [borderTopColor === red, outlineColor === red];
+    });
+    assert.deepEqual(await colors(), [true, true]);
+    await app.field('Descrição').focus();
+    await frame.hover();
+    await page.waitForTimeout(200);
+    assert.equal((await colors())[0], true);
+  },
+
+  'the settings of the automation are all saved, however fast they are chosen': async app => {
+    const { page, said } = app;
+    const settings = { company_id: 'company-1', safe_auto_reconcile_enabled: false, minimum_auto_score: 92, detect_duplicates: true, detect_transfers: true };
+    await app.open({ tables: { categories: [], bank_reconciliations: [], bank_categorization_rules: [], bank_reconciliation_settings: [{ ...settings }],
+      bank_connection_accounts: [{ id: 'link', name: 'Banco', provider_account_id: 'bank', local_account_id: 'account' }],
+      bank_connection_transactions: [{ id: 'feed', external_account_id: 'link', provider_transaction_id: 'feed', description: 'PADARIA', movement_type: 'expense', status: 'POSTED', amount: 150, transaction_date: TODAY }] } });
+    const rows = app.companies[0].tables.bank_reconciliation_settings;
+    await app.go('Conciliação bancária');
+    await page.getByRole('button', { name: 'Atualizar dados' }).click();
+    const one = name => page.getByRole('switch', { name });
+    if (!await one('Detectar duplicidades').isVisible()) await page.getByText('Automação', { exact: false }).first().click();
+    const shown = async () => [await one('Detectar duplicidades').isChecked(), await one('Detectar transferências').isChecked(), await page.getByLabel('Confiança mínima').inputValue()];
+    const saving = app.hold('POST bank_reconciliation_settings');
+    await one('Detectar duplicidades').click();
+    await saving.asked();
+    await one('Detectar transferências').click({ timeout: 2000 });
+    await page.getByLabel('Confiança mínima').selectOption('95');
+    assert.deepEqual(await shown(), [false, false, '95']);
+    saving.release();
+    await app.answered();
+    // The one that was replaced while it waited is not sent.
+    assert.deepEqual([await shown(), rows.slice(1).map(row => [row.detect_duplicates, row.detect_transfers, row.minimum_auto_score])],
+      [[false, false, '95'], [[false, true, 92], [false, false, 95]]]);
+    app.failing.add('POST bank_reconciliation_settings');
+    await one('Detectar duplicidades').click();
+    await said('Não foi possível salvar as configurações da automação segura. Verifique sua internet e tente de novo.');
+    assert.deepEqual(await shown(), [false, false, '95']);
+  },
+
+  'the month stays in place while another one is read, and a month of the chart opens in sight': async app => {
+    const { page } = app;
+    const closing = month => ({ period_start: `${month}-01`, period_end: `${month}-28`, is_complete_period: true, goals_total: 0, goals_achieved: 0, income: 100, expense: 50 });
+    await app.open({ tables: { monthly_financial_closings: ['2026-09', '2026-10'].map(month => ({ ...closing(month), id: month, snapshot: closing(month), ai_summary: null, revision: 1, closed_at: `${TODAY}T12:00:00Z` })) } });
+    app.companies[0].get_monthly_close_preview = ({ p_period_start: start }) => closing(start.slice(0, 7));
+    await app.go('Fechamento mensal');
+    const month = page.getByRole('button', { name: /^Competência/ });
+    const choose = async name => { await month.click(); await page.getByRole('button', { name, exact: true }).click(); };
+    await choose('outubro de 2026');
+    await page.getByRole('button', { name: 'Atualizar fechamento' }).waitFor();
+    await app.answered();
+    const place = async () => Math.round((await month.boundingBox()).x);
+    const before = await place();
+    const reading = app.hold('get_monthly_close_preview');
+    await choose('setembro de 2026');
+    await reading.asked();
+    await page.locator('.loading-state').waitFor();
+    assert.deepEqual([await place(), await page.getByRole('button', { name: 'Atualizar fechamento' }).isDisabled()], [before, true]);
+    reading.release();
+    await page.locator('.loading-state').waitFor({ state: 'detached' });
+
+    const bar = page.locator('.monthly-performance-panel').getByRole('button', { name: /^Outubro de 2026:/ });
+    await bar.scrollIntoViewIfNeeded();
+    await bar.click();
+    await page.locator('.loading-state').waitFor({ state: 'detached' });
+    await app.answered();
+    await page.waitForFunction(() => window.scrollY === 0);
+    assert.equal(await page.evaluate(() => document.activeElement !== document.body), true);
+  },
+
+  'a tag marked by mistake is unmarked at once, and the next one being typed stays': async app => {
+    const { page } = app;
+    await app.open({ entries: [pay(100, 0, { id: 'light', description: 'Luz' })], tables: { categories: [], transaction_tags: [{ id: 'casa', name: 'Casa' }], transaction_tag_links: [], transaction_attachments: [] } });
+    const { tables } = app.companies[0];
+    await app.go('Lançamentos');
+    await app.more(`Luz, ${written(TODAY)}`).click();
+    await app.option('Tags e anexos').click();
+    const chip = page.getByRole('dialog').getByRole('button', { name: 'Casa', exact: true });
+    await chip.waitFor();
+    const reading = app.hold('GET transaction_attachments');
+    await chip.click();
+    await page.waitForFunction(() => document.querySelector('.chip[aria-pressed="true"]'));
+    await reading.asked();
+    await page.waitForTimeout(900);
+    await chip.click();
+    await page.waitForTimeout(100);
+    assert.deepEqual([await chip.getAttribute('aria-pressed'), tables.transaction_tag_links.length], ['false', 0]);
+    reading.release();
+    await app.answered();
+
+    const typed = page.getByRole('dialog').getByRole('textbox').first();
+    await typed.fill('viagem');
+    const saving = app.hold('POST transaction_tags');
+    await typed.press('Enter');
+    await saving.asked();
+    await typed.fill('reembolso');
+    saving.release();
+    await page.getByRole('dialog').getByRole('button', { name: 'viagem', exact: true }).waitFor();
+    assert.equal(await typed.inputValue(), 'reembolso');
+  },
+
+  'a rule opens for editing in sight, with the cursor in it': async app => {
+    const { page } = app;
+    const patterns = Array.from({ length: 25 }, (_, index) => `loja ${index + 10}`);
+    await app.open({ tables: { categories: [category('Contas')], bank_reconciliations: [], bank_categorization_rules: patterns.map((pattern, index) => textRule(pattern, { created_at: day(-index) })) } });
+    await app.go('Conciliação bancária');
+    await page.getByRole('button', { name: /^Regras/ }).click();
+    const field = page.getByRole('dialog').getByLabel(/^Padrão da descrição/);
+    const edit = page.getByRole('dialog').getByRole('button', { name: 'Editar', exact: true }).last();
+    await edit.scrollIntoViewIfNeeded();
+    await edit.focus();
+    // The window was seen: from here on an Enter counts.
+    await page.keyboard.press('Shift');
+    await page.keyboard.press('Enter');
+    // One Enter too many does not save what was not seen yet.
+    await page.keyboard.press('Enter');
+    const state = () => field.evaluate(node => [node === document.activeElement, document.elementFromPoint(node.getBoundingClientRect().x + 20, node.getBoundingClientRect().y + 9) === node]);
+    assert.deepEqual([await state(), app.writes()], [[true, true], []]);
+    await field.press('End');
+    await field.fill('loja nova');
+    await field.press('Enter');
+    await page.getByRole('dialog').getByRole('cell', { name: /^loja nova/ }).waitFor();
+    assert.equal((await state())[0], true);
+  },
+
+  'the assistant stays in the conversation that was opened, and shows which answer is being saved': async app => {
+    const { page } = app;
+    const at = `${TODAY}T12:00:00Z`;
+    const draft = { type: 'expense', description: 'Luz', amount: 100, due_date: TODAY, status: 'pending', account_id: null, category_id: null, cost_center_id: null, partner_id: null, tag_ids: [], confidence: 'high', summary: '', warnings: [] };
+    await app.open({ tables: {
+      ai_conversations: [{ id: 'talk', title: 'Conversa antiga', created_at: at, updated_at: at }],
+      ai_messages: [{ id: 'one', conversation_id: 'talk', role: 'assistant', content: 'Proposta', created_at: at, metadata: { ai_action_id: 'one', action: { type: 'create_transaction', draft } } }],
+      ai_action_logs: [{ id: 'one', action_type: 'create_transaction', status: 'proposed', payload: draft, created_at: at }], categories: [],
+    } });
+    const answer = Promise.withResolvers();
+    app.companies[0]['valora-ai'] = () => answer.promise;
+    await app.go('Valora IA');
+    const old = page.locator('.ai-conversation-item').filter({ hasText: 'Conversa antiga' });
+    await page.getByRole('button', { name: 'Nova conversa' }).click();
+    const composer = page.locator('.ai-workspace textarea');
+    await composer.fill('Quanto gastei?');
+    await Promise.all([page.waitForRequest(/valora-ai/), composer.press('Enter')]);
+    await old.getByRole('button').first().click();
+    const cancel = page.getByRole('button', { name: 'Cancelar', exact: true });
+    await cancel.waitFor();
+    answer.resolve({ answer: 'Pouco.' });
+    await app.answered();
+    await page.waitForTimeout(100);
+    assert.match(await old.getAttribute('class'), /active/);
+
+    const cancelling = app.hold('cancel_ai_action');
+    await cancel.click();
+    await cancelling.asked();
+    assert.deepEqual(await page.locator('.ai-operation-footer button').evaluateAll(nodes => nodes.map(node => node.getAttribute('aria-busy'))), ['true', null]);
+    cancelling.release();
+    await app.answered();
+
+    // Refused after another conversation was opened, trying again goes back to where the question is.
+    await page.getByRole('button', { name: 'Nova conversa' }).click();
+    const refused = Promise.withResolvers();
+    app.companies[0]['valora-ai'] = () => refused.promise;
+    await composer.fill('E ontem?');
+    await Promise.all([page.waitForRequest(/valora-ai/), composer.press('Enter')]);
+    await old.getByRole('button').first().click();
+    refused.resolve({ error: 'Sem resposta' });
+    const again = page.getByRole('button', { name: 'Tentar novamente' });
+    await again.waitFor();
+    app.companies[0]['valora-ai'] = () => ({ answer: 'Nada ontem.' });
+    await again.click();
+    await page.getByText('Nada ontem.').waitFor();
+    await page.locator('.ai-workspace').getByText('E ontem?').first().waitFor();
+    assert.doesNotMatch(await old.getAttribute('class'), /active/);
+  },
+
   'an amount and a date are saved as they were typed': async app => {
     const { page, form } = app;
     const saved = {};

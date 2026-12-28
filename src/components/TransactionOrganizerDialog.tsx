@@ -233,7 +233,8 @@ export function TransactionOrganizerDialog({
       return;
     }
 
-    await onChanged();
+    // The mark can be pressed again without waiting for the list behind to be read.
+    void onChanged();
   }
 
   async function createTag() {
@@ -308,7 +309,8 @@ export function TransactionOrganizerDialog({
       [...current.filter((item) => item.id !== created.id), created].sort((a, b) => a.name.localeCompare(b.name, "pt-BR")),
     );
     setSelectedTagIds((current) => new Set(current).add(created.id));
-    setNewTag("");
+    // Not the next one, if it is already being typed.
+    setNewTag((current) => (current.trim() === name ? "" : current));
     setSavingTag(false);
     await onChanged();
   }

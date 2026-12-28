@@ -217,7 +217,10 @@ export function BankReconciliationPage() {
     detect_transfers: true,
   });
   const [automationRunning, setAutomationRunning] = useState(false);
-  const [automationSavingSettings, setAutomationSavingSettings] = useState(false);
+  // The same choice, for the next one made before the answer, and the last ones that were saved.
+  const wantedSettings = useRef<AutomationSettings | null>(null);
+  const savedSettings = useRef<AutomationSettings | null>(null);
+  const settingsQueue = useRef<Promise<unknown>>(Promise.resolve());
   const [exceptionsOnly, setExceptionsOnly] = useState(false);
   const [categories, setCategories] = useState<CategoryOption[]>([]);
   const [categorizationRules, setCategorizationRules] = useState<CategorizationRule[]>([]);
@@ -1017,41 +1020,50 @@ export function BankReconciliationPage() {
   async function updateAutomationSettings(
     patch: Partial<AutomationSettings>,
   ) {
-    if (!supabase || !activeCompany || !canManageRules || automationSavingSettings) {
+    if (!supabase || !activeCompany || !canManageRules) {
       return;
     }
 
-    const next = { ...automationSettings, ...patch };
+    const client = supabase;
+    const companyId = activeCompany.id;
+    const next = { ...(wantedSettings.current ?? automationSettings), ...patch };
+    const isLast = () => wantedSettings.current === next;
+    wantedSettings.current = next;
     setPendingSettings(next);
-    setAutomationSavingSettings(true);
     setError("");
 
-    const { data: userResult } = await supabase.auth.getUser();
-    const userId = userResult.user?.id ?? null;
+    // One save at a time, always with everything: one that was replaced while it waited is not sent.
+    const saving = settingsQueue.current.then(async () => {
+      if (!isLast()) return false;
+      const { data: userResult } = await client.auth.getUser();
+      const { error: settingsError } = await client
+        .from("bank_reconciliation_settings")
+        .upsert(
+          {
+            company_id: companyId,
+            ...next,
+            updated_by: userResult.user?.id ?? null,
+            updated_at: new Date().toISOString(),
+          },
+          { onConflict: "company_id" },
+        );
+      if (!settingsError) savedSettings.current = next;
+      return Boolean(settingsError);
+    });
+    settingsQueue.current = saving.catch(() => undefined);
+    const refused = await saving;
+    if (!isLast()) return;
 
-    const { error: settingsError } = await supabase
-      .from("bank_reconciliation_settings")
-      .upsert(
-        {
-          company_id: activeCompany.id,
-          ...next,
-          updated_by: userId,
-          updated_at: new Date().toISOString(),
-        },
-        { onConflict: "company_id" },
-      );
-
-    if (settingsError) {
+    if (refused) {
       setError("Não foi possível salvar as configurações da automação segura. Verifique sua internet e tente de novo.");
-      setPendingSettings(null);
-      setAutomationSavingSettings(false);
-      return;
     }
-
-    setAutomationSettings(next);
+    if (savedSettings.current) {
+      setAutomationSettings(savedSettings.current);
+      autoRunKeyRef.current = "";
+    }
+    savedSettings.current = null;
+    wantedSettings.current = null;
     setPendingSettings(null);
-    autoRunKeyRef.current = "";
-    setAutomationSavingSettings(false);
   }
 
   function createRuleFromRow(recommendation: Recommendation) {
@@ -1334,6 +1346,8 @@ export function BankReconciliationPage() {
     if (
       parsed?.format !== "Open Finance" ||
       !automationSettings.safe_auto_reconcile_enabled ||
+      // It may be being turned off.
+      pendingSettings !== null ||
       schemaReady !== true ||
       automationRunning ||
       saving ||
@@ -1360,6 +1374,7 @@ export function BankReconciliationPage() {
     parsed?.format,
     automationSettings.safe_auto_reconcile_enabled,
     automationSettings.minimum_auto_score,
+    pendingSettings,
     schemaReady,
     automationRunning,
     saving,
@@ -1528,7 +1543,7 @@ export function BankReconciliationPage() {
   const fileNote = parsed ? leftOutOfStatement(parsed) : "";
   const visibleError = error && error !== OPEN_FINANCE_EMPTY_MESSAGE ? error : "";
   const shownSettings = pendingSettings ?? automationSettings;
-  const automationLocked = !canManageRules || automationSavingSettings || automationRunning;
+  const automationLocked = !canManageRules || automationRunning;
 
   // What the button is about to do, in the same words the metrics and the badges use.
   const outcome = [
@@ -1944,7 +1959,7 @@ export function BankReconciliationPage() {
               <div
                 className="automation-body"
                 id="reconciliation-automation"
-                aria-busy={automationSavingSettings}
+                aria-busy={pendingSettings !== null}
                 onClickCapture={() => setFeedbackInBar(false)}
               >
                 <p>
@@ -1967,10 +1982,9 @@ export function BankReconciliationPage() {
                         role="switch"
                         className="switch"
                         checked={shownSettings.safe_auto_reconcile_enabled}
-                        onChange={() =>
+                        onChange={(event) =>
                           void updateAutomationSettings({
-                            safe_auto_reconcile_enabled:
-                              !automationSettings.safe_auto_reconcile_enabled,
+                            safe_auto_reconcile_enabled: event.target.checked,
                           })
                         }
                         disabled={automationLocked}
@@ -2279,9 +2293,9 @@ export function BankReconciliationPage() {
                             {!entryElsewhere && (suggested || canCreateRule) && (
                               <span className="cell-subtitle">
                                 {suggested && (
-                                  <span title={suggested.reason}>
+                                  <span title={suggested.source === "rule" ? undefined : suggested.reason}>
                                     {suggested.source === "rule"
-                                      ? "Definida por regra"
+                                      ? suggested.reason
                                       : suggested.confidence === "strong"
                                         ? `Pelo histórico · ${suggested.score}%`
                                         : `Sugestão · ${suggested.score}%`}

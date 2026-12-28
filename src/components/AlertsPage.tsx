@@ -625,7 +625,7 @@ export function AlertsPage({
       {!loadFailed && error && <Notice tone="error" onClose={() => setError("")}>{error}</Notice>}
 
       <section className="panel table-panel">
-        {!loadFailed && (
+        {!loading && !loadFailed && (
           <div className="toolbar">
             <Segmented
               label="Filtrar alertas"
@@ -653,7 +653,7 @@ export function AlertsPage({
                 type="button"
                 className="text-button"
                 onClick={() => void markAllRead()}
-                disabled={loading || summary.unread === 0}
+                disabled={summary.unread === 0}
               >
                 Marcar todos como lidos
               </button>

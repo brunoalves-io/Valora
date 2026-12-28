@@ -538,7 +538,7 @@ export function PlanningPage() {
           .eq("id", existing.id)
           .eq("company_id", activeCompany.id)
           .select("id")
-      : await supabase.from("financial_budgets").insert(payload);
+      : await supabase.from("financial_budgets").insert(payload).select("id");
 
     if (result.error) {
       setFormError(result.error.message);
@@ -562,7 +562,12 @@ export function PlanningPage() {
     } else {
       // A read that is still on its way does not bring the older amount back.
       latestRead.current += 1;
-      setBudgets((current) => current.map((row) => (row.id === existing?.id ? { ...row, ...payload } : row)));
+      const created = existing ? undefined : result.data?.[0];
+      setBudgets((current) =>
+        created
+          ? [...current, { ...payload, id: created.id }]
+          : current.map((row) => (row.id === existing?.id ? { ...row, ...payload } : row)),
+      );
       setBudgetForm({
         scope: budgetForm.scope,
         targetId: "",
@@ -572,8 +577,10 @@ export function PlanningPage() {
       setSaved(`Orçamento de ${budgetLabel(budgetForm.scope, budgetForm.targetId)} salvo em ${money.format(amount)}.`);
       if (editing) setOpenForm(null);
       setEditing(null);
+      // It is saved: the form is free for the next one while the figures are read again.
+      setSavingBudget(false);
       await refreshPlanningAlerts();
-      await load({ quiet: true, saved: true });
+      return load({ quiet: true, saved: true });
     }
 
     setSavingBudget(false);
@@ -612,7 +619,7 @@ export function PlanningPage() {
           .eq("id", existing.id)
           .eq("company_id", activeCompany.id)
           .select("id")
-      : await supabase.from("financial_goals").insert(payload);
+      : await supabase.from("financial_goals").insert(payload).select("id");
 
     if (result.error) {
       setFormError(result.error.message);
@@ -628,13 +635,20 @@ export function PlanningPage() {
       await load({ quiet: true });
     } else {
       latestRead.current += 1;
-      setGoals((current) => current.map((row) => (row.id === existing?.id ? { ...row, ...payload } : row)));
+      const created = existing ? undefined : result.data?.[0];
+      setGoals((current) =>
+        created
+          ? // Where the next reading puts it, so that no row moves then.
+            [...current, { ...payload, id: created.id }].sort((a, b) => a.kind.localeCompare(b.kind))
+          : current.map((row) => (row.id === existing?.id ? { ...row, ...payload } : row)),
+      );
       setGoalForm({ kind: goalForm.kind, amount: "" });
       setSaved(`${goalLabels[goalForm.kind]} salva em ${money.format(amount)}.`);
       if (editing) setOpenForm(null);
       setEditing(null);
+      setSavingGoal(false);
       await refreshPlanningAlerts();
-      await load({ quiet: true, saved: true });
+      return load({ quiet: true, saved: true });
     }
 
     setSavingGoal(false);

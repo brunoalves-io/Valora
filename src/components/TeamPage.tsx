@@ -191,7 +191,8 @@ export function TeamPage() {
     );
     if (!accepted) return;
 
-    if (last) setSuccess("Papel atualizado.");
+    // The row already shows it, and a notice would move the next one from under the pointer. One's own role can change the screen.
+    if (last && member.user_id === user?.id) setSuccess("Papel atualizado.");
     if (member.user_id !== user?.id) return load({ quiet: true, saved: true });
 
     // Changing one's own role can take this list away. The role is read first, and the effect above

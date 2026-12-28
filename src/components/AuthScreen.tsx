@@ -204,7 +204,7 @@ export function AuthScreen() {
           <>
             <div className="field">
               <label className="field-label" htmlFor="auth-password-again">Repetir senha</label>
-              <div className="input-group" data-invalid={mismatch || undefined}>
+              <div className="input-group">
                 <input
                   id="auth-password-again"
                   value={confirmPassword}

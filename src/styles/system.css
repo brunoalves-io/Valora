@@ -679,6 +679,7 @@ details.disclosure[open] > summary::before { transform: rotate(45deg) translate(
 .chip[aria-pressed="true"]:active:not(:disabled) { background-color: var(--valora-success-line); }
 .chip[aria-pressed="true"]::before { content: ""; width: .8125rem; height: .8125rem; background: currentColor; -webkit-mask: var(--valora-check-mask) center / contain no-repeat; mask: var(--valora-check-mask) center / contain no-repeat; }
 .chip:disabled { color: var(--valora-muted); }
+@media (forced-colors: active) { .chip[aria-pressed="true"]::before { forced-color-adjust: none; background: ButtonText; } }
 
 /* Files: chosen for import, or attached to a record. */
 .file-field, .file-list > li { display: flex; align-items: center; gap: var(--valora-space-3); min-width: 0; }

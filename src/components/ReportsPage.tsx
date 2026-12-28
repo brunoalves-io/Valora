@@ -5,7 +5,7 @@ import { settledDate } from "../lib/dates";
 import { readRows } from "../lib/readRows";
 import { supabase } from "../lib/supabase";
 import { CashFlowProjection } from "./CashFlowProjection";
-import { FinancialScenarios } from "./FinancialScenarios";
+import { FinancialScenarios, noPremises } from "./FinancialScenarios";
 import { DateInput } from "./DateInput";
 import { InterfaceIcon } from "./InterfaceIcon";
 import { useAfterRecurringSync } from "./RecurringSyncGate";
@@ -227,6 +227,7 @@ export function ReportsPage({ initialView = "cashflow" }: { initialView?: Report
   const [accounts, setAccounts] = useState<NamedItem[]>([]);
   const [partners, setPartners] = useState<NamedItem[]>([]);
   const [view, setView] = useState(initialView);
+  const [premises, setPremises] = useState(noPremises);
   const [basis, setBasis] = useState<ReportBasis>("realized");
   const [startDate, setStartDate] = useState(firstDayOfCurrentMonth());
   const [endDate, setEndDate] = useState(todayIso());
@@ -786,7 +787,7 @@ export function ReportsPage({ initialView = "cashflow" }: { initialView?: Report
       {view === "projection" ? (
         <CashFlowProjection />
       ) : view === "scenarios" ? (
-        <FinancialScenarios />
+        <FinancialScenarios premises={premises} onChange={setPremises} />
       ) : loading ? (
         <LoadingState label="Montando o relatório" shape="page" rows={6} />
       ) : loadFailed ? (

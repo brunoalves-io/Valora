@@ -25,7 +25,6 @@
 .entry-form > .primary { width: 100%; min-height: var(--valora-field-height); }
 .entry-form > .form-actions { padding-block-start: var(--valora-space-5); border-block-start: 1px solid var(--valora-border); }
 .entry-form .input-group > .text-button { flex: none; min-height: 2.125rem; margin-inline-end: .3125rem; }
-.input-group[data-invalid] { border-color: var(--valora-danger); }
 .entry-form pre { overflow-x: auto; padding: var(--valora-space-4); border-radius: var(--valora-radius-md); background-color: var(--valora-surface-sunken); font-family: var(--valora-font-mono); font-size: var(--valora-text-small); }
 .entry-switch { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0 .125rem; color: var(--valora-muted); }
 .requirement-list { display: grid; gap: .25rem; padding: 0; color: var(--valora-muted); font-size: var(--valora-text-small); list-style: none; }
