@@ -6,6 +6,7 @@ import { supabase } from "../lib/supabase";
 import { ConfirmDialog } from "./ConfirmDialog";
 import {
   Badge,
+  describeError,
   EmptyState,
   LoadErrorState,
   LoadingState,
@@ -16,6 +17,7 @@ import {
   RowActions,
   SAVED_UNREAD,
   useFormFocus,
+  useSavedChoices,
   goToForm,
 } from "./ui";
 import { dropSecondClick } from "./ui/dropSecondClick";
@@ -52,12 +54,12 @@ const roleDescriptions: Record<TeamRole, string> = {
   viewer: "Acesso somente para consulta.",
 };
 
+const nameOf = (member: TeamMember) => member.full_name || member.email || "Usuário";
+
 export function TeamPage() {
   const { user } = useAuth();
   const { activeCompany, activeRole, refreshCompanies } = useCompany();
-  // The role chosen for each person while it is saved. They are sent one at a time, in the order they were chosen.
-  const [chosenRoles, setChosenRoles] = useState<Record<string, { role: TeamRole }>>({});
-  const roleQueue = useRef<Promise<unknown>>(Promise.resolve());
+  const roles = useSavedChoices<TeamRole>(activeCompany?.id);
   const [members, setMembers] = useState<TeamMember[]>([]);
   const [invitations, setInvitations] = useState<Invitation[]>([]);
   const [email, setEmail] = useState("");
@@ -168,40 +170,28 @@ export function TeamPage() {
     await load({ saved: true });
   }
 
-  /** The list shows the new role at once, and the one before again if it is refused. */
   async function updateRole(member: TeamMember, nextRole: Exclude<TeamRole, "owner">) {
-    if (!supabase || !activeCompany || (chosenRoles[member.user_id]?.role ?? member.role) === nextRole) return;
+    if (!supabase || !activeCompany || roles.shown(member.user_id, member.role) === nextRole) return;
 
     const client = supabase;
     const companyId = activeCompany.id;
-    const choice = { role: nextRole };
-    setChosenRoles((current) => ({ ...current, [member.user_id]: choice }));
     setError("");
     setSuccess("");
 
-    const saving = roleQueue.current.then(() =>
-      client.rpc("update_company_member_role", {
-        p_company_id: companyId,
-        p_user_id: member.user_id,
-        p_role: nextRole,
-      }),
+    const { accepted, last } = await roles.choose(
+      member.user_id,
+      nextRole,
+      () =>
+        client.rpc("update_company_member_role", {
+          p_company_id: companyId,
+          p_user_id: member.user_id,
+          p_role: nextRole,
+        }),
+      () => setMembers((current) => current.map((row) => (row.user_id === member.user_id ? { ...row, role: nextRole } : row))),
     );
-    roleQueue.current = saving.catch(() => undefined);
-    const { error: rpcError } = await saving;
-    // A later choice for the same person stays on the screen until its own answer.
-    setChosenRoles((current) => {
-      if (current[member.user_id] !== choice) return current;
-      const { [member.user_id]: _answered, ...others } = current;
-      return others;
-    });
+    if (!accepted) return;
 
-    if (rpcError) {
-      setError(rpcError.message);
-      return;
-    }
-
-    setMembers((current) => current.map((row) => (row.user_id === member.user_id ? { ...row, role: nextRole } : row)));
-    setSuccess("Papel atualizado.");
+    if (last) setSuccess("Papel atualizado.");
     if (member.user_id !== user?.id) return load({ quiet: true, saved: true });
 
     // Changing one's own role can take this list away. The role is read first, and the effect above
@@ -281,6 +271,10 @@ export function TeamPage() {
   }
 
   const loadFailed = !loaded && !loading && members.length === 0;
+  const refused = members.flatMap((member) => {
+    const reason = roles.refusal(member.user_id);
+    return reason === undefined ? [] : [{ id: member.user_id, name: nameOf(member), reason: describeError(reason || "Tente de novo em instantes.") }];
+  });
 
   return (
     <>
@@ -357,6 +351,14 @@ export function TeamPage() {
 
       {!loadFailed && error && <Notice tone="error" onClose={() => setError("")}>{error}</Notice>}
       {success && <Notice tone="success">{success}</Notice>}
+      {/* The last one, which stays in sight: what was saved does not hide what was not. */}
+      {refused.length > 0 && (
+        <Notice tone="error" onClose={roles.forgetRefusals}>
+          {refused.map(({ id, name, reason }) => (
+            <div key={id}>{`O papel de ${name} não mudou. ${reason}`}</div>
+          ))}
+        </Notice>
+      )}
 
       <section className="panel table-panel">
         {loading ? (
@@ -386,7 +388,7 @@ export function TeamPage() {
                 <tbody>
                   {members.map((member) => {
                     const isSelf = member.user_id === user?.id;
-                    const memberName = member.full_name || member.email || "Usuário";
+                    const memberName = nameOf(member);
                     const canEditMember =
                       member.role !== "owner" &&
                       (activeRole === "owner" || member.role !== "admin");
@@ -411,7 +413,7 @@ export function TeamPage() {
                             <select
                               className="cell-select"
                               aria-label={`Papel de ${memberName}`}
-                              value={chosenRoles[member.user_id]?.role ?? member.role}
+                              value={roles.shown(member.user_id, member.role)}
                               onChange={(event) =>
                                 void updateRole(
                                   member,

@@ -20,6 +20,7 @@ import {
   PageHeader,
   PageNote,
   plural,
+  useSavedChoices,
 } from "./ui";
 
 type ProviderConfig = {
@@ -215,6 +216,12 @@ async function ensurePluggyScript() {
   }
 }
 
+/** Two banks can call their accounts the same: the number tells them apart. */
+const nameOf = (account: ExternalAccount) =>
+  account.name + (account.number_masked ? ` (${account.number_masked})` : "");
+
+const listFormat = new Intl.ListFormat("pt-BR");
+
 export function BankConnectionsPage() {
   const { activeCompany, activeRole } = useCompany();
   const canManage = activeRole === "owner" || activeRole === "admin";
@@ -228,19 +235,21 @@ export function BankConnectionsPage() {
   const [loading, setLoading] = useState(true);
   const [connecting, setConnecting] = useState(false);
   const [syncingId, setSyncingId] = useState("");
-  const [linkingId, setLinkingId] = useState("");
-  const [linkingTo, setLinkingTo] = useState("");
+  const links = useSavedChoices<string>(activeCompany?.id);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const [loadFailed, setLoadFailed] = useState(false);
 
   // An older read that answers after a newer one is dropped.
   const latestRead = useRef(0);
+  // What was linked since that read was asked for, which it may not know yet.
+  const linkedMeanwhile = useRef(new Map<string, string | null>());
 
   async function loadData() {
     if (!supabase || !activeCompany) return;
     const client = supabase;
     const read = ++latestRead.current;
+    linkedMeanwhile.current = new Map();
 
     setLoading(true);
     setError("");
@@ -320,7 +329,12 @@ export function BankConnectionsPage() {
 
     setLoadFailed(Boolean(schemaError));
     setConnections((connectionsResult.data ?? []) as BankConnection[]);
-    setExternalAccounts((accountsResult.data ?? []) as ExternalAccount[]);
+    const linked = linkedMeanwhile.current;
+    setExternalAccounts(
+      ((accountsResult.data ?? []) as ExternalAccount[]).map((account) =>
+        linked.has(account.id) ? { ...account, local_account_id: linked.get(account.id)! } : account,
+      ),
+    );
     setTransactions(transactionResult.data);
     setLocalAccounts((localAccountsResult.data ?? []) as LocalAccount[]);
     setSyncRuns((syncRunsResult.data ?? []) as SyncRun[]);
@@ -555,46 +569,43 @@ export function BankConnectionsPage() {
     externalAccount: ExternalAccount,
     localAccountId: string,
   ) {
-    if (!supabase || !activeCompany || !canManage || linkingId) return;
+    if (!supabase || !activeCompany || !canManage) return;
 
-    setLinkingId(externalAccount.id);
-    setLinkingTo(localAccountId);
+    const client = supabase;
+    const companyId = activeCompany.id;
+    const linkedTo = localAccountId || null;
     setError("");
     setSuccess("");
 
-    const { error: updateError } = await supabase
-      .from("bank_connection_accounts")
-      .update({
-        local_account_id: localAccountId || null,
-        updated_at: new Date().toISOString(),
-      })
-      .eq("id", externalAccount.id)
-      .eq("company_id", activeCompany.id);
-
-    if (updateError) {
-      setError("Não foi possível vincular esta conta bancária ao Valora. Verifique sua internet e tente de novo.");
-      setLinkingId("");
-      return;
-    }
-
-    setExternalAccounts((current) =>
-      current.map((item) =>
-        item.id === externalAccount.id
-          ? { ...item, local_account_id: localAccountId || null }
-          : item,
-      ),
+    const { accepted, last } = await links.choose(
+      externalAccount.id,
+      localAccountId,
+      () =>
+        client
+          .from("bank_connection_accounts")
+          .update({ local_account_id: linkedTo, updated_at: new Date().toISOString() })
+          .eq("id", externalAccount.id)
+          .eq("company_id", companyId),
+      () => {
+        linkedMeanwhile.current.set(externalAccount.id, linkedTo);
+        setExternalAccounts((current) =>
+          current.map((item) => (item.id === externalAccount.id ? { ...item, local_account_id: linkedTo } : item)),
+        );
+      },
     );
+    if (!accepted || !last) return;
+
     setSuccess(
       localAccountId
         ? "Conta vinculada. As movimentações dela já podem ser conciliadas."
         : "Vínculo removido.",
     );
-    setLinkingId("");
   }
 
   const firstLoad = loading && connections.length === 0;
   const nothingLoaded = loadFailed && !loading && connections.length === 0;
   const needAttention = connections.filter((item) => item.status !== "active").length;
+  const refused = externalAccounts.filter((account) => links.refusal(account.id) !== undefined);
   const connectDisabled = connecting || !config?.configured;
 
   return (
@@ -619,6 +630,12 @@ export function BankConnectionsPage() {
 
       {error && !nothingLoaded && <Notice tone="error" onClose={() => setError("")}>{error}</Notice>}
       {success && <Notice tone="success" onClose={() => setSuccess("")}>{success}</Notice>}
+      {/* The last one, which stays in sight: what was saved does not hide what was not. */}
+      {refused.length > 0 && (
+        <Notice tone="error" onClose={links.forgetRefusals}>
+          {`Não foi possível mudar o vínculo de ${listFormat.format(refused.map((account) => `“${nameOf(account)}”`))}. Verifique sua internet e tente de novo.`}
+        </Notice>
+      )}
 
       {!firstLoad && !nothingLoaded && !config && (
         <Notice
@@ -846,12 +863,12 @@ export function BankConnectionsPage() {
                               <span>{linked ? "Vinculada ao Valora" : "Sem vínculo com o Valora"}</span>
                             </span>
                             <select
-                              aria-label={`Conta do Valora para ${account.name}${account.number_masked ? ` (${account.number_masked})` : ""}`}
-                              value={linkingId === account.id ? linkingTo : account.local_account_id ?? ""}
+                              aria-label={`Conta do Valora para ${nameOf(account)}`}
+                              value={links.shown(account.id, account.local_account_id ?? "")}
                               onChange={(event) =>
                                 void linkLocalAccount(account, event.target.value)
                               }
-                              disabled={!canManage || linkingId === account.id}
+                              disabled={!canManage}
                             >
                               <option value="">Não vinculada</option>
                               {localAccounts.map((local) => (

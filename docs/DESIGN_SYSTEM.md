@@ -100,7 +100,8 @@ não redefine a aparência delas.
   de uma vez.
 - **Resposta ao clique:** o que se aperta ganha um fundo mais forte, ou outra cor no texto, enquanto o mouse está
   pressionado; a opção que já está escolhida não muda. Um interruptor, uma tag ou
-  uma escolha muda no clique, sem esperar o servidor, e volta atrás, com aviso, se for recusado. Um botão que trabalha
+  uma escolha muda no clique, sem esperar o servidor, e volta atrás, com aviso, se for recusado. Em uma
+  lista, várias podem ser salvas ao mesmo tempo (`useSavedChoices`), e o aviso diz quais não foram. Um botão que trabalha
   mostra isso e reserva lugar para "Salvando…", para não empurrar o vizinho; frase de espera longa ainda o alarga.
   Atualizar uma lista não a tira da tela.
 - **Zoom:** Ctrl + e Ctrl − aumentam e diminuem a tela. A janela mínima (1000 px) em 200% equivale a

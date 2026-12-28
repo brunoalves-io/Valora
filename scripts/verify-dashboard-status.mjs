@@ -1904,7 +1904,7 @@ const scenarios = {
     await link.scrollIntoViewIfNeeded();
     app.failing.add('PATCH bank_connection_accounts');
     await link.selectOption('Conta operacional');
-    await said('Não foi possível vincular esta conta bancária ao Valora. Verifique sua internet e tente de novo.');
+    await said('Não foi possível mudar o vínculo de “Conta 21”. Verifique sua internet e tente de novo.');
     await inSight();
 
     await app.go('Fechamento mensal');
@@ -2295,7 +2295,9 @@ const scenarios = {
     const company = app.companies[0];
     const saved = [];
     company.list_company_team = () => people.map(person => ({ ...person }));
-    company.update_company_member_role = ({ p_user_id: id, p_role: role }) => {
+    let refuse = () => false;
+    const save = company.update_company_member_role = ({ p_user_id: id, p_role: role }) => {
+      if (refuse(id, role)) throw new Error('Recusado de propósito');
       saved.push(`${id} ${role}`);
       people.find(person => person.user_id === id).role = role;
     };
@@ -2306,20 +2308,93 @@ const scenarios = {
     const saving = app.hold('update_company_member_role');
     await role('Ana').selectOption('viewer');
     await saving.asked();
-    // Another person, and then the first one again: all of it is on the screen before the first answer.
+    // Another person, and then the first one again, twice: all of it is on the screen before the first answer.
     await role('Bia').selectOption('admin');
+    await role('Ana').selectOption('member');
     await role('Ana').selectOption('admin');
     await page.waitForTimeout(50);
     assert.deepEqual([await shown(), saved], [['admin', 'admin'], []]);
     saving.release();
-    await app.idle();
-    assert.deepEqual([await shown(), saved], [['admin', 'admin'], ['Ana viewer', 'Bia admin', 'Ana admin']]);
+    await app.answered();
+    // What was replaced before it was sent is not sent. For one person, the last choice is the last to be saved.
+    assert.deepEqual([await shown(), [...saved].sort(), saved.filter(line => line.startsWith('Ana'))],
+      [['admin', 'admin'], ['Ana admin', 'Ana viewer', 'Bia admin'], ['Ana viewer', 'Ana admin']]);
 
-    // A refused one goes back to the role it had, and says why.
-    app.failing.add('update_company_member_role');
-    await role('Bia').selectOption('viewer');
-    await page.getByText('Falha simulada').waitFor();
-    assert.deepEqual([await shown(), saved.length], [['admin', 'admin'], 3]);
+    /** Chooses for several people before the first answer. */
+    const together = async (...choices) => {
+      const waiting = app.hold('update_company_member_role');
+      for (const [name, next] of choices) await role(name).selectOption(next);
+      await waiting.asked();
+      waiting.release();
+      await app.answered();
+    };
+    const refusals = page.getByRole('alert');
+    // One refused goes back to the role it had and says so, in sight, even with another one saved after it.
+    refuse = id => id === 'Ana';
+    await together(['Ana', 'viewer'], ['Bia', 'member']);
+    assert.deepEqual([await shown(), await refusals.locator('.notice-copy').innerText()], [['admin', 'member'], 'O papel de Ana não mudou. Recusado de propósito']);
+    assert.equal(await refusals.evaluate(notice => getComputedStyle(notice).position), 'sticky');
+    // Refused together, both are named.
+    refuse = () => true;
+    await together(['Ana', 'viewer'], ['Bia', 'admin']);
+    assert.deepEqual([await shown(), (await refusals.locator('.notice-copy').innerText()).split('\n')],
+      [['admin', 'member'], ['O papel de Ana não mudou. Recusado de propósito', 'O papel de Bia não mudou. Recusado de propósito']]);
+    // Refused without a reason, it is said all the same.
+    company.update_company_member_role = () => { throw new Error(''); };
+    await together(['Ana', 'viewer']);
+    assert.match(await refusals.locator('.notice-copy').innerText(), /^O papel de Ana não mudou\. Tente de novo em instantes\./);
+    company.update_company_member_role = save;
+    // The refusal of what was already replaced says nothing: what the person wants was saved.
+    refuse = (_, next) => next === 'viewer';
+    await together(['Bia', 'viewer'], ['Bia', 'admin'], ['Ana', 'viewer'], ['Ana', 'member']);
+    assert.deepEqual([await shown(), await refusals.count()], [['member', 'admin'], 0]);
+  },
+
+  'every bank account that is linked is saved, even while another is still being saved': async app => {
+    const { page } = app;
+    await app.open({ tables: {
+      bank_connections: [{ id: 'bank', institution_name: 'Banco', status: 'active', connection_type: 'aggregation' }],
+      bank_connection_accounts: ['Corrente', 'Reserva'].map(name => ({ id: name, connection_id: 'bank', name, account_type: 'bank', number_masked: null, currency_code: 'BRL', balance: 0, local_account_id: null })),
+    } });
+    const [company] = app.companies;
+    company['open-finance'] = () => ({ configured: true });
+    const own = company.accounts[0].id;
+    await app.go('Conexões bancárias');
+    const link = name => page.getByRole('combobox', { name: `Conta do Valora para ${name}` });
+    const shown = async () => [await link('Corrente').inputValue(), await link('Reserva').inputValue()];
+    const saved = () => company.tables.bank_connection_accounts.map(({ local_account_id: id }) => id);
+    await link('Corrente').waitFor();
+    const saving = app.hold('PATCH bank_connection_accounts');
+    await link('Corrente').selectOption(own);
+    await saving.asked();
+    // Another one, and then the first one again: all of it is on the screen before the first answer.
+    await link('Reserva').selectOption(own);
+    await link('Corrente').selectOption('');
+    await page.waitForTimeout(50);
+    assert.deepEqual([await shown(), saved()], [['', own], [null, null]]);
+    saving.release();
+    await app.answered();
+    assert.deepEqual([await shown(), saved(), app.writes()], [['', own], [null, own], Array(3).fill('PATCH bank_connection_accounts')]);
+
+    // A refused one goes back to what it had, and the notice says which one it was.
+    app.failing.add('PATCH bank_connection_accounts');
+    await link('Reserva').selectOption('');
+    await page.getByText('Não foi possível mudar o vínculo de “Reserva”.').waitFor();
+    assert.deepEqual([await shown(), saved()], [['', own], [null, own]]);
+    await link('Corrente').selectOption(own);
+    await page.getByText('Não foi possível mudar o vínculo de “Corrente” e “Reserva”.').waitFor();
+    assert.deepEqual([await shown(), saved()], [['', own], [null, own]]);
+
+    // Linked while the list is read again, it stays linked when that older list arrives.
+    app.failing.clear();
+    const reading = app.hold('GET bank_connection_accounts');
+    await page.getByRole('button', { name: 'Sincronizar' }).click();
+    await reading.asked();
+    await link('Corrente').selectOption(own);
+    await page.getByText('Conta vinculada.').waitFor();
+    reading.release();
+    await app.answered();
+    assert.deepEqual([await shown(), saved()], [[own, own], [own, own]]);
   },
 
   'an amount and a date are saved as they were typed': async app => {
