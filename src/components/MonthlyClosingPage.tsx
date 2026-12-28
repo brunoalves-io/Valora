@@ -27,6 +27,7 @@ import {
   StatusBanner,
   TimeChart,
 } from "./ui";
+import { innermostPlace } from "./ui/rowFocus";
 
 type DreSnapshot = {
   revenue?: number | string;
@@ -883,6 +884,8 @@ export function MonthlyClosingPage() {
                               className="table-action read-action"
                               onClick={() => {
                                 setMonth(item.period_start.slice(0, 7));
+                                // This button gives its place to "Em exibição".
+                                innermostPlace()?.focus({ preventScroll: true });
                                 window.scrollTo({ top: 0, behavior: "smooth" });
                               }}
                             >
@@ -918,7 +921,7 @@ export function MonthlyClosingPage() {
             : "Nenhum lançamento será bloqueado ou alterado."
         }
         confirmLabel={selectedClosing ? "Atualizar fechamento" : "Fechar mês"}
-        busyLabel={selectedClosing ? "Atualizando fechamento..." : "Fechando mês..."}
+        busyLabel={selectedClosing ? "Atualizando fechamento…" : "Fechando mês…"}
         tone="primary"
         busy={closing}
         onCancel={() => {

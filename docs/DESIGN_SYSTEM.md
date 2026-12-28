@@ -49,6 +49,7 @@ Escolhas de reflexo, que caberiam em qualquer programa, já retiradas daqui:
 - **Números antes de haver o que contar.** A faixa de métricas só aparece com registros.
 - **Legenda que repete o rótulo.** `note` traz uma conta, um período ou uma regra; sem isso, fica
   de fora. O mesmo vale para a frase sob o título de um formulário.
+- **Reticências no lugar do nome inteiro.** Um nome longo quebra a linha. Onde não há como, `title`.
 - **Ponto dentro da etiqueta,** contorno tracejado onde não se arrasta nada, porcentagem de
   cadastro preenchido e o mesmo aviso dito duas vezes na tela.
 
@@ -94,7 +95,10 @@ não redefine a aparência delas.
 - **Folga da janela:** 10 px (`--valora-dock`) entre as barras, ou o menu, e a borda.
 - **Largura do conteúdo:** 110 rem; 124 rem em monitores grandes. Em ultrawide o
   conteúdo fica centralizado em vez de esticar.
-- **Movimento:** 110 e 170 ms; `prefers-reduced-motion` desliga.
+- **Movimento:** 110 e 170 ms nos controles e menus, de 200 a 420 ms em janelas, medidores e gráficos; `prefers-reduced-motion` desliga. O que abre muitas vezes por dia (menu
+  das linhas, busca) aparece sem animação, e a troca de tema muda tudo de uma vez.
+- **Zoom:** Ctrl + e Ctrl − aumentam e diminuem a tela. A janela mínima (1000 px) em 200% equivale a
+  500 px de largura: nada pode ser cortado ali.
 - **Cor:** superfícies (`bg`, `surface`, `surface-soft`, `surface-sunken`), preenchimento
   de botões secundários, busca e linha do menu (`fill`, `-hover`, `-pressed`), bordas
   (`border`, `-subtle`, `-strong`, `-control`), textos (`text-strong`, `text`,
@@ -145,6 +149,10 @@ longa e o campo de mensagem da Valora IA usam o fundo do painel, sem sombra.
   alto contraste do Windows, os dois ganham contorno.
 - **A linha é uma borda de verdade,** não uma sombra fina: é ela que continua
   aparecendo com o alto contraste do Windows.
+- **O foco acompanha o que abre.** Um formulário que abre sobre uma lista usa `useFormFocus`: o
+  foco vai para o primeiro campo e, ao fechar, volta ao botão que o abriu. Um valor recusado usa
+  `refuseField`: o campo fica marcado e recebe o foco, e o aviso diz o que há com ele. Um botão que
+  sai da tela junto com o que ele abriu entrega o foco à página (`innermostPlace`).
 - **O foco não para embaixo de uma barra.** No alto, a página reserva a altura da
   barra com `scroll-padding`, em `styles.css`, e os botões presos dentro dessa faixa (os
   da barra e os dois primeiros do menu lateral) descontam a reserva. Embaixo, quem
@@ -191,7 +199,7 @@ Importados de `"./ui"`.
 | Aviso, sucesso ou erro em linha | `Notice`; com `onClose`, a resposta ao que foi feito mais abaixo na tela |
 | Lista curta de achados | `SignalList` |
 | Nada cadastrado ainda | `EmptyState`: o que é, por que está vazio, o que fazer. Em palavras, sem ícone |
-| Falha ao ler dados | `LoadErrorState`, sempre com "Tentar novamente" |
+| Falha ao ler dados | `LoadErrorState`, sempre com "Tentar novamente"; o aviso diz também o próximo passo |
 | Carregando | `LoadingState` com a forma do que vem (`table`, `lines`, `page`) |
 | Abas e filtros curtos | `Segmented` |
 | Situação | `Badge`; de um lançamento, `EntryStatus`, que usa as mesmas palavras em toda lista |

@@ -161,7 +161,7 @@ async function sitting({person = ana, last = ids.padaria, prepare, clock = false
     async warned(words, ...before) {
       await app.arrived(...before, failure);
       await page.getByRole('alert').getByText(words, {exact: true}).waitFor();
-      await app.button('Tentar de novo').waitFor();
+      await app.button('Tentar novamente').waitFor();
     },
     /** After this time the session renews itself, the reading that follows fails, and the page already dealt with it. */
     async renewedWithoutReading(time) {
@@ -222,14 +222,14 @@ const sittings = [
     await arrived(preparing, 'Padaria Modelo');
     await button('Configurações').click();
     await page.getByLabel('Cidade').fill('Fortaleza');
-    await saves('trocar a logo', true, 'Logo atualizada com sucesso.', sendLogo, ['Padaria Modelo', true, undefined], ['Padaria Modelo', 0]);
+    await saves('trocar a logo', true, 'Logo atualizada.', sendLogo, ['Padaria Modelo', true, undefined], ['Padaria Modelo', 0]);
     await saves('remover a logo', false, 'Logo removida.', removeLogo, ['Padaria Modelo', false, undefined], ['Padaria Modelo', 0]);
-    await saves('trocar a logo', false, 'Logo atualizada com sucesso.', sendLogo, ['Padaria Modelo', true, undefined], ['Padaria Modelo', 1]);
+    await saves('trocar a logo', false, 'Logo atualizada.', sendLogo, ['Padaria Modelo', true, undefined], ['Padaria Modelo', 1]);
     await saves('remover a logo', true, 'Logo removida.', removeLogo, ['Padaria Modelo', false, undefined], ['Padaria Modelo', 1]);
     await page.getByLabel('Nome no Valora').fill('Padaria Nova');
     const save = () => button('Salvar configurações').click();
-    await saves('salvar os dados', true, 'Configurações da empresa salvas com sucesso.', save, ['Padaria Nova', false, 'Fortaleza'], ['Padaria Modelo', 1]);
-    await saves('salvar os dados', false, 'Configurações da empresa salvas com sucesso.', save, ['Padaria Nova', false, 'Fortaleza'], ['Padaria Nova', 0]);
+    await saves('salvar os dados', true, 'Configurações da empresa salvas.', save, ['Padaria Nova', false, 'Fortaleza'], ['Padaria Modelo', 1]);
+    await saves('salvar os dados', false, 'Configurações da empresa salvas.', save, ['Padaria Nova', false, 'Fortaleza'], ['Padaria Nova', 0]);
 
     await check('sessão renovada sozinha', async () => {
       await page.getByLabel('Bairro').fill('Centro');
@@ -265,7 +265,7 @@ const sittings = [
       db.failNextReading = fails;
       await role.selectOption(next);
       if (!fails) await page.getByText('Área restrita').waitFor();
-      await stayed('Equipe', 'Permissão atualizada.' + (fails ? late('A tela') : ''));
+      await stayed('Equipe', 'Papel atualizado.' + (fails ? late('A tela') : ''));
     });
   }),
 
@@ -326,7 +326,7 @@ const sittings = [
   () => sitting({last: ids.oficina, prepare: db => { db.failReadings = true; }}, async ({page, db, button, arrived, warned}, check) => {
     await check('abrir, e o servidor falha', () => warned(failed, opening));
     await check('tentar de novo, e o servidor ainda falha', async () => {
-      await button('Tentar de novo').focus();
+      await button('Tentar novamente').focus();
       await page.keyboard.press('Enter');
       await warned(failedAgain, opening);
     });
@@ -352,8 +352,8 @@ const sittings = [
       await warned(failedAgain, opening);
     });
     await check('tentar de novo, e a internet volta', async () => {
-      await button('Tentar de novo').click();
-      await button('Tentando de novo...').waitFor();
+      await button('Tentar novamente').click();
+      await button('Tentando novamente…').waitFor();
       db.offline = false;
       await wait(page.getByRole('navigation', {name: 'Navegação principal'}));
       await arrived(opening, failure, preparing, 'Oficina Modelo');
@@ -364,7 +364,7 @@ const sittings = [
     await check('sem empresa, e o servidor falha', async () => {
       await warned(failed, opening);
       db.failReadings = false;
-      await button('Tentar de novo').click();
+      await button('Tentar novamente').click();
       await arrived(opening, failure, wizard);
     });
     await check('sessão renovada no primeiro acesso, e a leitura falha', async () => {

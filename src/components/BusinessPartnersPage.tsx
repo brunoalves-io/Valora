@@ -18,6 +18,7 @@ import {
   RowActions,
   RowMenu,
   SAVED_UNREAD,
+  useFormFocus,
 } from "./ui";
 import { useCompany } from "../contexts/CompanyContext";
 import { activeFirst } from "../lib/listOrder";
@@ -63,6 +64,7 @@ export function BusinessPartnersPage({ view }: { view: ViewKind }) {
   const [showForm, setShowForm] = useState(false);
   const [saving, setSaving] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
+  useFormFocus(showForm && (editingId ?? "new"));
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<Partner | null>(null);
   const [loading, setLoading] = useState(true);
@@ -525,7 +527,7 @@ export function BusinessPartnersPage({ view }: { view: ViewKind }) {
             </button>
             <button className="primary" disabled={saving} aria-busy={saving || undefined}>
               {saving
-                ? "Salvando..."
+                ? "Salvando…"
                 : editingId
                   ? "Salvar alterações"
                   : "Salvar " + singular}

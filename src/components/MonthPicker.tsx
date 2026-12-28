@@ -67,6 +67,7 @@ export function MonthPicker({ label, value, onChange, min, max, className, disab
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const gridRef = useRef<HTMLDivElement>(null);
+  const focusServed = useRef(0);
 
   const baseId = useId();
   const labelId = `${baseId}-label`;
@@ -125,9 +126,12 @@ export function MonthPicker({ label, value, onChange, min, max, className, disab
     if (next !== value) onChange(next);
   };
 
-  // Move focus to the roving month button after it renders.
+  // Move focus to the roving month button after it renders. The arrows beside the year keep it while they can be pressed.
   useEffect(() => {
     if (!open) return;
+    const asked = focusServed.current !== focusRequest;
+    focusServed.current = focusRequest;
+    if (!asked && document.activeElement?.matches(".month-picker-nav:not(:disabled)")) return;
     gridRef.current?.querySelector<HTMLButtonElement>(`[data-index="${focusIndex}"]`)?.focus();
   }, [open, focusRequest, focusIndex, viewYear]);
 

@@ -14,6 +14,7 @@ import {
   RowActions,
   RowMenu,
   SAVED_UNREAD,
+  useFormFocus,
 } from "./ui";
 import { useCompany } from "../contexts/CompanyContext";
 import { findUse, whyUnsaved } from "../lib/recordUses";
@@ -91,6 +92,7 @@ export function CategoriesPage() {
   const [showForm, setShowForm] = useState(false);
   const [saving, setSaving] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
+  useFormFocus(showForm && (editingId ?? "new"));
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<Category | null>(null);
   const [loading, setLoading] = useState(true);
@@ -429,7 +431,7 @@ export function CategoriesPage() {
           <div className="form-actions">
             <button type="button" className="ghost" onClick={resetForm} disabled={saving}>Cancelar</button>
             <button className="primary" disabled={saving} aria-busy={saving || undefined}>
-              {saving ? "Salvando..." : editingId ? "Salvar alterações" : "Salvar categoria"}
+              {saving ? "Salvando…" : editingId ? "Salvar alterações" : "Salvar categoria"}
             </button>
           </div>
         </form>

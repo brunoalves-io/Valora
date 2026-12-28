@@ -23,6 +23,8 @@ import {
   RowActions,
   SAVED_UNREAD,
   Segmented,
+  useFormFocus,
+  refuseField,
 } from "./ui";
 
 type ObligationType = "income" | "expense";
@@ -53,6 +55,7 @@ export function FinancialObligationsPage({ type }: { type: ObligationType }) {
   const [error, setError] = useState("");
   // What the form refuses is said in it. The rest is said above the list, with the form open too.
   const [formError, setFormError] = useState("");
+  useFormFocus(showForm && "new");
   const [form, setForm] = useState({
     description: "",
     amount: "",
@@ -170,6 +173,7 @@ export function FinancialObligationsPage({ type }: { type: ObligationType }) {
     const amount = parseMoney(form.amount);
     if (!Number.isFinite(amount) || amount <= 0) {
       setFormError("Informe um valor válido.");
+      refuseField(event.currentTarget as HTMLElement, "amount");
       return;
     }
 
@@ -334,7 +338,7 @@ export function FinancialObligationsPage({ type }: { type: ObligationType }) {
                 Valor
                 <span className="input-group">
                   <span aria-hidden="true">R$</span>
-                  <input value={form.amount} onChange={(event) => setForm({ ...form, amount: event.target.value })} placeholder="0,00" inputMode="decimal" required />
+                  <input data-field="amount" value={form.amount} onChange={(event) => setForm({ ...form, amount: event.target.value })} placeholder="0,00" inputMode="decimal" required />
                 </span>
               </label>
               <label className="col-4">
@@ -395,7 +399,7 @@ export function FinancialObligationsPage({ type }: { type: ObligationType }) {
           <div className="form-actions">
             <button type="button" className="ghost" onClick={toggleForm} disabled={saving}>Cancelar</button>
             <button className="primary" disabled={saving} aria-busy={saving || undefined}>
-              {saving ? "Salvando..." : `Salvar ${itemLabel}`}
+              {saving ? "Salvando…" : `Salvar ${itemLabel}`}
             </button>
           </div>
         </form>
@@ -518,7 +522,7 @@ export function FinancialObligationsPage({ type }: { type: ObligationType }) {
             : ""
         }
         confirmLabel={actionLabel}
-        busyLabel="Registrando..."
+        busyLabel="Registrando…"
         busy={settling}
         onCancel={() => { if (!settling) setPendingSettlement(null); }}
         onConfirm={() => { if (pendingSettlement) void markAsPaid(pendingSettlement); }}

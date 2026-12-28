@@ -19,6 +19,8 @@ import {
   RowActions,
   RowMenu,
   SAVED_UNREAD,
+  useFormFocus,
+  refuseField,
 } from "./ui";
 import { useCompany } from "../contexts/CompanyContext";
 import { classification, readLists, useFirstAccount, type Lists } from "../lib/classification";
@@ -72,6 +74,7 @@ export function CardsPage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [editingCardId, setEditingCardId] = useState<string | null>(null);
+  useFormFocus(showCardForm ? editingCardId ?? "new" : showPurchaseForm && "purchase");
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<Card | null>(null);
   const [pendingPayment, setPendingPayment] = useState<Statement | null>(null);
@@ -284,6 +287,7 @@ export function CardsPage() {
 
     if (!Number.isFinite(limit) || limit < 0) {
       setCardError("Informe um limite válido.");
+      refuseField(event.currentTarget as HTMLElement, "limit");
       return;
     }
     if (!Number.isInteger(closingDay) || closingDay < 1 || closingDay > 28) {
@@ -296,6 +300,7 @@ export function CardsPage() {
     }
     if (cardForm.last_four && !/^\d{4}$/.test(cardForm.last_four)) {
       setCardError("Os últimos dígitos devem conter exatamente 4 números.");
+      refuseField(event.currentTarget as HTMLElement, "digits");
       return;
     }
 
@@ -364,6 +369,7 @@ export function CardsPage() {
     }
     if (!Number.isFinite(total) || total <= 0) {
       setPurchaseError("Informe um valor de compra válido.");
+      refuseField(event.currentTarget as HTMLElement, "total");
       return;
     }
     if (!Number.isInteger(installments) || installments < 1 || installments > 120) {
@@ -608,6 +614,7 @@ export function CardsPage() {
                 <span className="input-group">
                   <span aria-hidden="true">R$</span>
                   <input
+                    data-field="total"
                     value={purchaseForm.total_amount}
                     onChange={(event) =>
                       setPurchaseForm({ ...purchaseForm, total_amount: event.target.value })
@@ -702,7 +709,7 @@ export function CardsPage() {
               Cancelar
             </button>
             <button className="primary" disabled={saving} aria-busy={saving || undefined}>
-              {saving ? "Gerando..." : "Registrar compra"}
+              {saving ? "Gerando…" : "Registrar compra"}
             </button>
           </div>
         </form>
@@ -736,6 +743,7 @@ export function CardsPage() {
               <label className="col-3">
                 Últimos 4 dígitos
                 <input
+                  data-field="digits"
                   value={cardForm.last_four}
                   onChange={(event) =>
                     setCardForm({
@@ -761,6 +769,7 @@ export function CardsPage() {
                 <span className="input-group">
                   <span aria-hidden="true">R$</span>
                   <input
+                    data-field="limit"
                     value={cardForm.credit_limit}
                     onChange={(event) => setCardForm({ ...cardForm, credit_limit: event.target.value })}
                     placeholder="0,00"
@@ -820,7 +829,7 @@ export function CardsPage() {
             </button>
             <button className="primary" disabled={saving} aria-busy={saving || undefined}>
               {saving
-                ? "Salvando..."
+                ? "Salvando…"
                 : editingCardId
                   ? "Salvar alterações"
                   : "Salvar cartão"}
@@ -1043,7 +1052,7 @@ export function CardsPage() {
         }
         warning="O Valora só registra o pagamento. Nenhum dinheiro é movimentado no banco."
         confirmLabel="Pagar fatura"
-        busyLabel="Registrando..."
+        busyLabel="Registrando…"
         busy={paying}
         onCancel={() => { if (!paying) setPendingPayment(null); }}
         onConfirm={() => { if (pendingPayment) void payStatement(pendingPayment); }}

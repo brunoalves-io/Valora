@@ -82,7 +82,7 @@ export function AppUpdateGate({ children }: { children: ReactNode }) {
               disabled={installing}
               aria-busy={installing || undefined}
             >
-              {installing ? "Preparando atualização..." : "Atualizar Valora"}
+              {installing ? "Preparando atualização…" : "Atualizar Valora"}
             </button>
           </>
         }

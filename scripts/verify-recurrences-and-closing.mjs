@@ -664,7 +664,7 @@ try {
     await edit('Garantia');
     await field('Valor').fill('41');
     await form.getByRole('button', {name: /^Salvar/}).click();
-    await form.getByRole('button', {name: 'Salvando...'}).waitFor();
+    await form.getByRole('button', {name: 'Salvando…'}).waitFor();
     for (const other of [form.getByRole('button', {name: 'Cancelar'}), page.getByRole('button', {name: 'Fechar'}), button('Energia', 'Editar'), more('Garantia')]) assert(await other.isDisabled());
     assert.equal(await more('Energia').isDisabled(), false);
     writing.pass();
@@ -888,7 +888,7 @@ try {
   await page.getByText(`A conciliação foi interrompida após 0 itens, em “Aluguel antigo”. ${relationChanged}`).waitFor();
   await relation(central, 'both');
   await page.getByRole('button', {name: 'Confirmar 1 item'}).click();
-  await page.getByText('1 movimentação conciliada com sucesso.').waitFor();
+  await page.getByText('1 movimentação conciliada.').waitFor();
   await relation(central, 'customer');
   await classify('tax');
   await page.getByRole('button', {name: 'Salvar 1 categoria'}).click();
@@ -1247,7 +1247,7 @@ try {
   await newcomer.getByText('Nenhuma conta ativa nesta empresa').waitFor();
   broken = asked => reading(asked) ? refused : undefined;
   await newcomer.getByRole('button', {name: 'Tentar novamente'}).click();
-  await newcomer.getByText('Não foi possível montar a visão executiva').waitFor();
+  await newcomer.getByText('Não foi possível carregar o Início').waitFor();
   broken = () => undefined;
   passed('empresa ainda sem nada: uma falha ao ler de novo não aparece como “Nenhuma conta ativa”');
 

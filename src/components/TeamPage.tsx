@@ -15,6 +15,7 @@ import {
   plural,
   RowActions,
   SAVED_UNREAD,
+  useFormFocus,
 } from "./ui";
 import { dropSecondClick } from "./ui/dropSecondClick";
 
@@ -60,6 +61,7 @@ export function TeamPage() {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [showInvite, setShowInvite] = useState(false);
+  useFormFocus(showInvite && "new");
   const [removingMemberId, setRemovingMemberId] = useState<string | null>(null);
   const [pendingMemberRemoval, setPendingMemberRemoval] = useState<TeamMember | null>(null);
   const [error, setError] = useState("");
@@ -180,7 +182,7 @@ export function TeamPage() {
     }
 
     setMembers((current) => current.map((row) => (row.user_id === member.user_id ? { ...row, role: nextRole } : row)));
-    setSuccess("Permissão atualizada.");
+    setSuccess("Papel atualizado.");
     if (member.user_id !== user?.id) return load({ quiet: true, saved: true });
 
     // Changing one's own role can take this list away. The role is read first, and the effect above
@@ -188,7 +190,7 @@ export function TeamPage() {
     try {
       await refreshCompanies();
     } catch {
-      setSuccess("Permissão atualizada. A tela pode demorar um pouco para mostrar a mudança.");
+      setSuccess("Papel atualizado. A tela pode demorar um pouco para mostrar a mudança.");
     }
   }
 
@@ -328,7 +330,7 @@ export function TeamPage() {
           <div className="form-actions">
             <button type="button" className="ghost" onClick={() => setShowInvite(false)} disabled={busy}>Cancelar</button>
             <button className="primary" disabled={busy} aria-busy={busy || undefined}>
-              {busy ? "Convidando..." : "Criar convite"}
+              {busy ? "Convidando…" : "Criar convite"}
             </button>
           </div>
         </form>
@@ -348,7 +350,7 @@ export function TeamPage() {
               title="Membros"
               description={[
                 plural(totals.total, "pessoa com acesso", "pessoas com acesso"),
-                plural(totals.admins, "gestor", "gestores"),
+                plural(totals.admins, "pessoa com gestão", "pessoas com gestão"),
                 plural(totals.viewers, "visualizador", "visualizadores"),
               ].join(", ")}
             />

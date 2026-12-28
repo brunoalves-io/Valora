@@ -4,6 +4,7 @@ export * from "./controls";
 export * from "./Dialog";
 export * from "./feedback";
 export * from "./format";
+export * from "./formFocus";
 export * from "./layout";
 export * from "./RowActions";
 export * from "./statement";

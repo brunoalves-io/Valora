@@ -202,7 +202,11 @@ async function ensurePluggyScript() {
     script.async = true;
     script.dataset.valoraPluggy = "true";
     script.onload = () => resolve();
-    script.onerror = () => reject(new Error("SCRIPT_LOAD_FAILED"));
+    script.onerror = () => {
+      // Left in the page, it would keep the next try waiting for it forever.
+      script.remove();
+      reject(new Error("SCRIPT_LOAD_FAILED"));
+    };
     document.head.appendChild(script);
   });
 
@@ -463,7 +467,7 @@ export function BankConnectionsPage() {
           throw new Error(
             openError instanceof Error
               ? openError.message
-              : "Não foi possível abrir a autorização no navegador.",
+              : "Não foi possível abrir a autorização no navegador. Tente conectar de novo.",
           );
         }
       }
@@ -484,7 +488,7 @@ export function BankConnectionsPage() {
             setError(
               openError instanceof Error
                 ? openError.message
-                : "Não foi possível abrir a autorização bancária no navegador.",
+                : "Não foi possível abrir a autorização bancária no navegador. Tente conectar de novo.",
             );
           }
         },
@@ -492,7 +496,7 @@ export function BankConnectionsPage() {
           const connectedItemId = item?.id || itemId;
           if (!connectedItemId) {
             setConnecting(false);
-            setError("A instituição confirmou o acesso, mas não retornou a identificação da conexão.");
+            setError("O banco autorizou o acesso, mas a conexão não foi concluída. Tente conectar de novo.");
             return;
           }
 
@@ -500,7 +504,7 @@ export function BankConnectionsPage() {
         },
         onError: ({ message }) => {
           setConnecting(false);
-          setError(message || "A conexão bancária não foi concluída.");
+          setError(message || "A conexão bancária não foi concluída. Tente conectar de novo.");
         },
         onClose: () => {
           setConnecting(false);
@@ -566,7 +570,7 @@ export function BankConnectionsPage() {
       .eq("company_id", activeCompany.id);
 
     if (updateError) {
-      setError("Não foi possível vincular esta conta bancária ao Valora.");
+      setError("Não foi possível vincular esta conta bancária ao Valora. Verifique sua internet e tente de novo.");
       setLinkingId("");
       return;
     }
@@ -605,7 +609,7 @@ export function BankConnectionsPage() {
               aria-busy={connecting}
             >
               {!connecting && <span className="button-plus" aria-hidden="true">+</span>}
-              {connecting ? "Abrindo conexão..." : "Conectar banco"}
+              {connecting ? "Abrindo conexão…" : "Conectar banco"}
             </button>
           )
         }
@@ -741,7 +745,7 @@ export function BankConnectionsPage() {
                       className={`badge badge--${syncing ? "info" : statusTone[connection.status]} bank-status ${connection.status}`}
                       role="status"
                     >
-                      {syncing ? "Sincronizando..." : statusLabel(connection.status)}
+                      {syncing ? "Sincronizando…" : statusLabel(connection.status)}
                     </span>
                   </div>
                   <p>
@@ -782,7 +786,7 @@ export function BankConnectionsPage() {
                       aria-busy={syncing}
                     >
                       {!syncing && <InterfaceIcon name="sync" />}
-                      {syncing ? "Sincronizando..." : "Sincronizar"}
+                      {syncing ? "Sincronizando…" : "Sincronizar"}
                     </button>
                   </div>
                 )}

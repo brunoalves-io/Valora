@@ -7,7 +7,7 @@ Alterações anteriores de Conexões bancárias e ConfirmDialog preservadas.
 ## Organização e mensagens
 
 O painel mantém conta e origem em duas áreas, agora com alinhamento dos títulos,
-controles de pelo menos 44 px e marcadores discretos das quatro etapas. O separador
+botões do cabeçalho de 40 px, os demais controles de 44 px e marcadores discretos das quatro etapas. O separador
 “OU” foi removido; radios nativos e seus handlers foram preservados. Ação de
 carregamento e vínculo usam superfícies neutras, evitando repetição de verde.
 O painel de preparação tem limite de 1800 px; abaixo de 1200 px as áreas empilham,
@@ -39,7 +39,7 @@ Nenhuma dependência foi adicionada.
 - 14 viewports: 1920×1080, 3440×1440, 1440×900, 1280×800, 1000×680 (mínimo Tauri),
   1536×864, 1280×720, 960×540, 2752×1152, 2293×960, 1720×720, 800×500, 640×400,
   480×270. Sem overflow horizontal da página; radios, seletores e botões com alvos
-  de pelo menos 44 px. Inclui reflow equivalente às escalas solicitadas.
+  de pelo menos 44 px (40 px no cabeçalho). Inclui reflow equivalente às escalas solicitadas.
 - Contrastes amostrados: descrições ≥6,03:1; ícones essenciais ≥6,03:1;
   bordas das opções ≥3,25:1; foco das opções ≥12,02:1.
 - Capturas Full HD, ultrawide, janela reduzida e estado vazio inspecionadas.

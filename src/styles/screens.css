@@ -78,7 +78,9 @@
 .alert-row-amount { color: var(--valora-text-strong); font-size: var(--valora-text-lead); line-height: 1.5; }
 .alert-row-actions { display: flex; flex-wrap: wrap; grid-column: 2 / -1; align-items: center; justify-content: flex-end; gap: var(--valora-space-1); }
 .alert-row-actions > .ghost { min-height: 2.25rem; margin-inline-start: var(--valora-space-2); }
-.alert-row.is-dismissed :is(.alert-row-copy, .alert-row-icon, .alert-row-amount) { opacity: .72; }
+/* A colour, not transparency: faded, the date and the word "Crítico" would be too weak to read. */
+.alert-row.is-dismissed :is(h2, p, .alert-row-icon, .alert-row-amount) { color: var(--valora-muted); }
+@media (max-width: 720px) { .alert-row-amount { grid-column: 2; justify-self: start; } }
 @media (min-width: 1180px) {
   .alert-row { grid-template-columns: 1.375rem minmax(0, 1fr) minmax(7rem, auto) auto; align-items: center; }
   .alert-row-icon { align-self: start; }
@@ -128,7 +130,7 @@
 .agenda-list > li:first-child { border-block-start: 0; }
 .agenda-list time { min-width: 4.25rem; color: var(--valora-muted); font-variant-numeric: tabular-nums; }
 .agenda-list div { display: grid; min-width: 0; }
-.agenda-list strong { overflow: hidden; color: var(--valora-text-strong); font-weight: var(--valora-weight-medium); text-overflow: ellipsis; white-space: nowrap; }
+.agenda-list strong { color: var(--valora-text-strong); font-weight: var(--valora-weight-medium); overflow-wrap: anywhere; }
 .agenda-list small { color: var(--valora-muted); font-size: var(--valora-text-small); }
 .agenda-list .amount { font-weight: var(--valora-weight-semibold); }
 @media (max-width: 1400px) { .dash-cash { grid-template-columns: minmax(0, 1fr); } }

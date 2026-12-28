@@ -416,7 +416,7 @@ export function CategorizationRulesDialog({
               aria-busy={saving || undefined}
             >
               {saving
-                ? "Salvando..."
+                ? "Salvando…"
                 : editingId
                   ? "Salvar alterações"
                   : "Criar regra"}

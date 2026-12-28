@@ -1055,10 +1055,11 @@ const scenarios = {
       }
       // The row goes when the database says so, without waiting for the list to be read again.
       const reading = app.hold(`GET ${rows}`);
-      const shown = await page.locator('.row-more > button').evaluateAll(all => all.map(node => /de (Alfa|Beta|Gama)/.exec(node.ariaLabel)[1]));
-      const next = shown[shown.indexOf('Beta') + 1] ?? 'Gama';
       await more(`Beta${detail}`).click();
       await option('Excluir').click();
+      // Read only now: the row that was turned off has gone to its new place.
+      const shown = await page.locator('.row-more > button').evaluateAll(all => all.map(node => /de (Alfa|Beta|Gama)/.exec(node.ariaLabel)[1]));
+      const next = shown[shown.indexOf('Beta') + 1] ?? 'Gama';
       await dialog.getByRole('button', { name: /^Excluir/ }).click();
       await dialog.waitFor({ state: 'detached' });
       assert.equal(await more(`Beta${detail}`).count(), 0, `${list}: the deleted row waits for the list`);
@@ -1902,7 +1903,7 @@ const scenarios = {
     await link.scrollIntoViewIfNeeded();
     app.failing.add('PATCH bank_connection_accounts');
     await link.selectOption('Conta operacional');
-    await said('Não foi possível vincular esta conta bancária ao Valora.');
+    await said('Não foi possível vincular esta conta bancária ao Valora. Verifique sua internet e tente de novo.');
     await inSight();
 
     await app.go('Fechamento mensal');
@@ -1972,7 +1973,7 @@ const scenarios = {
     await said('A importação foi interrompida. 1 lançamento já entrou e aparece como “Já existe nesta conta”.');
     assert.deepEqual(app.writes(), []);
     await press('Importar 36 lançamentos');
-    await dialog.getByText('36 lançamentos importados com sucesso.').waitFor();
+    await dialog.getByText('36 lançamentos importados.').waitFor();
     await said();
     assert.deepEqual([app.writes(), company.entries.map(({ amount }) => amount).sort()], [['POST transactions'], Array.from({ length: 40 }, (_, index) => index + 10)]);
 
@@ -2147,7 +2148,7 @@ const scenarios = {
     app.failing.clear();
     app.failing.add('DELETE transaction-attachments');
     await erase();
-    await said('O lançamento foi excluído, mas não foi possível apagar os arquivos anexados a ele.');
+    await said('O lançamento foi excluído, mas não foi possível apagar os arquivos anexados a ele. Eles não aparecem mais no Valora.');
     assert.deepEqual([app.writes(), app.companies[0].entries], [['DELETE transactions'], []]);
   },
 
@@ -2925,7 +2926,7 @@ const scenarios = {
     await form.getByLabel('Desconto').fill('10');
     await item('0,5', '0,001.500');
     await save();
-    await said('Confira a descrição, quantidade e valor de todos os itens.');
+    await said('Confira o valor unitário do item 1.');
     await item('0,5', '79,99');
     await form.locator('.sum-total').filter({ hasText: 'R$\u00a030,00' }).waitFor();
     await save();
@@ -3137,7 +3138,7 @@ const scenarios = {
     await start('Importar 2 lançamentos').waitFor();
     company.accounts.find(({ name }) => name === 'Caixa').active = false;
     await start('Importar 2 lançamentos').click();
-    await dialog.getByText('2 lançamentos importados com sucesso.').waitFor();
+    await dialog.getByText('2 lançamentos importados.').waitFor();
     assert.deepEqual(company.entries.map(({ description, amount, account_id }) => [description, amount, account_id]), [['Café', 7, 'Caixa'], ['Café', 7, 'Caixa'], ['Aluguel', 1500, 'Caixa']]);
 
     // The account was turned off meanwhile: another one has to be chosen.
@@ -3261,7 +3262,7 @@ const scenarios = {
     await give(...sales);
     await oneSide.waitFor();
     await dialog.getByRole('button', { name: 'Importar 2 lançamentos' }).click();
-    await dialog.getByText('2 lançamentos importados com sucesso.').waitFor();
+    await dialog.getByText('2 lançamentos importados.').waitFor();
     // Done, there is nothing more to look at before it.
     assert.equal(await oneSide.count(), 0);
     // What the window says of each file comes once, when its lines were checked, and nothing comes back of the one before.
@@ -3275,7 +3276,7 @@ const scenarios = {
     });
     await give(...month);
     await heard(`2 lançamentos encontrados. ${left}`);
-    assert.deepEqual(await changes.jsonValue(), ['2 lançamentos importados com sucesso.', `2 lançamentos encontrados. ${left}`]);
+    assert.deepEqual(await changes.jsonValue(), ['2 lançamentos importados.', `2 lançamentos encontrados. ${left}`]);
     await give(...sales);
     await heard('2 lançamentos encontrados, 2 já existem nesta conta.');
     assert.deepEqual((await changes.jsonValue()).slice(2).filter(text => text.includes('encontrados')).map(text => text.split(' | ')[0].trim()), ['2 lançamentos encontrados, 2 já existem nesta conta.']);
@@ -3283,7 +3284,7 @@ const scenarios = {
     await app.metric('Saídas', '90,00');
     assert.equal(await oneSide.count(), 0);
     await dialog.getByRole('button', { name: 'Importar 2 lançamentos' }).click();
-    await dialog.getByText('2 lançamentos importados com sucesso.').waitFor();
+    await dialog.getByText('2 lançamentos importados.').waitFor();
     assert.deepEqual(company.entries.map(({ description, type, amount }) => [description, type, amount]), [['Venda', 'income', 300], ['Venda da loja', 'income', 80], ['Pix da Ana', 'income', 50], ['Luz', 'expense', 90]]);
   },
 
@@ -3302,7 +3303,7 @@ const scenarios = {
     const dialog = page.getByRole('dialog', { name: 'Criar lançamento com IA' });
     await dialog.getByLabel('O que aconteceu?').fill('Um terço da internet');
     await dialog.getByRole('button', { name: 'Preparar lançamento' }).click();
-    const create = dialog.getByRole('button', { name: /^(Criar lançamento|Criando\.\.\.)$/ });
+    const create = dialog.getByRole('button', { name: /^(Criar lançamento|Criando…)$/ });
     await create.waitFor();
     const shown = () => dialog.getByLabel('Categoria').evaluate(select => select.selectedOptions[0].text);
     // Another type and back, with what goes with each one.
@@ -3890,7 +3891,7 @@ const scenarios = {
     assert.equal(await choice.evaluate(select => select.selectedOptions[0].text), 'Sem categoria');
     app.failing.add('GET bank_reconciliations');
     await page.getByRole('button', { name: 'Confirmar 1 item' }).click();
-    await page.getByText('1 movimentação conciliada com sucesso.').waitFor();
+    await page.getByText('1 movimentação conciliada.').waitFor();
     await said(UNREAD);
     assert.deepEqual(sent, [['manual', null, null]]);
   },
@@ -3926,7 +3927,7 @@ const scenarios = {
     await file(['ENEL', -150], ['MERCADO', -80], ['PADARIA', -20]);
     await category_('ENEL').selectOption('');
     await page.getByLabel('O que fazer com PADARIA').selectOption('__skip__');
-    await press('Confirmar 2 itens', '2 movimentações conciliadas com sucesso.');
+    await press('Confirmar 2 itens', '2 movimentações conciliadas.');
     assert.deepEqual([await lines(), await confirm.textContent(), saved()], [
       [['ENEL', 'Sem categoria'], ['MERCADO', 'Sem categoria'], ['PADARIA', 'Sem categoria', 'Ignorar movimentação']], 'Tudo conciliado', [['ENEL', null], ['MERCADO', null]],
     ]);
@@ -3937,16 +3938,16 @@ const scenarios = {
     await page.getByLabel('O que fazer com AÇOUGUE').selectOption('__skip__');
     app.failing.add('GET bank_reconciliations');
     app.failing.add('GET transactions');
-    await press('Confirmar 1 item', '1 movimentação conciliada com sucesso.');
+    await press('Confirmar 1 item', '1 movimentação conciliada.');
     await said(UNREAD);
     app.failing.clear();
     assert.deepEqual((await lines()).map(([, name]) => name), ['Multas', 'Sem categoria']);
-    await press('Confirmar 1 item', '1 movimentação conciliada com sucesso.');
+    await press('Confirmar 1 item', '1 movimentação conciliada.');
     assert.deepEqual(saved(), [['ENEL', null], ['MERCADO', null], ['ENEL DEZEMBRO', 'Multas']]);
     // Saved, it is not a choice any more: changed in Lançamentos after that, it stays as it was changed there.
     company.entries.at(-1).category_id = 'Casa';
     await page.getByLabel('O que fazer com AÇOUGUE').selectOption('__new__');
-    await press('Confirmar 1 item', '1 movimentação conciliada com sucesso.');
+    await press('Confirmar 1 item', '1 movimentação conciliada.');
     assert.deepEqual([(await lines()).map(([, name]) => name), await confirm.textContent(), saved().slice(2)], [['Casa', 'Sem categoria'], 'Tudo conciliado', [['ENEL DEZEMBRO', 'Casa'], ['AÇOUGUE', null]]]);
 
     // Refused with a category that was turned off meanwhile, a line stops offering it, and the ones after it go on.
@@ -3956,7 +3957,7 @@ const scenarios = {
     await confirm.click();
     await said('A conciliação foi interrompida após 1 item, em “PAPELARIA”. A categoria usada aqui está inativa, foi excluída ou não aceita este tipo. Use outra ou reative o cadastro.');
     await app.answered();
-    await press('Confirmar 2 itens', '2 movimentações conciliadas com sucesso.');
+    await press('Confirmar 2 itens', '2 movimentações conciliadas.');
     assert.deepEqual(saved().slice(4), [['FARMÁCIA', null], ['PAPELARIA', null], ['CORREIO', null]]);
     // Nor when it was deleted, and only the category of a line was being changed.
     await category_('CORREIO').selectOption('Viagem');
@@ -3977,7 +3978,7 @@ const scenarios = {
     await said('A conciliação foi interrompida após 0 itens, em “ACADEMIA”. O lançamento escolhido mudou, foi excluído ou já foi conciliado. Confira a linha e tente de novo.');
     await app.answered();
     assert.deepEqual((await lines())[0], ['ACADEMIA', 'Sem categoria', 'Criar novo lançamento']);
-    await press('Confirmar 2 itens', '2 movimentações conciliadas com sucesso.');
+    await press('Confirmar 2 itens', '2 movimentações conciliadas.');
 
     // Of an entry that is not here any more, the category is not known: none is saved over it.
     await file(['ENEL', -150], ['GÁS', -70]);
@@ -3985,7 +3986,7 @@ const scenarios = {
     await file(['ENEL', -150], ['GÁS', -70]);
     await page.getByRole('row').filter({ hasText: 'ENEL' }).getByText('Veja em Lançamentos').waitFor();
     app.writes();
-    await press('Confirmar 1 item', '1 movimentação conciliada com sucesso.');
+    await press('Confirmar 1 item', '1 movimentação conciliada.');
     assert.deepEqual([app.writes(), saved()[0]], [['reconcile_bank_statement_entry_v3'], ['ENEL', 'Multas']]);
   },
 
@@ -4004,13 +4005,13 @@ const scenarios = {
     const month = [['Tarifa', -10, '0'], ['Pix da Ana', 400, '0'], ['Tarifa', -10, '0'], ['Tarifa', -10, '0'], ['Internet', -80, '0'], ['Aluguel', -900, '77'], ['Juros', -5, '88'], ['Juros', -5, '88']];
     await file(...month);
     await confirm.filter({ hasText: 'Confirmar 8 itens' }).click();
-    await page.getByText('8 movimentações conciliadas com sucesso.').waitFor();
+    await page.getByText('8 movimentações conciliadas.').waitFor();
     assert.deepEqual(company.entries.map(({ description, amount }) => [description, amount]), month.map(([text, amount]) => [text, Math.abs(amount)]));
 
     // In the statement of another time, the ones already reconciled are known, and the new ones are not taken for them.
     await file(['Pix do Bruno', 60, '0'], ...month, ['Telefone', -80, '0', day(-1)]);
     await confirm.filter({ hasText: 'Confirmar 2 itens' }).click();
-    await page.getByText('2 movimentações conciliadas com sucesso.').waitFor();
+    await page.getByText('2 movimentações conciliadas.').waitFor();
     assert.deepEqual(company.entries.slice(8).map(({ description, due_date }) => [description, due_date]), [['Pix do Bruno', TODAY], ['Telefone', day(-1)]]);
     await file(['Telefone', -80, '0', day(-1)], ['Aluguel', -900, '77']);
     await confirm.filter({ hasText: 'Tudo conciliado' }).waitFor();
@@ -4029,7 +4030,7 @@ const scenarios = {
     // Only zeros are a number of many too, even when no other was seen.
     await file(['Taxa', -7, '000']);
     await confirm.filter({ hasText: 'Confirmar 1 item' }).click();
-    await page.getByText('1 movimentação conciliada com sucesso.').waitFor();
+    await page.getByText('1 movimentação conciliada.').waitFor();
     await file(['Taxa', -7, '000']);
     await confirm.filter({ hasText: 'Tudo conciliado' }).waitFor();
     await file(['Taxa', -7, '000', day(-3)]);
@@ -4062,7 +4063,7 @@ const scenarios = {
 
     // In the Open Finance the bank may correct the amount of one that is already here.
     await read();
-    await save('Confirmar 1 item', '1 movimentação conciliada com sucesso.');
+    await save('Confirmar 1 item', '1 movimentação conciliada.');
     company.tables.bank_connection_transactions[0].amount = 162.35;
     await read();
     await page.getByRole('row').filter({ hasText: '162,35' }).waitFor();
@@ -4070,12 +4071,12 @@ const scenarios = {
 
     // In a file without the numbers of the bank, a new line has the place of the one that was there.
     await read([['Pix da Ana', 100], ['Transferência', -890]]);
-    await save('Confirmar 2 itens', '2 movimentações conciliadas com sucesso.');
+    await save('Confirmar 2 itens', '2 movimentações conciliadas.');
     await read([['Pix da Ana', 100], ['Transferência', -890]]);
     await confirm.filter({ hasText: 'Tudo conciliado' }).waitFor();
     await read([['Pix do Bruno', 100], ['Pix da Ana', 100]]);
     assert.deepEqual(await situations(), [['Pix do Bruno', 'A criar'], ['Pix da Ana', 'Duplicidade?']]);
-    await save('Confirmar 1 item', '1 movimentação conciliada com sucesso.');
+    await save('Confirmar 1 item', '1 movimentação conciliada.');
     assert.deepEqual(company.entries.map(({ description, amount }) => [description, amount]), [['MERCADO', 150], ['Pix da Ana', 100], ['Transferência', 890], ['Pix do Bruno', 100]]);
 
     // Up to the version 1.0.49 the letters with an accent of these files were lost.
@@ -4262,7 +4263,7 @@ const scenarios = {
       app.failing.add(name).add('list_company_alerts');
       const slow = app.hold('refresh_company_alerts');
       await app.page.reload();
-      await app.page.getByText('Não foi possível montar a visão executiva').waitFor();
+      await app.page.getByText('Não foi possível carregar o Início').waitFor();
       slow.release();
       await app.page.waitForTimeout(200);
       app.failing.clear();

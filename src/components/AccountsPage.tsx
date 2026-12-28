@@ -16,7 +16,10 @@ import {
   RowActions,
   RowMenu,
   SAVED_UNREAD,
+  useFormFocus,
+  refuseField,
 } from "./ui";
+import { innermostPlace } from "./ui/rowFocus";
 import { useCompany } from "../contexts/CompanyContext";
 import { activeFirst } from "../lib/listOrder";
 import { parseMoney } from "../lib/money";
@@ -59,6 +62,7 @@ export function AccountsPage() {
   const [showForm, setShowForm] = useState(false);
   const [saving, setSaving] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
+  useFormFocus(showForm && (editingId ?? "new"));
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<Account | null>(null);
   const [selectedAccountId, setSelectedAccountId] = useState<string | null>(null);
@@ -159,6 +163,12 @@ export function AccountsPage() {
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
+  /** The list and the statement take each other's place, and the button that was pressed leaves with one of them. */
+  function showStatement(accountId: string | null) {
+    innermostPlace()?.focus({ preventScroll: true });
+    setSelectedAccountId(accountId);
+  }
+
   function editAccount(account: Account) {
     setEditingId(account.id);
     setForm({
@@ -184,6 +194,7 @@ export function AccountsPage() {
     const openingBalance = parseMoney(form.opening_balance);
     if (!Number.isFinite(openingBalance)) {
       setFormError("Informe um saldo inicial válido.");
+      refuseField(event.currentTarget as HTMLElement, "balance");
       return;
     }
 
@@ -282,7 +293,7 @@ export function AccountsPage() {
         account={selectedAccount}
         transactions={transactions}
         currentBalance={balances.get(selectedAccount.id) ?? Number(selectedAccount.opening_balance ?? 0)}
-        onBack={() => setSelectedAccountId(null)}
+        onBack={() => showStatement(null)}
       />
     );
   }
@@ -312,6 +323,7 @@ export function AccountsPage() {
       {!loading && accounts.length > 0 && (
         <MetricStrip label="Saldo das contas">
           <Metric
+            lead
             label="Saldo consolidado das contas ativas"
             value={money.format(totalBalance)}
             tone={totalBalance < 0 ? "negative" : "neutral"}
@@ -351,7 +363,7 @@ export function AccountsPage() {
                 Saldo inicial
                 <span className="input-group">
                   <span aria-hidden="true">R$</span>
-                  <input value={form.opening_balance} onChange={(event) => setForm({ ...form, opening_balance: event.target.value })} placeholder="0,00" inputMode="decimal" />
+                  <input data-field="balance" value={form.opening_balance} onChange={(event) => setForm({ ...form, opening_balance: event.target.value })} placeholder="0,00" inputMode="decimal" />
                 </span>
               </label>
             </div>
@@ -360,7 +372,7 @@ export function AccountsPage() {
           <div className="form-actions">
             <button type="button" className="ghost" onClick={resetForm} disabled={saving}>Cancelar</button>
             <button className="primary" disabled={saving} aria-busy={saving || undefined}>
-              {saving ? "Salvando..." : editingId ? "Salvar alterações" : "Salvar conta"}
+              {saving ? "Salvando…" : editingId ? "Salvar alterações" : "Salvar conta"}
             </button>
           </div>
         </form>
@@ -408,7 +420,7 @@ export function AccountsPage() {
                           <button
                             type="button"
                             className="table-action read-action"
-                            onClick={() => setSelectedAccountId(account.id)}
+                            onClick={() => showStatement(account.id)}
                           >
                             Extrato
                           </button>

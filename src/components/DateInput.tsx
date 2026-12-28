@@ -194,6 +194,7 @@ export function DateInput({
 }: DateInputProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
+  const focusServed = useRef(0);
   /** Whether the person is in the field already, or on the way there with the mouse. */
   const within = useRef(false);
 
@@ -353,12 +354,15 @@ export function DateInput({
     };
   }, [open]);
 
-  // Move focus to the roving day (or month) after it renders.
+  // Move focus to the roving day (or month) after it renders. The arrows beside the title keep it while they can be pressed.
   useEffect(() => {
     if (!open) return;
+    const asked = focusServed.current !== focusRequest;
+    focusServed.current = focusRequest;
+    if (!asked && document.activeElement?.matches(".date-picker-nav:not(:disabled)")) return;
     const selector = mode === "days" ? `[data-date="${cursorIso}"]` : `[data-month="${monthFocus}"]`;
     popoverRef.current?.querySelector<HTMLElement>(selector)?.focus({ preventScroll: true });
-  }, [open, mode, focusRequest, cursorIso, monthFocus]);
+  }, [open, mode, focusRequest, cursorIso, monthFocus, monthYear]);
 
   const handleClick = (event: MouseEvent<HTMLInputElement>) => {
     onClick?.(event);
@@ -596,6 +600,7 @@ export function DateInput({
         if (next && next !== inputRef.current && !popoverRef.current?.contains(next)) closePicker(false);
       }}
     >
+      <span className="visually-hidden" aria-live="polite">{title}</span>
       <div className="date-picker-header">
         <button
           type="button"

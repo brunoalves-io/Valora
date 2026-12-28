@@ -8,7 +8,7 @@ import { EntryHeading, EntryLayout } from "./EntryLayout";
 import { InterfaceIcon } from "./InterfaceIcon";
 import { SplashScreen } from "./SplashScreen";
 import { StatusIcon } from "./StatusIcon";
-import { money, Notice } from "./ui";
+import { money, Notice, refuseField } from "./ui";
 
 const steps = ["Empresa", "Primeira conta", "Revisão"];
 
@@ -120,6 +120,7 @@ export function CompanyGate({ children }: { children: ReactNode }) {
     const taxLength = digits(companyForm.tax_id).length;
     if (companyForm.tax_id.trim() && taxLength !== 11 && taxLength !== 14) {
       setError("O CPF/CNPJ deve ter 11 ou 14 dígitos.");
+      refuseField(event.currentTarget as HTMLElement, "tax");
       return;
     }
 
@@ -138,6 +139,7 @@ export function CompanyGate({ children }: { children: ReactNode }) {
     const openingBalance = parseMoney(accountForm.opening_balance);
     if (!Number.isFinite(openingBalance)) {
       setError("Informe um saldo inicial válido.");
+      refuseField(event.currentTarget as HTMLElement, "balance");
       return;
     }
 
@@ -282,7 +284,7 @@ export function CompanyGate({ children }: { children: ReactNode }) {
           </Notice>
           {/* Never disabled: the focus would be lost, and the next Tab would skip to leaving. */}
           <button type="button" className="primary" onClick={() => void tryAgain()} aria-busy={busy}>
-            {busy ? "Tentando de novo..." : "Tentar de novo"}
+            {busy ? "Tentando novamente…" : "Tentar novamente"}
           </button>
           {otherAccount}
         </div>
@@ -385,6 +387,7 @@ export function CompanyGate({ children }: { children: ReactNode }) {
             <label className="col-6">
               CPF ou CNPJ
               <input
+                data-field="tax"
                 value={companyForm.tax_id}
                 onChange={(event) =>
                   setCompanyForm({
@@ -479,6 +482,7 @@ export function CompanyGate({ children }: { children: ReactNode }) {
               <span className="input-group">
                 <span aria-hidden="true">R$</span>
                 <input
+                  data-field="balance"
                   value={accountForm.opening_balance}
                   onChange={(event) =>
                     setAccountForm({
@@ -562,7 +566,7 @@ export function CompanyGate({ children }: { children: ReactNode }) {
               disabled={busy}
               aria-busy={busy}
             >
-              {busy ? "Preparando sua empresa..." : "Entrar no Valora"}
+              {busy ? "Preparando sua empresa…" : "Entrar no Valora"}
             </button>
           </div>
         </div>

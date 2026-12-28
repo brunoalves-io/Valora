@@ -89,7 +89,7 @@ async function verifyBankConnections({page, nav, assert, dir, results}) {
   await select.selectOption('33333333-3333-4333-8333-333333333333');
   await linked.getByText('Vinculada ao Valora',{exact:true}).waitFor();
   await institution.getByRole('button',{name:'Sincronizar',exact:true}).click();
-  await institution.locator('.bank-status').getByText('Sincronizando...', {exact:true}).waitFor();
+  await institution.locator('.bank-status').getByText('Sincronizando…', {exact:true}).waitFor();
   await page.getByText(/Banco Exemplo sincronizado:/).waitFor();
   await institution.getByRole('button',{name:'Atualizar acesso',exact:true}).click();
   await page.getByRole('alert').getByText(/Autorização simulada/).waitFor();

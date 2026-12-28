@@ -242,7 +242,7 @@ export function Dashboard({
         financialResult.error?.message ||
           planningResult.error?.message ||
           pendingResult.error?.message ||
-          "Não foi possível montar o painel executivo.",
+          "Não foi possível carregar o Início. Verifique sua internet e tente de novo.",
       );
       loaded.current = false;
     } else {
@@ -459,11 +459,11 @@ export function Dashboard({
       />
 
       {waiting ? (
-        <LoadingState label="Montando a visão executiva" shape="page" rows={7} />
+        <LoadingState label="Montando o Início" shape="page" rows={7} />
       ) : loadFailed || (error && nothingYet) ? (
         <section className="panel">
           <LoadErrorState
-            title="Não foi possível montar a visão executiva"
+            title="Não foi possível carregar o Início"
             message={error}
             onRetry={() => {
               void load();

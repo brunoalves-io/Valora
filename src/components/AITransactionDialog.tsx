@@ -1,7 +1,7 @@
 // TSX · AITransactionDialog.tsx · describe a transaction, review it, then create it · React
 import { useEffect, useMemo, useRef, useState } from "react";
 import { DateInput } from "./DateInput";
-import { Badge, Dialog, Flow, Notice, Segmented, type BadgeTone } from "./ui";
+import { Badge, Dialog, Flow, Notice, refuseField, Segmented, type BadgeTone } from "./ui";
 import { inCents, parseMoney } from "../lib/money";
 import { supabase } from "../lib/supabase";
 
@@ -236,7 +236,7 @@ export function AITransactionDialog({
     });
   }
 
-  async function createTransaction() {
+  async function createTransaction(dialog: HTMLElement | null) {
     if (!supabase || !draft || !canManage || saving) return;
 
     const amount = parseAmount(amountText);
@@ -248,16 +248,19 @@ export function AITransactionDialog({
 
     if (!draft.description.trim()) {
       setError("Informe uma descrição.");
+      if (dialog) refuseField(dialog, "description");
       return;
     }
 
     if (!amount) {
       setError("Informe um valor válido.");
+      if (dialog) refuseField(dialog, "amount");
       return;
     }
 
     if (!/^\d{4}-\d{2}-\d{2}$/.test(draft.due_date) || draft.due_date < "1900") {
       setError("Informe uma data válida.");
+      if (dialog) refuseField(dialog, "date");
       return;
     }
 
@@ -314,11 +317,11 @@ export function AITransactionDialog({
             <button
               type="button"
               className="primary"
-              onClick={() => void createTransaction()}
+              onClick={(event) => void createTransaction(event.currentTarget.closest<HTMLElement>('[aria-modal="true"]'))}
               disabled={!canManage || working}
               aria-busy={saving || undefined}
             >
-              {saving ? "Criando..." : "Criar lançamento"}
+              {saving ? "Criando…" : "Criar lançamento"}
             </button>
           ) : (
             <button
@@ -328,7 +331,7 @@ export function AITransactionDialog({
               disabled={working || !text.trim()}
               aria-busy={analyzing || undefined}
             >
-              {analyzing ? "Analisando..." : "Preparar lançamento"}
+              {analyzing ? "Analisando…" : "Preparar lançamento"}
             </button>
           )}
         </>
@@ -366,7 +369,7 @@ export function AITransactionDialog({
               disabled={working || !text.trim()}
               aria-busy={analyzing || undefined}
             >
-              {analyzing ? "Analisando..." : "Analisar novamente"}
+              {analyzing ? "Analisando…" : "Analisar novamente"}
             </button>
           )}
         </div>
@@ -420,6 +423,7 @@ export function AITransactionDialog({
             <label className="col-12">
               Descrição
               <input
+                data-field="description"
                 value={draft.description}
                 onChange={(event) =>
                   setDraft({ ...draft, description: event.target.value })
@@ -433,6 +437,7 @@ export function AITransactionDialog({
               <span className="input-group">
                 <span aria-hidden="true">R$</span>
                 <input
+                  data-field="amount"
                   value={amountText}
                   onChange={(event) => setAmountText(event.target.value)}
                   placeholder="0,00"
@@ -444,6 +449,7 @@ export function AITransactionDialog({
             <label className="col-4">
               Data
               <DateInput
+                data-field="date"
                 value={draft.due_date}
                 onChange={(due_date) => setDraft({ ...draft, due_date })}
               />

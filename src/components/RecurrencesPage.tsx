@@ -23,6 +23,8 @@ import {
   RowMenu,
   SAVED_UNREAD,
   Segmented,
+  useFormFocus,
+  refuseField,
 } from "./ui";
 import { useCompany } from "../contexts/CompanyContext";
 import { classification, readLists, type Lists } from "../lib/classification";
@@ -129,6 +131,7 @@ export function RecurrencesPage() {
   const [saving, setSaving] = useState(false);
   // The recurrence of the open form, as the list shows it: what differs from it was changed here.
   const [editing, setEditing] = useState<RecurringRule | null>(null);
+  useFormFocus(showForm && (editing?.id ?? "new"));
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<RecurringRule | null>(null);
   const [syncing, setSyncing] = useState(false);
@@ -376,6 +379,7 @@ export function RecurrencesPage() {
 
     if (!Number.isFinite(amount) || amount <= 0) {
       setFormError("Informe um valor válido.");
+      refuseField(event.currentTarget as HTMLElement, "amount");
       return;
     }
     if (!Number.isInteger(intervalCount) || intervalCount < 1 || intervalCount > 24) {
@@ -384,6 +388,7 @@ export function RecurrencesPage() {
     }
     if (form.end_date && form.end_date < form.start_date) {
       setFormError("A data final não pode ser anterior ao início.");
+      refuseField(event.currentTarget as HTMLElement, "end");
       return;
     }
 
@@ -545,7 +550,7 @@ export function RecurrencesPage() {
               title="Gera os lançamentos previstos para os próximos 90 dias"
             >
               {!syncing && <InterfaceIcon name="sync" />}
-              {syncing ? "Atualizando..." : "Atualizar 90 dias"}
+              {syncing ? "Atualizando…" : "Atualizar 90 dias"}
             </button>
             <button
               type="button"
@@ -632,6 +637,7 @@ export function RecurrencesPage() {
                 <span className="input-group">
                   <span aria-hidden="true">R$</span>
                   <input
+                    data-field="amount"
                     value={form.amount}
                     onChange={(event) => setForm({ ...form, amount: event.target.value })}
                     inputMode="decimal"
@@ -691,6 +697,7 @@ export function RecurrencesPage() {
                 <DateInput
                   key={editing?.id}
                   min={form.start_date}
+                  data-field="end"
                   value={form.end_date}
                   onChange={(end_date) => setForm({ ...form, end_date })}
                 />
@@ -787,7 +794,7 @@ export function RecurrencesPage() {
             </button>
             <button className="primary" disabled={saving || deleted} aria-busy={saving || undefined}>
               {saving
-                ? "Salvando..."
+                ? "Salvando…"
                 : editing
                   ? "Salvar alterações"
                   : "Salvar recorrência"}

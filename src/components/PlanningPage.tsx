@@ -28,6 +28,8 @@ import {
   RowActions,
   RowMenu,
   SAVED_UNREAD,
+  useFormFocus,
+  refuseField,
 } from "./ui";
 
 type BudgetScope = "category" | "cost_center";
@@ -157,6 +159,7 @@ export function PlanningPage() {
 
   const [openForm, setOpenForm] = useState<"budget" | "goal" | null>(null);
   const [editing, setEditing] = useState<{ id: string; label: string } | null>(null);
+  useFormFocus(openForm && `${openForm} ${editing?.id ?? "new"}`);
   const [saved, setSaved] = useState("");
 
   const canConfigure = activeRole !== "viewer";
@@ -499,6 +502,7 @@ export function PlanningPage() {
     const amount = parseMoney(budgetForm.amount);
     if (!budgetForm.targetId || !(amount > 0)) {
       setFormError("Escolha a categoria/centro de custo e informe um orçamento válido.");
+      refuseField(event.currentTarget as HTMLElement, budgetForm.targetId ? "budget" : "target");
       return;
     }
 
@@ -581,6 +585,7 @@ export function PlanningPage() {
     const amount = parseMoney(goalForm.amount);
     if (!(amount > 0)) {
       setFormError("Informe um valor válido para a meta.");
+      refuseField(event.currentTarget as HTMLElement, "goal");
       return;
     }
 
@@ -739,6 +744,7 @@ export function PlanningPage() {
               <label className="col-6">
                 {budgetForm.scope === "category" ? "Categoria" : "Centro de custo"}
                 <select
+                  data-field="target"
                   value={budgetForm.targetId}
                   disabled={Boolean(editing)}
                   onChange={(event) =>
@@ -759,6 +765,7 @@ export function PlanningPage() {
                 <span className="input-group">
                   <span aria-hidden="true">R$</span>
                   <input
+                    data-field="budget"
                     value={budgetForm.amount}
                     onChange={(event) =>
                       setBudgetForm({ ...budgetForm, amount: event.target.value })
@@ -832,6 +839,7 @@ export function PlanningPage() {
                 <span className="input-group">
                   <span aria-hidden="true">R$</span>
                   <input
+                    data-field="goal"
                     value={goalForm.amount}
                     onChange={(event) => setGoalForm({ ...goalForm, amount: event.target.value })}
                     inputMode="decimal"

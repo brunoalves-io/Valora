@@ -530,7 +530,7 @@ export function TransactionOrganizerDialog({
                     disabled={savingTag || !newTag.trim()}
                     aria-busy={savingTag || undefined}
                   >
-                    {savingTag ? "Criando..." : "Criar tag"}
+                    {savingTag ? "Criando…" : "Criar tag"}
                   </button>
                 </div>
               )}
@@ -561,7 +561,7 @@ export function TransactionOrganizerDialog({
                       disabled={uploading}
                       aria-busy={uploading || undefined}
                     >
-                      {uploading ? "Enviando..." : <><InterfaceIcon name="upload" /> Adicionar arquivo</>}
+                      {uploading ? "Enviando…" : <><InterfaceIcon name="upload" /> Adicionar arquivo</>}
                     </button>
                   </>
                 )}
@@ -587,7 +587,7 @@ export function TransactionOrganizerDialog({
                           disabled={downloadingAttachmentId === attachment.id}
                           aria-busy={downloadingAttachmentId === attachment.id || undefined}
                         >
-                          {downloadingAttachmentId === attachment.id ? "Salvando..." : "Baixar"}
+                          {downloadingAttachmentId === attachment.id ? "Salvando…" : "Baixar"}
                         </button>
                         {canManage && (
                           <RowMenu
@@ -613,7 +613,7 @@ export function TransactionOrganizerDialog({
         description={pendingRemoval ? `“${pendingRemoval.file_name}” será apagado deste lançamento.` : ""}
         warning="O arquivo não poderá ser recuperado pelo Valora. O lançamento continua igual."
         confirmLabel="Remover anexo"
-        busyLabel="Removendo..."
+        busyLabel="Removendo…"
         busy={Boolean(removingAttachmentId)}
         onCancel={() => {
           if (!removingAttachmentId) setPendingRemoval(null);

@@ -37,6 +37,7 @@
   align-items: flex-start;
   justify-content: space-between;
   gap: var(--valora-space-4) var(--valora-space-8);
+  min-height: var(--valora-control-height);
   margin-block-end: var(--valora-space-1);
   pointer-events: none;
 }
@@ -135,14 +136,14 @@ button.page-back svg { width: 1.25rem; height: 1.25rem; margin-inline-start: -.1
   border-radius: var(--valora-radius-lg);
   background-color: var(--valora-surface);
 }
-.panel-header { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--valora-space-3) var(--valora-space-5); }
-.panel-header > div:first-child { min-width: 0; }
+.panel-header { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--valora-space-3) var(--valora-space-5); }
+.panel-header > div:first-child { flex: 1 1 10rem; min-width: 0; }
 .panel-header h2 { font-size: var(--valora-text-section); line-height: 1.4; letter-spacing: -.01em; }
 .panel-header p { max-width: 48rem; margin-block-start: .125rem; color: var(--valora-muted); font-size: var(--valora-text-body); text-wrap: pretty; }
 /* A text button carries padding for its hover surface: its label, not its box, meets the panel edge. */
-:is(.panel-header-aside, .executive-status-action) > .text-button:last-child { margin-inline-end: -.625rem; }
+:is(.panel-header-aside, .executive-status-action, .toolbar-group) > .text-button:last-child { margin-inline-end: -.625rem; }
 .panel-header-aside > .text-button { margin-block: -.25rem; }
-.panel-header-aside { display: flex; flex: none; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--valora-space-2) var(--valora-space-3); min-height: 1.75rem; color: var(--valora-muted); font-size: var(--valora-text-small); font-variant-numeric: tabular-nums; }
+.panel-header-aside { display: flex; flex: 0 1 auto; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--valora-space-2) var(--valora-space-3); min-height: 1.75rem; color: var(--valora-muted); font-size: var(--valora-text-small); font-variant-numeric: tabular-nums; }
 .panel > .panel-header + * { margin-block-start: var(--valora-space-5); }
 .panel > .empty-state { min-height: 12rem; padding-block: var(--valora-space-8); }
 .panel.panel--flush, .table-panel { padding: 0; }
@@ -267,6 +268,13 @@ details.disclosure[open] > summary::before { transform: rotate(45deg) translate(
 .toolbar .input-group > :is(input, select) { min-height: var(--valora-control-height); }
 .toolbar label:has(> select) { display: flex; align-items: center; gap: var(--valora-space-3); color: var(--valora-muted); }
 .toolbar :is(label, .toolbar-group) > select { width: auto; min-width: 12rem; max-width: 20rem; }
+@media (max-width: 30rem) {
+  :is(.toolbar, .filter-panel) :is(label, .toolbar-group) > select { min-width: 0; }
+  .toolbar, .toolbar-group { min-width: 0; max-width: 100%; }
+  .filter-panel, .table-panel > .toolbar { padding-inline: var(--valora-space-3); }
+  .toolbar label:has(> .date-input) { flex-wrap: wrap; }
+  .panel .text-button { white-space: normal; }
+}
 .search-field { width: 22rem; max-width: 100%; }
 @media (max-width: 1440px) { .search-field { width: 16rem; } }
 
@@ -539,7 +547,7 @@ details.disclosure[open] > summary::before { transform: rotate(45deg) translate(
 .meter-key .meter-key-projected { opacity: .36; }
 .meter-key .meter-key-mark { width: 2px; height: .875rem; border-radius: 1px; background-color: var(--valora-text); opacity: .55; }
 .meter--success { --meter-color: var(--valora-success-bar); }
-.meter--warning { --meter-color: var(--valora-warning-fill); }
+.meter--warning { --meter-color: var(--valora-warning-symbol); }
 .meter--danger { --meter-color: var(--valora-danger-bar); }
 .meter--neutral { --meter-color: var(--valora-neutral-bar); }
 
@@ -667,7 +675,7 @@ details.disclosure[open] > summary::before { transform: rotate(45deg) translate(
 .file-field { width: 100%; min-height: 3.25rem; padding: .25rem .375rem .25rem .75rem; border: 1px solid var(--valora-border-control); border-radius: var(--valora-radius-sm); }
 :is(.file-field, .file-list > li) > svg { color: var(--valora-muted); }
 :is(.file-field, .file-list > li) > div:not(.record-actions) { display: grid; flex: 1; min-width: 0; }
-:is(.file-field, .file-list) strong { overflow: hidden; color: var(--valora-text-strong); font-weight: var(--valora-weight-medium); text-overflow: ellipsis; white-space: nowrap; }
+:is(.file-field, .file-list) strong { color: var(--valora-text-strong); font-weight: var(--valora-weight-medium); overflow-wrap: anywhere; }
 :is(.file-field, .file-list) small { color: var(--valora-muted); }
 .file-list { list-style: none; }
 .file-list > li { min-height: 3.25rem; border-block-start: 1px solid var(--valora-border-subtle); }
@@ -817,7 +825,7 @@ details.disclosure[open] > summary::before { transform: rotate(45deg) translate(
 @container (min-width: 34rem) { .usage-list--columns { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @container (min-width: 78rem) { .usage-list--columns { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 .usage-list--columns > li { padding-block: 0; border-block-start: 0; }
-.usage-list strong { overflow: hidden; color: var(--valora-text-strong); font-weight: var(--valora-weight-medium); text-overflow: ellipsis; white-space: nowrap; }
+.usage-list strong { color: var(--valora-text-strong); font-weight: var(--valora-weight-medium); overflow-wrap: anywhere; }
 .usage-list b { margin-inline-start: auto; color: var(--valora-text-strong); font-weight: var(--valora-weight-semibold); font-variant-numeric: tabular-nums; }
 .usage-list > li > div:last-child { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 var(--valora-space-3); color: var(--valora-muted); font-size: var(--valora-text-small); font-variant-numeric: tabular-nums; }
 
@@ -835,7 +843,8 @@ details.disclosure[open] > summary::before { transform: rotate(45deg) translate(
 /* The largest amounts of a group: name, figure, and a bar measured against the first one. */
 .rank-list { display: grid; gap: var(--valora-space-4); list-style: none; }
 .rank-list > li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: .375rem var(--valora-space-4); }
-.rank-list span { overflow: hidden; color: var(--valora-text); text-overflow: ellipsis; white-space: nowrap; }
+.rank-list span { color: var(--valora-text); overflow-wrap: anywhere; }
+@media (max-width: 30rem) { .rank-list > li { grid-template-columns: minmax(0, 1fr); } }
 .rank-list strong { color: var(--valora-text-strong); font-weight: var(--valora-weight-semibold); font-variant-numeric: tabular-nums; }
 .rank-list div { grid-column: 1 / -1; height: .375rem; border-radius: var(--valora-radius-pill); background-color: var(--valora-bar-track-soft); }
 .rank-list i { display: block; height: 100%; min-width: 2px; border-radius: inherit; background-color: var(--tone); forced-color-adjust: none; }
@@ -881,6 +890,8 @@ details.disclosure[open] > summary::before { transform: rotate(45deg) translate(
 .chart-key { flex: none; background-color: var(--tone); forced-color-adjust: none; }
 .chart-key--bar { width: .625rem; height: .625rem; border-radius: .1875rem; }
 .chart-key--line { width: .875rem; height: .1875rem; border-radius: 2px; }
+/* Dashed as well as grey: two lines are told apart without colour, as on paper. */
+.chart-key--line.chart-tone--reference { background: repeating-linear-gradient(90deg, var(--tone) 0 5px, transparent 5px 9px); }
 .chart-body { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: var(--valora-space-3); padding-block-start: .5rem; }
 .chart-pane-title { grid-column: 1 / -1; margin-block: 0 var(--valora-space-3); color: var(--valora-text); font-size: var(--valora-text-small); font-weight: var(--valora-weight-medium); }
 .chart-plot + .chart-pane-title { margin-block-start: var(--valora-space-6); }
@@ -894,6 +905,7 @@ details.disclosure[open] > summary::before { transform: rotate(45deg) translate(
 .chart-bar[data-empty] { visibility: hidden; }
 .chart-line { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
 .chart-stroke { fill: none; stroke: var(--tone); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.chart-tone--reference .chart-stroke { stroke-dasharray: 5 4; stroke-linecap: butt; }
 .chart-area { fill: var(--tone); opacity: .09; }
 .chart-dot { position: absolute; width: .5625rem; height: .5625rem; border-radius: 50%; background-color: var(--tone); box-shadow: 0 0 0 2px var(--valora-surface); transform: translate(-50%, 50%); forced-color-adjust: none; }
 .chart-dot--danger { --tone: var(--valora-danger); width: .75rem; height: .75rem; }

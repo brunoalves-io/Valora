@@ -520,7 +520,7 @@ export function ValoraAIPage() {
     }
 
     if (!conversationId) {
-      setError("Não foi possível preparar a conversa para a Valora IA.");
+      setError("Não foi possível preparar a conversa para a Valora IA. Tente de novo.");
       setSending(false);
       return;
     }

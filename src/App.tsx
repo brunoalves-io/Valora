@@ -29,6 +29,7 @@ import { Sidebar, useSidebarCollapsed, type NavSection } from "./components/Side
 import { EntryHeading, EntryLayout } from "./components/EntryLayout";
 import { SplashScreen } from "./components/SplashScreen";
 import { Notice } from "./components/ui";
+import { innermostPlace } from "./components/ui/rowFocus";
 import { TransactionsPage } from "./components/TransactionsPage";
 import { AuthProvider, useAuth } from "./contexts/AuthContext";
 import { CompanyProvider, useCompany } from "./contexts/CompanyContext";
@@ -340,6 +341,14 @@ function Workspace() {
     window.scrollTo({ top: 0 });
   }, []);
 
+  // A link inside a screen leaves with it: the focus goes to the new one, and its name is read. In the menu, it stays there.
+  const shownPage = useRef(page);
+  useEffect(() => {
+    if (shownPage.current === page) return;
+    shownPage.current = page;
+    if (document.activeElement === document.body) innermostPlace()?.focus({ preventScroll: true });
+  }, [page]);
+
   return (
     <div className={`shell${activeRole === "viewer" ? " role-viewer" : ""}${sidebar.collapsed ? " sidebar-collapsed" : ""}`}>
       <a className="skip-link" href="#workspace">Ir para o conteúdo</a>
@@ -371,7 +380,12 @@ function Workspace() {
         }}
       />
 
-      <main className="workspace" id="workspace" tabIndex={-1}>
+      <main
+        className="workspace"
+        id="workspace"
+        tabIndex={-1}
+        aria-label={page === "settings" ? "Configurações" : commandItems.find((item) => item.id === page)?.label}
+      >
         <div className="workspace-content">
           {!online && (
             <Notice tone="warning" title="Sem conexão com a internet">

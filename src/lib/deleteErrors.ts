@@ -20,12 +20,12 @@ export function getDeleteErrorMessage(
   ) {
     return (
       dependencyMessage ||
-      `Não é possível excluir ${entityLabel} porque existem registros vinculados.`
+      `Não é possível excluir ${entityLabel} porque existem registros vinculados. Exclua ou altere esses registros antes.`
     );
   }
 
   if (message.includes("permission") || message.includes("row-level security")) {
-    return `Você não tem permissão para excluir ${entityLabel}.`;
+    return `Você não tem permissão para excluir ${entityLabel}. Fale com quem administra a empresa.`;
   }
 
   return describeError(error?.message ?? "", `Não foi possível excluir ${entityLabel}. Tente novamente.`);

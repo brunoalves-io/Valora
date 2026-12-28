@@ -313,7 +313,7 @@ export function StatementImportDialog({
       ),
     );
     setSuccess(
-      `${selected.length} lançamento${selected.length === 1 ? "" : "s"} importado${selected.length === 1 ? "" : "s"} com sucesso.`,
+      `${selected.length} lançamento${selected.length === 1 ? "" : "s"} importado${selected.length === 1 ? "" : "s"}.`,
     );
     setImporting(false);
   }
@@ -332,7 +332,7 @@ export function StatementImportDialog({
       busy={importing || reading}
       closeOnBackdrop={rows.length === 0}
       onClose={onClose}
-      note={checkingDuplicates ? "Verificando possíveis duplicados..." : leftOut || undefined}
+      note={checkingDuplicates ? "Verificando possíveis duplicados…" : leftOut || undefined}
       actions={
         finished ? (
           <button type="button" className="primary" onClick={onClose}>Concluir</button>
@@ -349,7 +349,7 @@ export function StatementImportDialog({
               aria-busy={importing || undefined}
             >
               {importing
-                ? "Importando..."
+                ? "Importando…"
                 : unchecked
                   ? "Conferir de novo"
                   : selectedCount > 0
@@ -407,7 +407,7 @@ export function StatementImportDialog({
               disabled={parsing || importing}
               aria-busy={parsing || undefined}
             >
-              {parsing ? "Lendo arquivo..." : fileName ? "Trocar arquivo" : "Selecionar arquivo"}
+              {parsing ? "Lendo arquivo…" : fileName ? "Trocar arquivo" : "Escolher arquivo"}
             </button>
           </div>
         </div>

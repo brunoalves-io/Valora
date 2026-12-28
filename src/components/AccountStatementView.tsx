@@ -234,6 +234,7 @@ export function AccountStatementView({
 
       <MetricStrip label="Resumo do extrato">
         <Metric
+          lead
           label="Saldo atual"
           value={money.format(currentBalance)}
           tone={currentBalance < 0 ? "negative" : "neutral"}

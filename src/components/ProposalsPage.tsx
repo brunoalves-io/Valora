@@ -20,6 +20,9 @@ import {
   RowMenu,
   SAVED_UNREAD,
   Segmented,
+  useFormFocus,
+  clearRefused,
+  refuseField,
 } from "./ui";
 import { dropSecondClick, NOTICED } from "./ui/dropSecondClick";
 import { useCompany } from "../contexts/CompanyContext";
@@ -157,6 +160,7 @@ export function ProposalsPage() {
   const [loaded, setLoaded] = useState(false);
   const [saving, setSaving] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
+  useFormFocus(showForm && (editingId ?? "new"));
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<Proposal | null>(null);
   const [error, setError] = useState("");
@@ -454,23 +458,25 @@ export function ProposalsPage() {
       unit_price: parseMoney(item.unit_price),
     }));
 
-    if (
-      normalizedItems.some(
-        (item) =>
-          item.description.length < 2 ||
-          !Number.isFinite(item.quantity) ||
-          item.quantity <= 0 ||
-          !Number.isFinite(item.unit_price) ||
-          item.unit_price < 0,
-      )
-    ) {
-      setFormError("Confira a descrição, quantidade e valor de todos os itens.");
+    for (const [index, item] of normalizedItems.entries()) {
+      const wrong =
+        item.description.length < 2
+          ? { field: "description", text: "a descrição" }
+          : !(Number.isFinite(item.quantity) && item.quantity > 0)
+            ? { field: "quantity", text: "a quantidade" }
+            : !(Number.isFinite(item.unit_price) && item.unit_price >= 0)
+              ? { field: "price", text: "o valor unitário" }
+              : null;
+      if (!wrong) continue;
+      setFormError(`Confira ${wrong.text} do item ${index + 1}.`);
+      refuseField(event.currentTarget as HTMLElement, `${wrong.field}-${index}`);
       return;
     }
 
     const discount = calculatedDiscount;
     if (!Number.isFinite(discount) || discount < 0 || discount > calculatedSubtotal) {
       setFormError("O desconto deve estar entre zero e o subtotal da proposta.");
+      refuseField(event.currentTarget as HTMLElement, "discount");
       return;
     }
 
@@ -874,6 +880,7 @@ export function ProposalsPage() {
                   <div className="line-item" key={index}>
                     <input
                       aria-label={`Descrição do item ${index + 1}`}
+                      data-field={`description-${index}`}
                       value={item.description}
                       onChange={(event) => updateItem(index, "description", event.target.value)}
                       placeholder="Produto ou serviço"
@@ -881,6 +888,7 @@ export function ProposalsPage() {
                     />
                     <input
                       aria-label={`Quantidade do item ${index + 1}`}
+                      data-field={`quantity-${index}`}
                       value={item.quantity}
                       onChange={(event) => updateItem(index, "quantity", event.target.value)}
                       inputMode="decimal"
@@ -890,6 +898,7 @@ export function ProposalsPage() {
                       <span aria-hidden="true">R$</span>
                       <input
                         aria-label={`Valor unitário do item ${index + 1}`}
+                        data-field={`price-${index}`}
                         value={item.unit_price}
                         onChange={(event) => updateItem(index, "unit_price", event.target.value)}
                         inputMode="decimal"
@@ -901,8 +910,9 @@ export function ProposalsPage() {
                     <button
                       type="button"
                       className="icon-button"
-                      onClick={() => {
+                      onClick={(event) => {
                         dropSecondClick();
+                        clearRefused(event.currentTarget.form);
                         removeItem(index);
                       }}
                       title="Remover item"
@@ -940,6 +950,7 @@ export function ProposalsPage() {
                 <span className="input-group">
                   <span aria-hidden="true">R$</span>
                   <input
+                    data-field="discount"
                     value={form.discount}
                     onChange={(event) => setForm({ ...form, discount: event.target.value })}
                     inputMode="decimal"
@@ -961,7 +972,8 @@ export function ProposalsPage() {
           {customerOptions.length === 0 && (
             <Notice tone="warning">Cadastre ao menos um cliente ativo antes de criar uma proposta.</Notice>
           )}
-          {formError && <Notice tone="error">{formError}</Notice>}
+          {/* Held in sight: the refused item can be far above. */}
+          {formError && <Notice tone="error" onClose={() => setFormError("")}>{formError}</Notice>}
 
           <div className="form-actions">
             <button type="button" className="ghost" onClick={resetProposalForm} disabled={saving}>
@@ -973,7 +985,7 @@ export function ProposalsPage() {
               disabled={saving || customerOptions.length === 0 || changing.some((id) => id === editingId)}
               aria-busy={saving || undefined}
             >
-              {saving ? "Salvando..." : editingId ? "Salvar alterações" : "Salvar proposta"}
+              {saving ? "Salvando…" : editingId ? "Salvar alterações" : "Salvar proposta"}
             </button>
           </div>
         </form>

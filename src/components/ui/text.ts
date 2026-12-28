@@ -45,7 +45,7 @@ const REFUSED: Record<string, string> = {
 
 /** Technical messages that say nothing to the person using the app, in plain words. `unknown` stands for the others. */
 export function describeError(message: string, unknown = message) {
-  if (/failed to fetch|networkerror|load failed|network request failed|fetch failed/i.test(message)) {
+  if (/failed to fetch|networkerror|load failed|network request failed|fetch failed|failed to send a request|script_load_failed/i.test(message)) {
     return "Não foi possível falar com o servidor. Verifique sua internet e tente de novo.";
   }
   if (/jwt expired|invalid jwt|session.*expired/i.test(message)) {
@@ -53,6 +53,12 @@ export function describeError(message: string, unknown = message) {
   }
   if (/statement timeout/i.test(message)) {
     return "O servidor demorou demais para responder. Tente de novo em instantes.";
+  }
+  if (/^not authorized$/i.test(message)) {
+    return "Seu acesso a esta empresa não permite esta ação. Fale com quem administra a empresa.";
+  }
+  if (/already a member of the company/i.test(message)) {
+    return "Esta pessoa já faz parte da empresa. Para mudar o acesso dela, altere o papel na lista de membros.";
   }
   // From the database, when an entry or a recurrence no longer matches a register that it uses.
   if (/(partner|customer) must belong/i.test(message)) {

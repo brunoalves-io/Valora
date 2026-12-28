@@ -375,7 +375,7 @@ export function BankReconciliationPage() {
       if (cancelled) return;
 
       if (accountError) {
-        setError("Não foi possível carregar as contas e caixas.");
+        setError("Não foi possível carregar as contas e caixas. Verifique sua internet e tente de novo.");
         setLoading(false);
         return;
       }
@@ -1038,7 +1038,7 @@ export function BankReconciliationPage() {
       );
 
     if (settingsError) {
-      setError("Não foi possível salvar as configurações da automação segura.");
+      setError("Não foi possível salvar as configurações da automação segura. Verifique sua internet e tente de novo.");
       setAutomationSavingSettings(false);
       return;
     }
@@ -1099,7 +1099,7 @@ export function BankReconciliationPage() {
 
     if (accountId !== currentAccount.current) return;
     if (companyAccountError) {
-      setError("Não foi possível analisar as contas próprias conectadas.");
+      setError("Não foi possível analisar as contas próprias conectadas. Verifique sua internet e tente de novo.");
       setLoadingOpenFinance(false);
       return;
     }
@@ -1109,7 +1109,7 @@ export function BankReconciliationPage() {
     const companyExternalIds = companyAccounts.map((item) => item.id);
 
     if (!companyExternalIds.length) {
-      setError("Nenhuma conta Open Finance vinculada foi encontrada.");
+      setError("Nenhuma conta está vinculada ao Open Finance. Vincule uma em Conexões bancárias.");
       setLoadingOpenFinance(false);
       return;
     }
@@ -1133,7 +1133,7 @@ export function BankReconciliationPage() {
 
     if (accountId !== currentAccount.current) return;
     if (feedError) {
-      setError("Não foi possível carregar as movimentações do Open Finance.");
+      setError("Não foi possível carregar as movimentações do Open Finance. Verifique sua internet e tente de novo.");
       setLoadingOpenFinance(false);
       return;
     }
@@ -1502,7 +1502,7 @@ export function BankReconciliationPage() {
       );
     }
 
-    setSuccess(`${messages.join(" e ")} com sucesso.`);
+    setSuccess(`${messages.join(" e ")}.`);
     if (!listed) setError(SAVED_UNREAD);
     setSaving(false);
   }
@@ -1847,7 +1847,7 @@ export function BankReconciliationPage() {
               disabled={loadingAccount || loadingOpenFinance || saving}
               aria-busy={loadingOpenFinance}
             >
-              {loadingOpenFinance ? "Atualizando..." : "Atualizar dados"}
+              {loadingOpenFinance ? "Atualizando…" : "Atualizar dados"}
             </button>
           ) : accountId ? (
             <button
@@ -1857,7 +1857,7 @@ export function BankReconciliationPage() {
               disabled={loadingAccount || parsing || saving}
               aria-busy={parsing}
             >
-              {parsing ? "Lendo extrato..." : parsed ? "Trocar arquivo" : "Escolher arquivo"}
+              {parsing ? "Lendo extrato…" : parsed ? "Trocar arquivo" : "Escolher arquivo"}
             </button>
           ) : null}
         </div>
@@ -2376,7 +2376,7 @@ export function BankReconciliationPage() {
                   }
                 >
                   {saving
-                    ? "Salvando..."
+                    ? "Salvando…"
                     : totalActionCount === 0
                       ? summary.review > 0
                         ? `${plural(summary.review, "item", "itens")} para revisar`

@@ -22,6 +22,8 @@ import {
   RowMenu,
   SAVED_UNREAD,
   Segmented,
+  useFormFocus,
+  refuseField,
 } from "./ui";
 import {
   TransactionOrganizerDialog,
@@ -317,6 +319,7 @@ export function TransactionsPage() {
     if (now !== undefined) window.scrollBy({ top: now - top });
     document.getElementById(`edit-${id}`)?.focus({ preventScroll: true });
   }, [showForm]);
+  useFormFocus(showForm && (editing?.id ?? "new"));
 
   // What a new entry can use.
   const activeLists = useMemo<Lists>(
@@ -446,7 +449,7 @@ export function TransactionsPage() {
         : null,
       load({ quiet: true, saved: true }),
     ]);
-    if (files?.error) setError("O lançamento foi excluído, mas não foi possível apagar os arquivos anexados a ele.");
+    if (files?.error) setError("O lançamento foi excluído, mas não foi possível apagar os arquivos anexados a ele. Eles não aparecem mais no Valora.");
   }
 
   /**
@@ -490,6 +493,7 @@ export function TransactionsPage() {
 
     if (!Number.isFinite(amount) || amount <= 0) {
       setFormError("Informe um valor válido.");
+      refuseField(event.currentTarget as HTMLElement, "amount");
       return;
     }
 
@@ -500,6 +504,7 @@ export function TransactionsPage() {
 
     if (installments > 1 && form.status === "paid") {
       setFormError("Parcelamentos são criados como pendentes para que cada parcela seja baixada no vencimento.");
+      refuseField(event.currentTarget as HTMLElement, "installments");
       return;
     }
 
@@ -671,6 +676,7 @@ export function TransactionsPage() {
                 <span className="input-group">
                   <span aria-hidden="true">R$</span>
                   <input
+                    data-field="amount"
                     value={form.amount}
                     onChange={(event) => setForm({ ...form, amount: event.target.value })}
                     placeholder="0,00"
@@ -693,6 +699,7 @@ export function TransactionsPage() {
                   type="number"
                   min="1"
                   max="120"
+                  data-field="installments"
                   value={form.installments}
                   disabled={Boolean(editing)}
                   onChange={(event) => {
@@ -803,7 +810,7 @@ export function TransactionsPage() {
             </button>
             <button className="primary" disabled={saving} aria-busy={saving || undefined}>
               {saving
-                ? "Salvando..."
+                ? "Salvando…"
                 : editing
                   ? "Salvar alterações"
                   : "Salvar lançamento"}
@@ -830,7 +837,7 @@ export function TransactionsPage() {
             )}
             <span className="toolbar-count" role="status">
               {listBusy === "tag"
-                ? "Procurando em todos os lançamentos..."
+                ? "Procurando em todos os lançamentos…"
                 : remaining > 0
                   ? `${displayedTransactions.length.toLocaleString("pt-BR")} de ${totalLabel}`
                   : totalLabel}
@@ -956,7 +963,7 @@ export function TransactionsPage() {
                   disabled={Boolean(listBusy)}
                   aria-busy={listBusy === "more" || undefined}
                 >
-                  {listBusy === "more" ? "Carregando..." : `Mostrar mais ${Math.min(PAGE_SIZE, remaining)}`}
+                  {listBusy === "more" ? "Carregando…" : `Mostrar mais ${Math.min(PAGE_SIZE, remaining)}`}
                 </button>
                 {remaining > PAGE_SIZE && (
                   <button
@@ -966,7 +973,7 @@ export function TransactionsPage() {
                     disabled={Boolean(listBusy)}
                     aria-busy={listBusy === "all" || undefined}
                   >
-                    {listBusy === "all" ? "Carregando..." : `Mostrar todos os ${total.toLocaleString("pt-BR")}`}
+                    {listBusy === "all" ? "Carregando…" : `Mostrar todos os ${total.toLocaleString("pt-BR")}`}
                   </button>
                 )}
               </>

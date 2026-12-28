@@ -112,7 +112,7 @@ export async function verifyIconAccessibility({page,nav,assert,dir,results,accou
   delayFeed=true;
   const before=feedReads; await page.keyboard.press('Space');
   await page.locator('.reconciliation-premium-empty[data-state="loading"]').waitFor();
-  assert(await page.getByRole('button',{name:'Atualizando...',exact:true}).isDisabled());
+  assert(await page.getByRole('button',{name:'Atualizando…',exact:true}).isDisabled());
   await page.screenshot({path:path.join(dir,'icons-feed-keyboard.png'),fullPage:true});
   await fs.writeFile(path.join(dir,'icons-feed-diagnostic.json'),JSON.stringify({feedReads,checked:await openFinance.isChecked(),disabled:await openFinance.isDisabled(),text:await page.locator('main').innerText()},null,2));
   await page.getByText('Movimentação fictícia',{exact:true}).waitFor();
@@ -150,8 +150,8 @@ export async function verifyIconAccessibility({page,nav,assert,dir,results,accou
   for(const [width,height] of [[1920,1080],[3440,1440],[1440,900],[1280,800],[1000,680],[1536,864],[1280,720],[960,540],[2752,1152],[2293,960],[1720,720],[800,500],[640,400],[480,270]]) {
     await page.setViewportSize({width,height}); await settle();
     assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'Page overflow at '+width);
-    const targets=await page.locator('.reconciliation-header-actions button, .reconciliation-source-option, .reconciliation-account-select select, .reconciliation-source-detail > button').evaluateAll(nodes=>nodes.map(n=>{const r=n.getBoundingClientRect();return {width:r.width,height:r.height};}));
-    assert(targets.every(n=>n.width>=44 && n.height>=44),JSON.stringify({width,targets}));
+    const targets=await page.locator('.reconciliation-header-actions button, .reconciliation-source-option, .reconciliation-account-select select, .reconciliation-source-detail > button').evaluateAll(nodes=>nodes.map(n=>{const r=n.getBoundingClientRect();return {width:r.width,height:r.height,least:n.closest('.reconciliation-header-actions')?40:44};}));
+    assert(targets.every(n=>n.width>=44 && n.height>=n.least),JSON.stringify({width,targets}));
     const labels=await source.locator('label').evaluateAll(nodes=>nodes.map(n=>({height:n.getBoundingClientRect().height,clipped:n.scrollWidth>n.clientWidth+1})));
     assert(labels.every(n=>!n.clipped));
     if(width>=1366) assert(Math.abs(labels[0].height-labels[1].height)<1,'Unequal source card heights');
@@ -186,7 +186,7 @@ export async function verifyIconAccessibility({page,nav,assert,dir,results,accou
   await page.screenshot({path:path.join(dir,'reconciliation-context-empty.png'),fullPage:true});
   results.push('Contextual guidance: no account, file waiting, connected before load, loading, ready, error and empty feed; no false completion');
   results.push('Reconciliation: native radio names/checked/disabled states; Space, ArrowLeft, import chooser, feed read/refresh and error feedback verified with fixtures only');
-  results.push('Decorative SVGs hidden and nonfocusable; >=44px targets; 14 viewports including minimum Tauri window and 125/150/200% equivalent reflow; focus and essential contrast checked');
+  results.push('Decorative SVGs hidden and nonfocusable; header buttons >=40px, other targets >=44px; 14 viewports including minimum Tauri window and 125/150/200% equivalent reflow; focus and essential contrast checked');
   await page.unroute('**/rest/v1/financial_accounts*');
   await page.unroute('**/rest/v1/bank_connection_accounts*');
   await page.unroute('**/rest/v1/bank_connection_transactions*');

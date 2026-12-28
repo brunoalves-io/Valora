@@ -37,15 +37,15 @@ function lockScroll() {
 }
 
 /**
- * An Enter too many, right after the one that opened the dialog, neither saves nor closes it before it was seen. Another
+ * An Enter too many, or one held down, right after the one that opened a dialog or a form, neither saves nor closes it before it was seen. Another
  * key or a press with the mouse shows that it was. Returns how to stop waiting.
  */
-function dropSecondEnter() {
+export function dropSecondEnter() {
   const done = new AbortController();
   const untilDone = { capture: true, signal: done.signal };
   const until = performance.now() + NOTICED;
   window.addEventListener("keydown", (event) => {
-    if (event.key !== "Enter" || performance.now() >= until) return done.abort();
+    if (event.key !== "Enter" || (performance.now() >= until && !event.repeat)) return done.abort();
     event.preventDefault();
     event.stopPropagation();
   }, untilDone);

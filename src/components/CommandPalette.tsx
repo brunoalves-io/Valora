@@ -105,7 +105,7 @@ export function CommandPalette({ open, items, onClose, onSelect }: Props) {
               setQuery(event.target.value);
               setActiveIndex(0);
             }}
-            placeholder="Busque por lançamentos, relatórios, clientes..."
+            placeholder="Ir para uma tela, como Relatórios"
             autoComplete="off"
             spellCheck={false}
           />
@@ -114,11 +114,11 @@ export function CommandPalette({ open, items, onClose, onSelect }: Props) {
 
         {filtered.length === 0 ? (
           <div className="empty-state" role="status">
-            <strong>Nenhum módulo encontrado</strong>
-            <p>Tente outro termo, como “caixa”, “banco” ou “relatório”.</p>
+            <strong>Nenhuma tela com este nome</strong>
+            <p>Para achar um cliente, um fornecedor ou uma proposta, use a busca dentro da tela dele.</p>
           </div>
         ) : (
-          <div className="command-palette-results" id="command-palette-results" role="listbox" aria-label="Módulos" ref={resultsRef}>
+          <div className="command-palette-results" id="command-palette-results" role="listbox" aria-label="Telas" ref={resultsRef}>
             {filtered.map((item, index) => (
               <div role="presentation" key={item.id}>
                 {(index === 0 || filtered[index - 1]?.group !== item.group) && (

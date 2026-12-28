@@ -98,6 +98,7 @@ export function AuthScreen() {
 
       if (password !== confirmPassword) {
         setError("As senhas não coincidem. Digite novamente.");
+        document.getElementById("auth-password-again")?.focus();
         return;
       }
     }
@@ -250,7 +251,7 @@ export function AuthScreen() {
         {message && <Notice tone="success">{message}</Notice>}
 
         <button className="primary" disabled={busy} aria-busy={busy}>
-          {busy ? (isLogin ? "Entrando..." : "Criando conta...") : isLogin ? "Entrar" : "Criar conta"}
+          {busy ? (isLogin ? "Entrando…" : "Criando conta…") : isLogin ? "Entrar" : "Criar conta"}
         </button>
 
         <p className="entry-switch">

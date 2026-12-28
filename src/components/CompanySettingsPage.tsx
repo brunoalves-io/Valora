@@ -5,7 +5,7 @@ import { supabase } from "../lib/supabase";
 import { AppearanceSettings } from "./AppearanceSettings";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { InterfaceIcon } from "./InterfaceIcon";
-import { LoadErrorState, LoadingState, Notice, PageHeader } from "./ui";
+import { LoadErrorState, LoadingState, Notice, PageHeader, refuseField } from "./ui";
 
 type CompanySettings = {
   name: string;
@@ -242,13 +242,13 @@ export function CompanySettingsPage() {
       .eq("id", activeCompany.id);
 
     if (companyError) {
-      setError("A imagem foi enviada, mas não foi possível vinculá-la à empresa.");
+      setError("A imagem foi enviada, mas a logo não mudou. Envie de novo.");
       setLogoBusy(false);
       return;
     }
 
     update("logo_url", publicUrl);
-    await confirmSaved("Logo atualizada com sucesso.");
+    await confirmSaved("Logo atualizada.");
     setLogoBusy(false);
   }
 
@@ -271,7 +271,7 @@ export function CompanySettingsPage() {
       .eq("id", activeCompany.id);
 
     if (companyError) {
-      setError("Não foi possível remover a logo da empresa.");
+      setError("Não foi possível remover a logo da empresa. Verifique sua internet e tente de novo.");
       setLogoBusy(false);
       return;
     }
@@ -288,17 +288,20 @@ export function CompanySettingsPage() {
 
     if (form.name.trim().length < 2) {
       setError("Informe um nome válido para a empresa.");
+      refuseField(event.currentTarget as HTMLElement, "name");
       return;
     }
 
     const taxLength = digits(form.tax_id).length;
     if (form.tax_id.trim() && taxLength !== 11 && taxLength !== 14) {
       setError("O CPF/CNPJ deve ter 11 ou 14 dígitos.");
+      refuseField(event.currentTarget as HTMLElement, "tax");
       return;
     }
 
     if (form.address_state.trim() && form.address_state.trim().length !== 2) {
       setError("Use a sigla de 2 letras para o estado, como CE ou SP.");
+      refuseField(event.currentTarget as HTMLElement, "state");
       return;
     }
 
@@ -340,7 +343,7 @@ export function CompanySettingsPage() {
       return;
     }
 
-    await confirmSaved("Configurações da empresa salvas com sucesso.");
+    await confirmSaved("Configurações da empresa salvas.");
     setSaving(false);
   }
 
@@ -394,6 +397,7 @@ export function CompanySettingsPage() {
             <label className="col-6">
               Nome no Valora
               <input
+                data-field="name"
                 value={form.name}
                 onChange={(event) => update("name", event.target.value)}
                 disabled={!canEdit}
@@ -415,6 +419,7 @@ export function CompanySettingsPage() {
             <label className="col-6">
               CPF / CNPJ
               <input
+                data-field="tax"
                 value={form.tax_id}
                 onChange={(event) => update("tax_id", formatTaxId(event.target.value))}
                 disabled={!canEdit}
@@ -527,7 +532,7 @@ export function CompanySettingsPage() {
                 onChange={(event) => update("address_street", event.target.value)}
                 disabled={!canEdit}
                 maxLength={180}
-                placeholder="Rua, avenida..."
+                placeholder="Rua das Flores"
               />
             </label>
             <label className="col-3">
@@ -546,7 +551,7 @@ export function CompanySettingsPage() {
                 onChange={(event) => update("address_complement", event.target.value)}
                 disabled={!canEdit}
                 maxLength={100}
-                placeholder="Sala, bloco..."
+                placeholder="Sala 12"
               />
             </label>
             <label className="col-3">
@@ -570,6 +575,7 @@ export function CompanySettingsPage() {
             <label className="col-3">
               UF
               <input
+                data-field="state"
                 value={form.address_state}
                 onChange={(event) =>
                   update("address_state", event.target.value.toUpperCase().slice(0, 2))
@@ -642,7 +648,7 @@ export function CompanySettingsPage() {
                   aria-busy={logoBusy || undefined}
                 >
                   {!logoBusy && <InterfaceIcon name="upload" />}
-                  {logoBusy ? "Enviando..." : form.logo_url ? "Trocar logo" : "Enviar logo"}
+                  {logoBusy ? "Enviando…" : form.logo_url ? "Trocar logo" : "Enviar logo"}
                 </button>
               </div>
             )}
@@ -683,7 +689,7 @@ export function CompanySettingsPage() {
               <div className="form-actions">
                 <span className="form-note">Toda alteração fica registrada na Auditoria.</span>
                 <button className="primary" disabled={saving} aria-busy={saving || undefined}>
-                  {saving ? "Salvando..." : "Salvar configurações"}
+                  {saving ? "Salvando…" : "Salvar configurações"}
                 </button>
               </div>
             )}

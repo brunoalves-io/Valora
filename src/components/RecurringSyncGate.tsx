@@ -97,7 +97,7 @@ export function RecurringSyncGate({ onSynced, children }: { onSynced: () => void
               aria-disabled={syncing || undefined}
               aria-busy={syncing || undefined}
             >
-              {syncing ? "Atualizando..." : "Tentar novamente"}
+              {syncing ? "Atualizando…" : "Tentar novamente"}
             </button>
           }
         >

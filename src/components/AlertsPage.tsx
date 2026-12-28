@@ -508,7 +508,7 @@ export function AlertsPage({
               aria-busy={refreshing || undefined}
             >
               {!refreshing && <InterfaceIcon name="sync" />}
-              {refreshing ? "Atualizando..." : "Atualizar alertas"}
+              {refreshing ? "Atualizando…" : "Atualizar alertas"}
             </button>
           </>
         }

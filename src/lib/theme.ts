@@ -31,6 +31,17 @@ function paint() {
   else delete document.documentElement.dataset.valoraTheme;
 }
 
+/** The whole window changes at once: buttons and fields would fade to their new colours after the page has them. */
+function repaint() {
+  const still = document.createElement("style");
+  still.textContent = "*, *::before, *::after { transition: none !important; }";
+  document.head.append(still);
+  paint();
+  // Read, so that the new colours are taken while nothing fades.
+  void getComputedStyle(document.body).color;
+  requestAnimationFrame(() => still.remove());
+}
+
 /** The title bar belongs to Windows and follows it by itself; it only has to be told of a different choice. */
 function paintTitleBar() {
   if (!isTauri()) return;
@@ -42,7 +53,7 @@ function paintTitleBar() {
 export function startTheme() {
   paint();
   if (choice !== "system") paintTitleBar();
-  windowsIsDark.addEventListener("change", paint);
+  windowsIsDark.addEventListener("change", repaint);
 }
 
 export function chooseTheme(next: ThemeChoice) {
@@ -53,6 +64,6 @@ export function chooseTheme(next: ThemeChoice) {
   } catch {
     // It still holds until the program closes.
   }
-  paint();
+  repaint();
   paintTitleBar();
 }

@@ -25,7 +25,7 @@ export function ConfirmDialog({
   warning,
   confirmLabel = "Confirmar",
   cancelLabel = "Cancelar",
-  busyLabel = "Processando...",
+  busyLabel = "Processando…",
   busy = false,
   tone = "danger",
   children,
@@ -47,7 +47,7 @@ export function ConfirmDialog({
         aria-modal="true"
         aria-busy={busy || undefined}
         aria-labelledby="confirm-dialog-title"
-        aria-describedby={"confirm-dialog-description" + (children ? " confirm-dialog-details" : "")}
+        aria-describedby={"confirm-dialog-description" + (children ? " confirm-dialog-details" : "") + (warning ? " confirm-dialog-warning" : "")}
       >
         <div className="confirm-dialog-content">
           <div className="confirm-dialog-copy">
@@ -59,7 +59,7 @@ export function ConfirmDialog({
         {children && <div id="confirm-dialog-details" className="confirm-dialog-details">{children}</div>}
 
         {warning && (
-          <div className="confirm-dialog-warning">
+          <div id="confirm-dialog-warning" className="confirm-dialog-warning">
             <p>{warning}</p>
           </div>
         )}

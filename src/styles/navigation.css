@@ -112,6 +112,7 @@
   transition: background-color var(--valora-duration-fast) var(--valora-ease), color var(--valora-duration-fast) var(--valora-ease);
 }
 .sidebar-command-trigger:hover { background-color: var(--valora-fill-hover); color: var(--valora-text-strong); }
+.sidebar-command-trigger:hover kbd { color: inherit; }
 .sidebar-command-trigger > span { flex: 1; }
 .sidebar-command-trigger svg { width: 1rem; height: 1rem; }
 .sidebar kbd {
@@ -139,8 +140,8 @@
 @keyframes valora-fade-start { to { --fade-start: 1.25rem; } }
 @keyframes valora-fade-end { from { --fade-end: 1.25rem; } }
 .sidebar nav::-webkit-scrollbar { width: 8px; }
-.sidebar nav::-webkit-scrollbar-thumb { border-width: 2px; background-color: transparent; }
-.sidebar nav:is(:hover, :focus-within)::-webkit-scrollbar-thumb { background-color: rgb(var(--valora-ink) / 22%); }
+/* Always in sight: at the usual window height, the list can end exactly between two rows and look complete. */
+.sidebar nav::-webkit-scrollbar-thumb { border-width: 2px; }
 .nav-section + .nav-section { margin-block-start: .375rem; }
 .nav-section > summary {
   display: flex;
@@ -157,10 +158,9 @@
   cursor: pointer;
 }
 .nav-section > summary::-webkit-details-marker { display: none; }
-.nav-section > summary > svg { width: .875rem; height: .875rem; opacity: .55; transition: transform var(--valora-duration) var(--valora-ease), opacity var(--valora-duration-fast) var(--valora-ease); }
+.nav-section > summary > svg { width: .875rem; height: .875rem; transition: transform var(--valora-duration) var(--valora-ease); }
 .nav-section:not([open]) > summary > svg { transform: rotate(-90deg); }
 .nav-section > summary:hover { color: var(--valora-text-strong); }
-.nav-section > summary:hover > svg { opacity: 1; }
 .nav-section-items { display: grid; }
 .nav-section-items > .nav-item:first-child { scroll-margin-block-start: 2rem; }
 
@@ -178,7 +178,7 @@
 }
 .nav-icon { display: grid; flex: none; place-items: center; width: 1.25rem; color: var(--valora-muted); }
 .nav-icon svg { width: 1.125rem; height: 1.125rem; }
-.nav-label { flex: 1; min-width: 0; overflow: hidden; font-size: .875rem; text-overflow: ellipsis; white-space: nowrap; }
+.nav-label { flex: 1; min-width: 0; overflow: hidden; font-size: var(--valora-text-body); text-overflow: ellipsis; white-space: nowrap; }
 :is(.nav-item, .settings):hover { background-color: var(--valora-fill); color: var(--valora-text-strong); }
 :is(.nav-item, .settings):hover .nav-icon { color: var(--valora-text); }
 /* Where I am: a white row, like the page it opened, a heavier name and the brand colour on the icon. */
@@ -227,6 +227,7 @@
   inset-block-start: calc(100% + .25rem);
   inset-inline-start: -.125rem;
   z-index: 50;
+  transform-origin: top left;
   width: 20rem;
   max-height: min(34rem, calc(100dvh - 8rem));
   padding: .375rem;
@@ -291,7 +292,6 @@
   width: min(100%, 38rem);
   max-height: 100%;
   overflow: hidden;
-  animation: valora-dialog-in 200ms var(--valora-ease-out) both;
 }
 .command-palette-header { display: flex; align-items: center; gap: var(--valora-space-3); padding: 0 var(--valora-space-5) 0 var(--valora-space-6); border-block-end: 1px solid var(--valora-border); color: var(--valora-muted); }
 .command-palette-header input { min-height: 3.75rem; padding: 0; border: 0; border-radius: 0; background: none; font-size: var(--valora-text-lead); }
