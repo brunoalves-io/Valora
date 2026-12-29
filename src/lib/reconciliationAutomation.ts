@@ -188,6 +188,67 @@ export function detectOwnAccountTransfer(
   });
 }
 
+/** An entry that is still to be paid or received, whatever the account it was planned for. */
+export type OpenBill = {
+  id: string;
+  description: string;
+  type: "income" | "expense";
+  amount: number | string;
+  due_date: string;
+  account_id: string | null;
+};
+
+/** How long after its day, and how long before it, a bill is still offered to a line of the statement. */
+const LATE_DAYS = 60;
+const EARLY_DAYS = 31;
+
+/**
+ * The open bills that a line of the statement may have paid, the likeliest first. `likely` are the ones that the person
+ * has to look at before an entry is created: a day close to the one of the bank, or a word in common with it.
+ */
+export function openBillsFor<Bill extends OpenBill>(row: StatementImportRow, bills: Bill[]) {
+  return bills
+    .filter((bill) => {
+      if (bill.type !== row.type || !sameAmount(bill.amount, row.amount)) return false;
+      return daysApart(bill.due_date, row.date) <= (bill.due_date <= row.date ? LATE_DAYS : EARLY_DAYS);
+    })
+    .map((bill) => {
+      const distance = daysApart(bill.due_date, row.date);
+      const alike = similarity(row.description, bill.description);
+      const dateScore =
+        distance === 0 ? 70 : distance === 1 ? 58 : distance === 2 ? 46 : distance <= 4 ? 32 : distance <= 7 ? 20 : 5;
+      return { transaction: bill, score: dateScore + Math.round(alike * 30), likely: distance <= 7 || alike > 0 };
+    })
+    .sort((a, b) => Number(b.likely) - Number(a.likely) || b.score - a.score);
+}
+
+type OfferedBill = { transaction: OpenBill; score: number; likely: boolean };
+
+/**
+ * The bill to suggest to each line, given what `openBillsFor` offers to all of them. None when two bills are as good for
+ * the line, when the day and the words say too little, when it was planned for another account or when another line may
+ * be the one that paid it: then the person decides.
+ */
+export function suggestBills(lines: OfferedBill[][], accountId: string) {
+  const picks = lines.map((offered) => {
+    const [best, second] = offered.filter(({ likely }) => likely);
+    if (!best || (best.transaction.account_id && best.transaction.account_id !== accountId)) return null;
+    const lead = second ? best.score - second.score : Number.POSITIVE_INFINITY;
+    return (best.score >= 80 && lead >= 12) || (best.score >= 60 && lead >= 25) ? best : null;
+  });
+
+  return picks.map((pick, line) => {
+    if (!pick) return null;
+    const { id } = pick.transaction;
+    const disputed = lines.some((offered, other) => {
+      if (other === line || (picks[other] && picks[other].transaction.id !== id)) return false;
+      const rival = offered.find(({ transaction, likely }) => likely && transaction.id === id);
+      return rival !== undefined && pick.score - rival.score < 12;
+    });
+    return disputed ? null : id;
+  });
+}
+
 export function evaluateSafeAutoMatch({
   row,
   best,

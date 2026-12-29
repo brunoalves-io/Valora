@@ -501,6 +501,19 @@ pergunta ("Duplicidade?"). No Open Finance o número é de um movimento só: se 
 foi o banco que corrigiu. O que a pessoa decidiu (ignorar, deixar sem categoria) vale enquanto
 o extrato está aberto, também depois de confirmar as outras linhas.
 
+A conta em aberto do mesmo valor também é oferecida na linha, de 60 dias depois do vencimento a 31
+antes, seja qual for a conta em que foi prevista (`openBillsFor`). Confirmada, recebe a baixa no dia
+e na conta do banco e só então é conciliada. A tela só sugere a baixa quando uma conta se destaca
+das outras, foi prevista ali ou em nenhuma conta e nenhuma outra linha nem lançamento já pago pode
+ser ela (`suggestBills`). Na dúvida a linha fica em "Revisar": criar um lançamento repetiria a
+conta. A automação nunca dá baixa. O que está em um cartão fica de fora: é pago com a fatura.
+
+Em Importar extrato vale a mesma regra, com `settleBill` nas duas telas. Ali nada guarda qual linha
+pagou a conta: um lançamento já pago no mesmo dia, na mesma conta e com o mesmo valor, mas com outra
+descrição, também deixa a linha em "Revisar". Importar de novo o mesmo arquivo cai nesse caso. A
+linha em "Revisar" não entra até a pessoa escolher, nem com "Selecionar todos". Se a importação
+para no meio, as decisões ficam, e o que já recebeu a baixa aparece como "Já existe nesta conta".
+
 Até a 1.0.49 os arquivos em Windows-1252 perdiam os acentos, e da linha com mais de um texto só
 um era salvo. O que foi salvo assim ainda é reconhecido (`savedSignatures`): primeiro a linha que
 diz tudo igual, depois a que diz só uma parte. Na Conciliação, esta só quando há uma linha salva

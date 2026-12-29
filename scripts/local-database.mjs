@@ -108,8 +108,18 @@ export async function createApi({db, as}, unknown) {
           if (!known[key]) throw Object.assign(new Error(`Could not find the '${key}' column of '${name}' in the schema cache`), {code: 'PGRST204'});
           return `t.${quote(key)}`;
         };
+        /** What is inside "or=(...)" and "and(...)": conditions divided by the commas that are in no other parentheses. */
+        const group = (text, word) => `(${text.match(/(?:[^,()]|\([^()]*\))+/g).map(part => {
+          const [, inner, content] = part.match(/^(and|or)\((.*)\)$/) ?? [];
+          if (inner) return group(content, inner);
+          const [, key, operator, value] = part.match(/^(\w+)\.(\w+)\.(.*)$/) ?? [];
+          if (operator === 'is' && value === 'null') return `${column(key)} is null`;
+          if (!operators[operator]) throw new Error(`Unexpected filter: ${part}`);
+          return `${column(key)} ${operators[operator]} ${bind(value, known[key])}`;
+        }).join(` ${word} `)})`;
         const {select = '*', order, limit = 1000, offset = 0} = Object.fromEntries(url.searchParams);
         const where = Array.from(url.searchParams).filter(([key]) => !controls.includes(key)).map(([key, filter]) => {
+          if (key === 'or') return group(filter.slice(1, -1), 'or');
           if (filter === 'not.is.null') return `${column(key)} is not null`;
           const [, operator, value] = filter.match(/^(\w+)\.([\s\S]*)$/);
           if (!operators[operator]) throw new Error(`Unexpected filter: ${filter}`);

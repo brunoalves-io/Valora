@@ -156,6 +156,7 @@
 .reconciliation-table .cell-movement { min-width: 12rem; overflow-wrap: anywhere; }
 .reconciliation-table .cell-movement > strong { font-weight: var(--valora-weight-medium); }
 .reconciliation-table .cell-subtitle > .flow { justify-content: flex-end; }
+.table-scroll select.import-decision { width: 100%; min-width: 14.5rem; max-width: 28rem; margin-block-start: .25rem; }
 .reconciliation-table .cell-category { width: 15rem; min-width: 12rem; }
 .reconciliation-table .cell-decision { width: 23rem; min-width: 14.5rem; }
 .reconciliation-table .cell-decision > .cell-muted { display: block; padding-block-start: .4375rem; }

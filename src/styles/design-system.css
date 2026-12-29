@@ -743,7 +743,8 @@ input.switch:disabled { opacity: .55; }
 .dialog .metric { flex-basis: 9rem; padding: var(--valora-space-3) var(--valora-space-4); }
 .dialog .metric-value { font-size: var(--valora-text-section); }
 /* A dialog is already white: there the figures sit on grey. */
-.dialog .metrics { background-color: var(--valora-surface-sunken); }
+/* `clip`, and not `hidden`: when the height is short, only the list gives room. */
+.dialog .metrics { overflow: clip; background-color: var(--valora-surface-sunken); }
 .dialog-table { margin-inline: calc(var(--valora-space-6) * -1); }
 .dialog-table thead th { position: sticky; inset-block-start: 0; z-index: 1; }
 @media (min-width: 760px) { .dialog-table { overflow: visible; } }

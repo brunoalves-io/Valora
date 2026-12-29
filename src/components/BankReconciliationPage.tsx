@@ -29,6 +29,7 @@ import {
 import { useCompany } from "../contexts/CompanyContext";
 import { settledDate } from "../lib/dates";
 import { readRows } from "../lib/readRows";
+import { settleBill } from "../lib/settleBill";
 import { supabase } from "../lib/supabase";
 import {
   NOTHING_LEFT_OUT,
@@ -49,6 +50,8 @@ import {
   detectOwnAccountTransfer,
   detectPotentialDuplicate,
   evaluateSafeAutoMatch,
+  openBillsFor,
+  suggestBills,
   type AutomationReconciliationRecord,
   type CompanyBankMovement,
   type CompanyLinkedBankAccount,
@@ -71,6 +74,8 @@ type Transaction = {
   paid_at: string | null;
   account_id: string | null;
   category_id: string | null;
+  credit_card_id: string | null;
+  updated_at: string;
 };
 
 type Reconciliation = AutomationReconciliationRecord;
@@ -170,6 +175,7 @@ type Situation =
   | "skip"
   | "review"
   | "new"
+  | "settle"
   | "match";
 
 /** What happens to the row if the reconciliation is confirmed now. */
@@ -177,6 +183,7 @@ const situations: Record<Situation, { label: string; tone: BadgeTone }> = {
   automatic: { label: "Conciliada", tone: "success" },
   done: { label: "Conciliada", tone: "success" },
   match: { label: "A vincular", tone: "info" },
+  settle: { label: "A dar baixa", tone: "info" },
   new: { label: "A criar", tone: "neutral" },
   skip: { label: "Ignorada", tone: "neutral" },
   review: { label: "Revisar", tone: "warning" },
@@ -230,6 +237,8 @@ export function BankReconciliationPage() {
   const [parsed, setParsed] = useState<StatementParseResult | null>(null);
   const [fileName, setFileName] = useState("");
   const [choices, setChoices] = useState<Record<string, string>>({});
+  /** The bill of each line (by its reference) that was being settled when something went wrong. */
+  const [interrupted, setInterrupted] = useState<Record<string, string>>({});
   const [categoryChoices, setCategoryChoices] = useState<Record<string, string>>({});
   const [showRules, setShowRules] = useState(false);
   const [ruleDraft, setRuleDraft] = useState<{
@@ -403,16 +412,19 @@ export function BankReconciliationPage() {
     };
   }, [activeCompany?.id, accountsAttempt]);
 
-  /** All that is already recorded for an account. Cut short, the screen would offer to create what exists. */
-  function readAccountRecords(client: NonNullable<typeof supabase>, companyId: string, account: string) {
-    return Promise.all([
+  /**
+   * All that is already recorded for an account, and the open bills of the company: which account pays them is only known
+   * then. Cut short, the screen would offer to create what exists. Both in one read, so that a bill settled meanwhile is
+   * not missing from the two. What is on a credit card is paid with its invoice, in Cartões.
+   */
+  async function readAccountRecords(client: NonNullable<typeof supabase>, companyId: string, account: string) {
+    const [entries, done, elsewhere] = await Promise.all([
       readRows<Transaction>((from, to) =>
         client
           .from("transactions")
-          .select("id, description, amount, type, status, due_date, paid_at, account_id, category_id", { count: "exact" })
+          .select("id, description, amount, type, status, due_date, paid_at, account_id, category_id, credit_card_id, updated_at", { count: "exact" })
           .eq("company_id", companyId)
-          .eq("account_id", account)
-          .eq("status", "paid")
+          .or(`and(status.eq.paid,account_id.eq.${account}),and(status.eq.pending,credit_card_id.is.null)`)
           .order("due_date", { ascending: false })
           .order("created_at", { ascending: false })
           .order("id")
@@ -428,7 +440,22 @@ export function BankReconciliationPage() {
           .order("id")
           .range(from, to),
       ),
+      readRows<{ transaction_id: string }>((from, to) =>
+        client
+          .from("bank_reconciliations")
+          .select("transaction_id", { count: "exact" })
+          .eq("company_id", companyId)
+          .neq("account_id", account)
+          .order("id")
+          .range(from, to),
+      ),
     ]);
+    // Reconciled in another account and then opened again, a bill could be settled here, but never reconciled.
+    const taken = new Set(elsewhere.data.map(({ transaction_id }) => transaction_id));
+    const data = entries.data.filter(({ id, status, account_id, credit_card_id }) =>
+      status === "paid" ? account_id === account : status === "pending" && !credit_card_id && !taken.has(id),
+    );
+    return [{ ...entries, data }, { ...done, error: done.error ?? elsewhere.error }] as const;
   }
 
   useEffect(() => {
@@ -546,10 +573,18 @@ export function BankReconciliationPage() {
   const recommendations = useMemo<Recommendation[]>(() => {
     if (!parsed) return [];
 
+    const paid = transactions.filter(({ status }) => status === "paid");
+    const open = transactions.filter(({ id, status }) => status === "pending" && !reconciledTransactionIds.has(id));
     const usedByAutoMatch = new Set<string>();
     const references = statementReferences(parsed.rows, reconciliationByReference);
+    // Settled for one line, a bill is not for the others: they would come first when they are above it.
+    const settledFor = new Map(
+      references
+        .filter((reference) => interrupted[reference] && !reconciliationByReference.has(reference))
+        .map((reference) => [interrupted[reference], reference]),
+    );
 
-    return parsed.rows.map((row, index) => {
+    const lines = parsed.rows.map((row, index): Recommendation => {
       const reference = references[index];
       const alreadyReconciled = reconciliationByReference.has(reference);
 
@@ -564,7 +599,7 @@ export function BankReconciliationPage() {
         };
       }
 
-      const candidates = transactions
+      const candidates = paid
         .filter((transaction) => {
           if (reconciledTransactionIds.has(transaction.id)) return false;
           if (transaction.type !== row.type) return false;
@@ -586,15 +621,17 @@ export function BankReconciliationPage() {
         .sort((a, b) => b.score - a.score);
 
       const availableCandidates = candidates.filter(
-        (candidate) => !usedByAutoMatch.has(candidate.transaction.id),
+        ({ transaction: { id } }) => !usedByAutoMatch.has(id) && (settledFor.get(id) ?? reference) === reference,
       );
-      const best = availableCandidates[0];
+      const own = availableCandidates.find(({ transaction }) => settledFor.has(transaction.id));
+      const best = own ?? availableCandidates[0];
       const second = availableCandidates[1];
       const isUniqueCandidate = availableCandidates.length === 1;
       const leadOverSecond = best && second ? best.score - second.score : Number.POSITIVE_INFINITY;
       const shouldAutoMatch = Boolean(
         best &&
           (
+            own ||
             (best.score >= 80 && leadOverSecond >= 12) ||
             (isUniqueCandidate && best.score >= 60)
           ),
@@ -621,7 +658,23 @@ export function BankReconciliationPage() {
         confidence,
       };
     });
-  }, [parsed, reconciliationByReference, reconciledTransactionIds, transactions]);
+
+    // The bills only come in after that, for all the lines at once: which line paid each one depends on the others.
+    const offered = lines.map(({ row, alreadyReconciled }) => (alreadyReconciled ? [] : openBillsFor(row, open)));
+    const undecided = lines.map(({ defaultChoice }, index) => (defaultChoice === "__new__" ? offered[index] : []));
+    const suggested = suggestBills(undecided, accountId);
+
+    return lines.map((line, index) => {
+      const candidates = [...line.candidates, ...offered[index]];
+      if (!undecided[index].some(({ likely }) => likely)) return { ...line, candidates };
+      const mayBePaid = line.candidates.some(
+        ({ transaction: { id } }) => !usedByAutoMatch.has(id) && !settledFor.has(id),
+      );
+      const bill = mayBePaid ? null : suggested[index];
+      // Created without a look, the entry would be the same bill twice.
+      return { ...line, candidates, defaultChoice: bill ?? "__review__", confidence: bill ? "possible" : "none" };
+    });
+  }, [parsed, reconciliationByReference, reconciledTransactionIds, transactions, accountId, interrupted]);
 
   const automationAnalysis = useMemo(() => {
     const result: Record<
@@ -669,14 +722,16 @@ export function BankReconciliationPage() {
           companyOpenFinanceFeed,
         );
 
+      // What runs by itself never settles a bill.
+      const paidCandidates = recommendation.candidates.filter(({ transaction }) => transaction.status === "paid");
       const defaultCandidate = recommendation.defaultChoice.startsWith("__")
         ? null
-        : recommendation.candidates.find(
+        : paidCandidates.find(
             (candidate) =>
               candidate.transaction.id === recommendation.defaultChoice,
           ) ?? null;
 
-      const otherCandidate = recommendation.candidates.find(
+      const otherCandidate = paidCandidates.find(
         (candidate) =>
           candidate.transaction.id !== defaultCandidate?.transaction.id,
       );
@@ -771,7 +826,8 @@ export function BankReconciliationPage() {
   /** The entry of a line: none, for one that is going to create it, or when it is no longer among the paid ones here. */
   function entryOf({ row, reference, alreadyReconciled }: Recommendation) {
     const entryId = alreadyReconciled ? reconciliationByReference.get(reference)?.transaction_id : effectiveChoices[row.id];
-    return transactionById.get(entryId ?? "");
+    const entry = transactionById.get(entryId ?? "");
+    return alreadyReconciled && entry?.status !== "paid" ? undefined : entry;
   }
 
   /** What a line offers: the categories in use and, even turned off, the one that its entry has. */
@@ -830,6 +886,7 @@ export function BankReconciliationPage() {
       total: recommendations.length,
       already: 0,
       match: 0,
+      settle: 0,
       create: 0,
       review: 0,
       skip: 0,
@@ -841,11 +898,12 @@ export function BankReconciliationPage() {
       else if (choice === "__skip__") result.skip += 1;
       else if (choice === "__review__") result.review += 1;
       else if (choice === "__new__") result.create += 1;
+      else if (transactionById.get(choice)?.status === "pending") result.settle += 1;
       else if (choice) result.match += 1;
     }
 
     return result;
-  }, [effectiveChoices, recommendations]);
+  }, [effectiveChoices, recommendations, transactionById]);
 
   const selectedTransactionIds = useMemo(() => {
     const ids = new Map<string, number>();
@@ -950,7 +1008,7 @@ export function BankReconciliationPage() {
     ? Math.round((summary.create / summary.total) * 1000) / 10
     : 0;
 
-  const reconciliationActionCount = summary.match + summary.create;
+  const reconciliationActionCount = summary.match + summary.settle + summary.create;
   const totalActionCount =
     reconciliationActionCount + categoryOnlyUpdates.length;
 
@@ -1384,6 +1442,19 @@ export function BankReconciliationPage() {
     autoEligibleRecommendations,
   ]);
 
+  /** Opens again a bill that `settleBill` settled, unless someone changed it after that. Answers how it was left. */
+  async function giveBack(client: NonNullable<typeof supabase>, companyId: string, bill: Transaction, stamp: string) {
+    const { data } = await client
+      .from("transactions")
+      .update({ status: "pending", paid_at: null, account_id: bill.account_id, updated_at: new Date().toISOString() })
+      .eq("id", bill.id)
+      .eq("company_id", companyId)
+      .eq("status", "paid")
+      .eq("updated_at", stamp)
+      .select("id");
+    return data?.length ? `“${bill.description}” continua em aberto.` : `Confira “${bill.description}” em Lançamentos: ela pode ter ficado com a baixa.`;
+  }
+
   async function confirmReconciliation() {
     if (!supabase || !activeCompany || !accountId || !parsed) return;
 
@@ -1429,16 +1500,37 @@ export function BankReconciliationPage() {
     setSuccess("");
 
     let completed = 0;
+    let settled = 0;
     let categoriesUpdated = 0;
+
+    const stop = async (reason: string, description: string) => {
+      setError(`A conciliação foi interrompida após ${plural(completed, "item", "itens")}, em “${description}”. ${reason}`);
+      // Also the categories: the next press would send the one that was refused.
+      await Promise.all([reloadReconciliations(), loadCategorizationData()]);
+      setSaving(false);
+    };
 
     for (const recommendation of pending) {
       const choice = effectiveChoices[recommendation.row.id];
       const transactionId = choice === "__new__" ? null : choice;
+      const chosen = transactionById.get(choice);
+      const bill = chosen?.status === "pending" ? chosen : null;
       const chosenCategoryId = effectiveCategoryChoices[recommendation.row.id];
       // Null keeps the one that the entry already has. Sent again, it is refused when it was deactivated since then.
       const categoryId = (chosenCategoryId !== entryOf(recommendation)?.category_id && chosenCategoryId) || null;
 
-      const { error: reconcileError } = await client.rpc(
+      const stamp = new Date().toISOString();
+      // The database only reconciles what is paid.
+      const settlement = bill && (await settleBill(client, { companyId, accountId, bill, paidOn: recommendation.row.date, stamp }));
+      const refused = settlement?.refused && describeError(settlement.refused);
+      if (bill && refused) {
+        // Without an answer, it may have been settled all the same.
+        setInterrupted((current) => ({ ...current, [recommendation.reference]: bill.id }));
+        await stop(refused, recommendation.row.description);
+        return;
+      }
+
+      const { data: reconciledId, error: reconcileError } = await client.rpc(
         "reconcile_bank_statement_entry_v3",
         {
           p_company_id: companyId,
@@ -1458,16 +1550,29 @@ export function BankReconciliationPage() {
       );
 
       if (reconcileError) {
-        setError(
-          `A conciliação foi interrompida após ${plural(completed, "item", "itens")}, em “${recommendation.row.description}”. ${describeError(reconcileError.message)}`,
+        let left = "";
+        if (bill && /already reconciled/i.test(reconcileError.message)) {
+          left = ` ${await giveBack(client, companyId, bill, stamp)}`;
+        } else if (bill) {
+          // The money did go through the bank, so the bill stays settled, and it stays the choice of the line.
+          left = ` “${bill.description}” já ficou com a baixa; falta só conciliar.`;
+          setInterrupted((current) => ({ ...current, [recommendation.reference]: bill.id }));
+        }
+        await stop(describeError(reconcileError.message) + left, recommendation.row.description);
+        return;
+      }
+
+      if (bill && reconciledId && reconciledId !== bill.id) {
+        // The line had been reconciled on another computer, with another entry: this bill was not the one paid.
+        await stop(
+          `Esta linha já tinha sido conciliada com outro lançamento. ${await giveBack(client, companyId, bill, stamp)}`,
+          recommendation.row.description,
         );
-        // Also the categories: the next press would send the one that was refused.
-        await Promise.all([reloadReconciliations(), loadCategorizationData()]);
-        setSaving(false);
         return;
       }
 
       completed += 1;
+      if (bill) settled += 1;
     }
 
     for (const recommendation of categoryOnlyUpdates) {
@@ -1514,7 +1619,8 @@ export function BankReconciliationPage() {
     const messages = [];
     if (completed) {
       messages.push(
-        plural(completed, "movimentação conciliada", "movimentações conciliadas"),
+        plural(completed, "movimentação conciliada", "movimentações conciliadas") +
+          (settled ? `, com baixa em ${plural(settled, "conta", "contas")}` : ""),
       );
     }
     if (categoriesUpdated) {
@@ -1536,6 +1642,12 @@ export function BankReconciliationPage() {
     setExceptionsOnly(false);
   }
 
+  /** The account that a bill was planned for, when it is not this one. */
+  function plannedElsewhere({ account_id }: Transaction) {
+    if (!account_id || account_id === accountId) return "";
+    return ` · prevista em ${accounts.find(({ id }) => id === account_id)?.name ?? "outra conta"}`;
+  }
+
   const linked = linkedBankAccounts.length > 0;
   const sourceBusy = loadingAccount || loadingOpenFinance || parsing || saving;
   const fromOpenFinance = parsed?.format === "Open Finance";
@@ -1548,6 +1660,7 @@ export function BankReconciliationPage() {
   // What the button is about to do, in the same words the metrics and the badges use.
   const outcome = [
     summary.match > 0 && plural(summary.match, "lançamento vinculado", "lançamentos vinculados"),
+    summary.settle > 0 && `baixa em ${plural(summary.settle, "conta em aberto", "contas em aberto")}`,
     summary.create > 0 && plural(summary.create, "lançamento criado", "lançamentos criados"),
     categoryOnlyUpdates.length > 0 &&
       plural(categoryOnlyUpdates.length, "categoria atualizada", "categorias atualizadas"),
@@ -1647,12 +1760,16 @@ export function BankReconciliationPage() {
             </li>
             <li>
               <strong>Carregar movimentações</strong>
-              <span>Cada linha é comparada com os lançamentos da conta por valor, data e descrição.</span>
+              <span>
+                Cada linha é comparada, por valor, data e descrição, com os lançamentos da conta e com o que
+                ainda está em aberto.
+              </span>
             </li>
             <li>
               <strong>Analisar e conciliar</strong>
               <span>
-                Confirme as sugestões e crie o que falta. Duplicidades, transferências entre contas
+                Confirme as sugestões e crie o que falta. Uma conta em aberto recebe a baixa no dia em que o
+                dinheiro passou no banco. Duplicidades, transferências entre contas
                 próprias e casos ambíguos esperam a sua revisão.
               </span>
             </li>
@@ -1902,7 +2019,7 @@ export function BankReconciliationPage() {
           <MetricStrip label="Resumo da conciliação">
             <Metric label="Movimentações lidas" value={summary.total.toLocaleString("pt-BR")} note={parsed.format} />
             <Metric label="Já conciliadas" value={summary.already.toLocaleString("pt-BR")} note={percent(reconciledPercent)} />
-            <Metric label="A vincular" value={summary.match.toLocaleString("pt-BR")} note={percent(matchPercent)} />
+            <Metric label="A vincular" value={(summary.match + summary.settle).toLocaleString("pt-BR")} note={summary.settle > 0 ? `${summary.settle.toLocaleString("pt-BR")} com baixa` : percent(matchPercent)} />
             <Metric label="A criar no Valora" value={summary.create.toLocaleString("pt-BR")} note={percent(createPercent)} />
             <Metric
               label="Para revisar"
@@ -2143,7 +2260,7 @@ export function BankReconciliationPage() {
                     options={[
                       { value: "all", label: "Todas" },
                       { value: "done", label: "Conciliadas", count: summary.already },
-                      { value: "match", label: "A vincular", count: summary.match },
+                      { value: "match", label: "A vincular", count: summary.match + summary.settle },
                       { value: "new", label: "A criar", count: summary.create },
                       { value: "review", label: "Revisar", count: summary.review },
                       { value: "skip", label: "Ignoradas", count: summary.skip },
@@ -2207,7 +2324,9 @@ export function BankReconciliationPage() {
                                     ? "review"
                                     : choice === "__new__"
                                       ? "new"
-                                      : "match";
+                                      : selectedCandidate?.transaction.status === "pending"
+                                        ? "settle"
+                                        : "match";
                       const selectedCategoryId =
                         effectiveCategoryChoices[row.id] ?? "";
                       const categorySuggestion =
@@ -2232,9 +2351,11 @@ export function BankReconciliationPage() {
                             ? "Há uma movimentação oposta de mesmo valor em outra conta própria. Revise antes de tratar como receita ou despesa."
                             : analysis?.duplicateRisk
                               ? "Existe uma conciliação muito parecida. Revise para evitar duplicidade."
-                              : "Esta movimentação exige revisão."
+                              : "Há conta em aberto com este valor. Escolha a baixa ou crie um lançamento novo."
                           : selectedCandidate
-                            ? recommendation.confidence === "strong"
+                            ? selectedCandidate.transaction.status === "pending"
+                              ? `“${selectedCandidate.transaction.description}”, vencimento ${formatDate(selectedCandidate.transaction.due_date)}. A baixa fica em ${formatDate(row.date)}.`
+                              : recommendation.confidence === "strong"
                               ? "Sugestão forte por valor, data e descrição."
                               : recommendation.confidence === "possible"
                                 ? "Sugestão automática. Revise antes de confirmar."
@@ -2334,7 +2455,9 @@ export function BankReconciliationPage() {
                                   }
                                   disabled={saving || !canManage}
                                 >
-                                  {(analysis?.duplicateRisk || analysis?.transferRisk) && (
+                                  {(analysis?.duplicateRisk ||
+                                    analysis?.transferRisk ||
+                                    recommendation.defaultChoice === "__review__") && (
                                     <option value="__review__">
                                       Revisar antes de conciliar
                                     </option>
@@ -2345,7 +2468,9 @@ export function BankReconciliationPage() {
                                       key={candidate.transaction.id}
                                       value={candidate.transaction.id}
                                     >
-                                      Vincular a {candidate.transaction.description} · {formatDate(transactionDate(candidate.transaction))} · {money.format(Number(candidate.transaction.amount))}
+                                      {candidate.transaction.status === "pending"
+                                        ? `Dar baixa em ${candidate.transaction.description} · vencimento ${formatDate(candidate.transaction.due_date)}${plannedElsewhere(candidate.transaction)}`
+                                        : `Vincular a ${candidate.transaction.description} · ${formatDate(transactionDate(candidate.transaction))} · ${money.format(Number(candidate.transaction.amount))}`}
                                     </option>
                                   ))}
                                   <option value="__skip__">Ignorar movimentação</option>

@@ -105,6 +105,9 @@ class Company {
     if (category_id && !categories.find(({ id }) => id === category_id)?.active) throw new Error('Category is invalid for this transaction');
     const known = done.find(({ statement_reference }) => statement_reference === body.p_statement_reference);
     if (!known && done.some(({ transaction_id }) => transaction_id === body.p_transaction_id)) throw new Error('Transaction is already reconciled');
+    const linked = !known && this.entries.find(({ id }) => id === body.p_transaction_id);
+    if (linked && linked.account_id !== body.p_account_id) throw new Error('Transaction must belong to the selected account');
+    if (linked && linked.status !== 'paid') throw new Error('Only paid transactions can be reconciled');
     const id = known?.transaction_id ?? body.p_transaction_id ?? `made-${++serial}`;
     if (!this.entries.some(entry => entry.id === id)) {
       this.entries.push({ company_id: this.id, id, description: body.p_statement_description, type: body.p_statement_type, amount: body.p_statement_amount, status: 'paid', due_date: body.p_statement_date, paid_at: `${body.p_statement_date}T12:00:00Z`, account_id: body.p_account_id, category_id: null });
@@ -3773,6 +3776,187 @@ const scenarios = {
     }
   },
 
+  'an open bill that is in an imported statement is settled, and the same file repeats nothing': async app => {
+    const { page, said } = app;
+    await app.open({
+      accounts: [row('Banco', { opening_balance: 0 }), row('Caixa', { opening_balance: 0 })],
+      entries: [
+        pay(150, -1, { id: 'power', description: 'Energia', account_id: null }), pay(900, -10, { id: 'rent', description: 'Aluguel', account_id: 'Banco' }),
+        pay(80, 0, { id: 'web', description: 'Internet', account_id: 'Caixa' }), pay(60, 0, { id: 'card', description: 'Livro', account_id: null, credit_card_id: 'one' }),
+        pay(35, 0, { id: 'same', description: 'Jornal', account_id: 'Banco' }), pay(45, -20, { id: 'far', description: 'Dentista', account_id: null }),
+        pay(40, 0, { id: 'reopened', description: 'Taxa', account_id: null }),
+        pay(20, -5, { id: 'hand', description: 'Padaria', status: 'paid', paid_at: `${TODAY}T12:00:00Z`, account_id: 'Banco' }),
+      ],
+      tables: { categories: [], bank_categorization_rules: [], bank_reconciliations: [{ id: 'old', account_id: 'Caixa', transaction_id: 'reopened', statement_reference: 'old' }] },
+    });
+    const [company] = app.companies;
+    await app.go('Lançamentos');
+    await page.getByRole('button', { name: 'Importar extrato' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Importar extrato' });
+    const names = ['ENEL ENERGIA', 'PAGTO ALUGUEL', 'OPERADORA', 'LIVRARIA', 'JORNAL', 'FARMACIA', 'TAXA', 'PIX PAO'];
+    const file = () => dialog.locator('input[type="file"]').setInputFiles({ name: 'extrato.csv', mimeType: 'text/csv', buffer: Buffer.from(['Data;Descrição;Valor', ...names.map((name, index) => `${written(TODAY)};${name};-${[150, 900, 80, 60, 35, 45, 40, 20][index]},00`)].join('\n')) });
+    const does = name => dialog.getByLabel(`O que fazer com ${name}`);
+    const start = name => dialog.getByRole('button', { name, exact: true });
+    const now = id => { const { status, paid_at, account_id } = company.entries.find(entry => entry.id === id); return [status, paid_at?.slice(0, 10) ?? null, account_id]; };
+    await dialog.getByLabel('Conta ou caixa').selectOption('Banco');
+    await file();
+    await start('Importar 5 lançamentos').waitFor();
+    const state = async name => [await does(name).count() ? await does(name).inputValue() : null, await dialog.getByLabel(`Selecionar ${name}`).isChecked()];
+    assert.deepEqual(await Promise.all(names.map(state)), [
+      ['power', true], ['__review__', false], ['__review__', false], [null, true], ['same', true], ['__new__', true], [null, true], ['__review__', false],
+    ]);
+    await app.metric('Selecionados', '2 com baixa · 3 para revisar');
+    await dialog.getByText('“Padaria” já está pago nesta conta, neste dia e com este valor. Pode ser o mesmo.').waitFor();
+    assert.match(await does('OPERADORA').locator('option[value="web"]').textContent(), /Dar baixa em Internet · vencimento 24\/12\/2026 · prevista em Caixa/);
+    // What waits for the person is not selected along with the others.
+    await dialog.getByLabel('Selecionar todos').uncheck();
+    await dialog.getByLabel('Selecionar todos').check();
+    await start('Importar 5 lançamentos').waitFor();
+    await does('PAGTO ALUGUEL').selectOption('rent');
+    await start('Importar 6 lançamentos').click();
+    await dialog.getByText('6 lançamentos importados, com baixa em 3 contas em aberto.').waitFor();
+    const settled = ['paid', TODAY, 'Banco'];
+    assert.deepEqual([now('power'), now('rent'), now('same'), now('web'), now('far'), now('reopened'), now('card')[0], company.entries.length], [settled, settled, settled, ['pending', null, 'Caixa'], ['pending', null, null], ['pending', null, null], 'pending', 11]);
+
+    // The same file again: what was settled says something else, so it waits instead of going in.
+    await file();
+    await dialog.getByText('“Energia” já está pago').waitFor();
+    assert.deepEqual((await Promise.all(names.map(state))).map(([choice, checked]) => [choice, checked]), [
+      ['__review__', false], ['__review__', false], ['__review__', false], [null, false], [null, false], [null, false], [null, false], ['__review__', false],
+    ]);
+    assert.equal(await start('Importar lançamentos').isDisabled(), true);
+    await said();
+  },
+
+  'an import that stops at a bill neither loses it nor pays it twice': async app => {
+    const { page, said } = app;
+    await app.open({
+      accounts: [row('Banco', { opening_balance: 0 })],
+      entries: [pay(150, 0, { id: 'power', description: 'Energia', account_id: null }), pay(80, 0, { id: 'web', description: 'Internet', account_id: null }), pay(30, 0, { id: 'news', description: 'Jornal', account_id: null })],
+      tables: { categories: [], bank_reconciliations: [], bank_categorization_rules: [] },
+    });
+    const [company] = app.companies;
+    const of = id => company.entries.find(entry => entry.id === id);
+    await app.go('Lançamentos');
+    await page.getByRole('button', { name: 'Importar extrato' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Importar extrato' });
+    const file = (...lines) => dialog.locator('input[type="file"]').setInputFiles({ name: 'extrato.csv', mimeType: 'text/csv', buffer: Buffer.from(['Data;Descrição;Valor', ...lines.map(([name, amount]) => `${written(TODAY)};${name};${amount},00`)].join('\n')) });
+    const does = name => dialog.getByLabel(`O que fazer com ${name}`);
+    const start = name => dialog.getByRole('button', { name, exact: true });
+
+    // Changed on another computer after it was read: nothing is written, and the line waits.
+    await file(['ENERGIA', -150], ['MERCADO', -12]);
+    await does('ENERGIA').waitFor(); // read, and only then changed
+    of('power').amount = 170;
+    await start('Importar 2 lançamentos').click();
+    await said('A importação foi interrompida e nenhum lançamento entrou. “ENERGIA” não entrou: “Energia” mudou ou não está mais em aberto. Confira a linha de novo.');
+    assert.deepEqual([of('power').status, await does('ENERGIA').inputValue(), company.entries.length], ['pending', '__review__', 3]);
+
+    // Settled, and then the new ones are refused: the bill is known by its line, and only the rest goes in.
+    await file(['INTERNET', -80], ['MERCADO', -12]);
+    await start('Importar 2 lançamentos').waitFor();
+    app.failing.add('POST transactions');
+    await start('Importar 2 lançamentos').click();
+    await said('A importação foi interrompida. 1 lançamento já entrou e aparece como “Já existe nesta conta”.');
+    app.failing.clear();
+    assert.deepEqual([of('web').status, await dialog.getByLabel('Selecionar INTERNET').isDisabled()], ['paid', true]);
+    await start('Importar 1 lançamento').click();
+    await dialog.getByText('1 lançamento importado.').waitFor();
+    assert.equal(company.entries.length, 4);
+
+    // One bill for two lines: chosen for one of them, it leaves the other. What was decided stays when it stops.
+    await file(['PIX UM', -30], ['PIX DOIS', -30]);
+    await does('PIX DOIS').waitFor();
+    assert.deepEqual([await does('PIX UM').inputValue(), await does('PIX DOIS').inputValue()], ['__review__', '__review__']);
+    await does('PIX UM').selectOption('news');
+    await does('PIX DOIS').selectOption('news');
+    assert.deepEqual([await does('PIX UM').inputValue(), await does('PIX DOIS').inputValue()], ['__review__', 'news']);
+    await does('PIX UM').selectOption('__new__');
+    app.failing.add('PATCH transactions');
+    await start('Importar 2 lançamentos').click();
+    await said('A importação foi interrompida e nenhum lançamento entrou. Tente novamente.');
+    app.failing.clear();
+    assert.deepEqual([await does('PIX UM').inputValue(), await does('PIX DOIS').inputValue()], ['__new__', 'news']);
+    await start('Importar 2 lançamentos').click();
+    await dialog.getByText('2 lançamentos importados, com baixa em 1 conta em aberto.').waitFor();
+    assert.deepEqual([of('news').status, company.entries.length], ['paid', 5]);
+  },
+
+  'a decision about a bill holds however many times the import stops': async app => {
+    const { page, said } = app;
+    await app.open({
+      accounts: [row('Banco', { opening_balance: 0 })],
+      entries: [
+        pay(150, 0, { id: 'power', description: 'Energia', account_id: null }), pay(80, 0, { id: 'web', description: 'Internet', account_id: null }),
+        pay(30, 0, { id: 'news', description: 'Jornal', account_id: null }), pay(55, -1, { id: 'gas', description: 'Gás', account_id: null }),
+      ],
+      tables: { categories: [], bank_reconciliations: [], bank_categorization_rules: [] },
+    });
+    const [company] = app.companies;
+    const of = id => company.entries.find(entry => entry.id === id);
+    await app.go('Lançamentos');
+    await page.getByRole('button', { name: 'Importar extrato' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Importar extrato' });
+    const file = (...lines) => dialog.locator('input[type="file"]').setInputFiles({ name: 'extrato.csv', mimeType: 'text/csv', buffer: Buffer.from(['Data;Descrição;Valor', ...lines.map(([name, amount]) => `${written(TODAY)};${name};${amount},00`)].join('\n')) });
+    const does = name => dialog.getByLabel(`O que fazer com ${name}`);
+    const start = name => dialog.getByRole('button', { name, exact: true });
+    const nothing = 'A importação foi interrompida e nenhum lançamento entrou.';
+    /** The next settlement is answered like this. */
+    const answer = (status, body) => page.route('**/rest/v1/transactions?*', route => route.request().method() === 'PATCH'
+      ? route.fulfill({ status, body, headers: { 'access-control-allow-origin': '*', 'content-type': 'application/json' } }) : route.fallback());
+
+    // Taken from the line it was suggested to, the bill does not go back to it. An answer with nothing in it is no settlement.
+    await file(['ENERGIA', -150], ['PIX ENVIADO', -150]);
+    await does('PIX ENVIADO').selectOption('power');
+    await answer(502, '');
+    await start('Importar 1 lançamento').click();
+    await said(`${nothing} Tente novamente.`);
+    assert.deepEqual([await does('ENERGIA').inputValue(), await does('PIX ENVIADO').inputValue(), of('power').status], ['__review__', 'power', 'pending']);
+    await page.unroute('**/rest/v1/transactions?*');
+
+    // Refused by the database, it says which line and why, and the others can go in.
+    await file(['INTERNET', -80], ['MERCADO', -12]);
+    await start('Importar 2 lançamentos').waitFor();
+    await answer(400, JSON.stringify({ code: 'P0001', message: 'Not authorized' }));
+    await start('Importar 2 lançamentos').click();
+    await said(`${nothing} “INTERNET” não entrou: Seu acesso a esta empresa não permite esta ação. Fale com quem administra a empresa.`);
+    await page.unroute('**/rest/v1/transactions?*');
+    await start('Importar 1 lançamento').click();
+    await dialog.getByText('1 lançamento importado.').waitFor();
+    assert.deepEqual([of('web').status, await does('INTERNET').inputValue()], ['pending', '__review__']);
+
+    // Settled in one press, it is still known when the next ones stop, and a line that waits never goes in by itself.
+    await file(['CONTA GÁS', -55], ['PIX UM', -30], ['PIX DOIS', -30]);
+    await start('Importar 1 lançamento').click();
+    await dialog.getByText('1 lançamento importado, com baixa em 1 conta em aberto.').waitFor();
+    await does('PIX UM').selectOption('news');
+    app.failing.add('PATCH transactions');
+    for (const _ of [1, 2]) {
+      await start('Importar 1 lançamento').click();
+      await said(`${nothing} Tente novamente.`);
+      assert.equal(await dialog.getByLabel('Selecionar CONTA GÁS').isDisabled(), true);
+      assert.equal(await does('CONTA GÁS').count(), 0);
+    }
+    app.failing.clear();
+    await start('Importar 1 lançamento').click();
+    await dialog.getByText('1 lançamento importado, com baixa em 1 conta em aberto.').waitFor();
+    assert.deepEqual([await does('PIX DOIS').inputValue(), company.entries.length], ['__review__', 5]);
+    // What it offered is gone, and the field stays where the keyboard is.
+    await does('PIX DOIS').focus();
+    await does('PIX DOIS').selectOption('__new__');
+    assert.equal(await does('PIX DOIS').evaluate(select => select === document.activeElement), true);
+
+    // Of two equal lines, the one that was sent is the one that went in, and not the one that waits above it.
+    await file(['TAXA', -150], ['TAXA', -150]);
+    await does('TAXA').last().selectOption('__new__');
+    app.failing.add('POST transactions');
+    company.entries.push({ id: 'fee', company_id: company.id, type: 'expense', description: 'TAXA', amount: 150, status: 'paid', due_date: TODAY, paid_at: `${TODAY}T12:00:00Z`, account_id: 'Banco' });
+    await start('Importar 1 lançamento').click();
+    await said('A importação foi interrompida. 1 lançamento já entrou e aparece como “Já existe nesta conta”.');
+    app.failing.clear();
+    assert.deepEqual([await does('TAXA').count(), await does('TAXA').inputValue(), await dialog.locator('tbody tr').last().locator('.badge').textContent()], [1, '__review__', 'Já existe nesta conta']);
+  },
+
   'every line of a statement goes in once, to the account on the screen': async app => {
     const { page, said } = app;
     await app.open({ accounts: [row('Banco', { opening_balance: 0 }), row('Caixa', { opening_balance: 0 })] });
@@ -4668,6 +4852,186 @@ const scenarios = {
     app.writes();
     await press('Confirmar 1 item', '1 movimentação conciliada.');
     assert.deepEqual([app.writes(), saved()[0]], [['reconcile_bank_statement_entry_v3'], ['ENEL', 'Multas']]);
+  },
+
+  'an open bill that the bank paid is settled, and no other entry is made for it': async app => {
+    const { page } = app;
+    await app.open({
+      accounts: [row('Banco', { opening_balance: 0 }), row('Caixa', { opening_balance: 0 })],
+      entries: [
+        pay(150, -1, { id: 'power', description: 'Energia', account_id: null, category_id: 'Luz' }), pay(150, 30, { id: 'next', description: 'Energia', account_id: null }),
+        pay(900, -10, { id: 'rent', description: 'Aluguel', account_id: 'Banco' }), pay(80, 0, { id: 'web', description: 'Internet', account_id: 'Caixa' }),
+        pay(60, 0, { id: 'card', description: 'Livro', account_id: null, credit_card_id: 'one' }), receive(300, 0, { id: 'sale', description: 'Venda', account_id: null }),
+        pay(45, -20, { id: 'far', description: 'Dentista', account_id: null }), pay(70, 0, { id: 'gone', description: 'Desistiu', account_id: null, status: 'cancelled' }),
+      ],
+      tables: { categories: [category('Luz')], bank_reconciliations: [], bank_categorization_rules: [] },
+    });
+    const [company] = app.companies;
+    const confirm = page.locator('.reconciliation-confirm button.primary');
+    const does = name => page.getByLabel(`O que fazer com ${name}`);
+    const state = async name => [await does(name).inputValue(), await page.getByRole('row').filter({ hasText: name }).locator('.badge').textContent()];
+    await app.go('Conciliação bancária');
+    await app.statement(['ENEL ENERGIA', -150], ['PAGTO ALUGUEL', -900], ['OPERADORA', -80], ['LIVRARIA', -60], ['PIX ANA', 300], ['FARMACIA', -45], ['MERCADO', -70]);
+    await does('MERCADO').waitFor();
+    assert.deepEqual(await Promise.all(['ENEL ENERGIA', 'PAGTO ALUGUEL', 'OPERADORA', 'LIVRARIA', 'PIX ANA', 'FARMACIA', 'MERCADO'].map(state)), [
+      ['power', 'A dar baixa'], ['__review__', 'Revisar'], ['__review__', 'Revisar'], ['__new__', 'A criar'], ['sale', 'A dar baixa'], ['__new__', 'A criar'], ['__new__', 'A criar'],
+    ]);
+    // The one with nothing in common but the amount is only offered; the one on a card is not.
+    assert.deepEqual([await does('FARMACIA').locator('option').count(), await does('LIVRARIA').locator('option').count()], [3, 2]);
+    assert.match(await does('OPERADORA').locator('option[value="web"]').textContent(), /Dar baixa em Internet · vencimento 24\/12\/2026 · prevista em Caixa/);
+    assert.equal(await page.getByLabel('Categoria de ENEL ENERGIA').inputValue(), 'Luz');
+    await page.getByText('“Energia”, vencimento 23/12/2026. A baixa fica em 24/12/2026.').waitFor();
+    await app.metric('A vincular', '2 com baixa');
+    await page.getByText('Ao confirmar: baixa em 2 contas em aberto e 3 lançamentos criados. Ficam de fora: 2 para revisar.').waitFor();
+    app.writes();
+    await confirm.click();
+    await page.getByText('5 movimentações conciliadas, com baixa em 2 contas.').waitFor();
+    await app.answered();
+    const now = id => { const { status, paid_at, account_id } = company.entries.find(entry => entry.id === id); return [status, paid_at, account_id]; };
+    const settled = ['paid', `${TODAY}T12:00:00Z`, 'Banco'];
+    assert.deepEqual([now('power'), now('sale'), now('next'), now('rent')], [settled, settled, ['pending', null, null], ['pending', null, 'Banco']]);
+    assert.equal(company.entries.length, 11);
+    await does('PAGTO ALUGUEL').selectOption('rent');
+    await does('OPERADORA').selectOption('web');
+    await confirm.filter({ hasText: 'Confirmar 2 itens' }).click();
+    await page.getByText('2 movimentações conciliadas, com baixa em 2 contas.').waitFor();
+    assert.deepEqual([now('rent'), now('web'), company.entries.length, company.tables.bank_reconciliations.length], [settled, settled, 11, 7]);
+    await confirm.filter({ hasText: 'Tudo conciliado' }).waitFor();
+  },
+
+  'what runs by itself in the reconciliation never settles a bill': async app => {
+    const { page } = app;
+    const movement = (id, description, amount) => ({ id, external_account_id: 'link', provider_transaction_id: id, description, movement_type: 'expense', status: 'POSTED', amount, transaction_date: TODAY });
+    await app.open({
+      entries: [pay(150, 0, { id: 'power', description: 'ENEL ENERGIA' }), pay(80, 0, { id: 'web', description: 'INTERNET', status: 'paid', paid_at: `${TODAY}T12:00:00Z` })],
+      tables: {
+        categories: [], bank_reconciliations: [], bank_categorization_rules: [],
+        bank_reconciliation_settings: [{ safe_auto_reconcile_enabled: true, minimum_auto_score: 92, detect_duplicates: true, detect_transfers: true }],
+        bank_connection_accounts: [{ id: 'link', name: 'Banco', provider_account_id: 'bank', local_account_id: 'account' }],
+        bank_connection_transactions: [movement('one', 'ENEL ENERGIA', 150), movement('two', 'INTERNET', 80)],
+      },
+    });
+    const [company] = app.companies;
+    await app.go('Conciliação bancária');
+    app.writes();
+    await page.getByRole('button', { name: 'Atualizar dados' }).click();
+    await page.getByText('1 movimentação conciliada pela automação segura.').waitFor();
+    await app.answered();
+    assert.deepEqual([app.writes(), company.entries[0].status, await page.getByLabel('O que fazer com ENEL ENERGIA').inputValue()], [['reconcile_bank_statement_entry_v3'], 'pending', 'power']);
+  },
+
+  'a bill that changed meanwhile, or whose line was refused, is neither lost nor paid twice': async app => {
+    const { page } = app;
+    await app.open({
+      accounts: [row('Banco', { opening_balance: 0 })],
+      entries: [pay(150, 0, { id: 'power', description: 'Energia', account_id: null }), pay(80, 0, { id: 'web', description: 'Internet', account_id: null }), pay(60, 0, { id: 'gas', description: 'Gás', account_id: null })],
+      tables: { categories: [], bank_reconciliations: [], bank_categorization_rules: [] },
+    });
+    const [company] = app.companies;
+    const confirm = page.locator('.reconciliation-confirm button.primary');
+    const does = name => page.getByLabel(`O que fazer com ${name}`);
+    const of = id => company.entries.find(entry => entry.id === id);
+    const said = text => page.locator('.reconciliation-confirm [role="alert"]').filter({ hasText: text }).waitFor();
+    await app.go('Conciliação bancária');
+    await app.statement(['ENERGIA', -150]);
+    await does('ENERGIA').waitFor();
+    // Its amount was changed on another computer: it stays open, and nothing is reconciled.
+    of('power').amount = 170;
+    app.writes();
+    await confirm.click();
+    await said('“Energia” mudou ou não está mais em aberto. Confira a linha de novo.');
+    await app.answered();
+    assert.deepEqual([of('power').status, await does('ENERGIA').inputValue(), app.writes()], ['pending', '__new__', ['PATCH transactions']]);
+
+    // Settled and then refused: the line keeps the bill that is already paid, also beside another one like it.
+    const twin = pay(80, -1, { id: 'twin', company_id: company.id, description: 'Outra', status: 'paid', paid_at: `${day(-1)}T12:00:00Z`, account_id: 'Banco' });
+    await app.statement(['INTERNET', -80]);
+    await does('INTERNET').waitFor();
+    company.entries.push(twin);
+    app.failing.add('reconcile_bank_statement_entry_v3');
+    await confirm.click();
+    await said('“Internet” já ficou com a baixa; falta só conciliar.');
+    app.failing.clear();
+    await app.answered();
+    assert.deepEqual([of('web').status, await does('INTERNET').inputValue()], ['paid', 'web']);
+    await page.getByRole('row').filter({ hasText: 'INTERNET' }).getByText('A vincular').waitFor();
+    await confirm.click();
+    await page.getByText('1 movimentação conciliada.').waitFor();
+    assert.deepEqual([company.entries.length, company.tables.bank_reconciliations.length], [4, 1]);
+
+    // The line had already been reconciled on another computer, with another entry: the bill is given back.
+    await app.statement(['GÁS', -60]);
+    await does('GÁS').waitFor();
+    company.reconcile_bank_statement_entry_v3 = () => 'another';
+    await confirm.click();
+    await said('Esta linha já tinha sido conciliada com outro lançamento. “Gás” continua em aberto.');
+    assert.deepEqual([of('gas').status, of('gas').paid_at, of('gas').account_id], ['pending', null, null]);
+  },
+
+  'interrupted in the middle, a settlement stays with its line, also below another one like it': async app => {
+    const { page } = app;
+    await app.open({
+      accounts: [row('Banco', { opening_balance: 0 })],
+      entries: [pay(900, 0, { id: 'rent', description: 'Aluguel', account_id: null }), pay(30, 0, { id: 'news', description: 'Jornal', account_id: null })],
+      tables: { categories: [], bank_reconciliations: [], bank_categorization_rules: [] },
+    });
+    const [company] = app.companies;
+    const confirm = page.locator('.reconciliation-confirm button.primary');
+    const does = name => page.getByLabel(`O que fazer com ${name}`);
+    const both = (...names) => Promise.all(names.map(name => does(name).inputValue()));
+    const stopped = page.locator('.reconciliation-confirm [role="alert"]').filter({ hasText: 'A conciliação foi interrompida após 0 itens' });
+    await app.go('Conciliação bancária');
+
+    // The answer to the settlement is lost, but it was saved.
+    await app.statement(['PIX ENVIADO', -900], ['PAGTO ALUGUEL', -900]);
+    await does('PAGTO ALUGUEL').waitFor();
+    assert.deepEqual(await both('PIX ENVIADO', 'PAGTO ALUGUEL'), ['__review__', 'rent']);
+    app.failing.add('PATCH transactions');
+    Object.assign(company.entries[0], { status: 'paid', paid_at: `${TODAY}T12:00:00Z`, account_id: 'Banco' });
+    await confirm.click();
+    await stopped.waitFor();
+    app.failing.clear();
+    await app.answered();
+    assert.deepEqual(await both('PIX ENVIADO', 'PAGTO ALUGUEL'), ['__new__', 'rent']);
+
+    // Settled, and the line refused: chosen by hand for the second line, it does not go to the first one.
+    await app.statement(['PIX UM', -30], ['PIX DOIS', -30]);
+    await does('PIX DOIS').waitFor();
+    await does('PIX DOIS').selectOption('news');
+    app.failing.add('reconcile_bank_statement_entry_v3');
+    await confirm.click();
+    await stopped.waitFor();
+    app.failing.clear();
+    await app.answered();
+    assert.deepEqual(await both('PIX UM', 'PIX DOIS'), ['__new__', 'news']);
+    await confirm.filter({ hasText: 'Confirmar 2 itens' }).click();
+    await page.getByText('2 movimentações conciliadas.').waitFor();
+    assert.deepEqual([company.entries.length, company.tables.bank_reconciliations.map(({ transaction_id }) => transaction_id).includes('news')], [3, true]);
+  },
+
+  'a bill is only suggested when nothing else may be what the bank paid': async app => {
+    const { page } = app;
+    const taken = { id: 'old', account_id: 'Caixa', transaction_id: 'reopened', statement_reference: 'old', statement_date: day(-9), statement_amount: 40, statement_type: 'expense', statement_description: 'Taxa' };
+    await app.open({
+      accounts: [row('Banco', { opening_balance: 0 }), row('Caixa', { opening_balance: 0 })],
+      entries: [
+        pay(900, 0, { id: 'rent', description: 'Aluguel', account_id: null }), pay(50, 0, { id: 'week', description: 'Feira', account_id: null }),
+        pay(50, -3, { id: 'paid', description: 'Feira', account_id: 'Banco', status: 'paid', paid_at: `${day(-3)}T12:00:00Z` }), pay(40, 0, { id: 'reopened', description: 'Taxa', account_id: null }),
+        pay(30, 0, { id: 'one', description: 'Jornal', account_id: null }),
+      ],
+      tables: { categories: [], bank_reconciliations: [taken], bank_categorization_rules: [] },
+    });
+    const does = name => page.getByLabel(`O que fazer com ${name}`).inputValue();
+    await app.go('Conciliação bancária');
+    // Two lines for one bill: the one with its name has it, wherever it is in the statement, and the other waits.
+    await app.statement(['PIX ENVIADO', -900], ['PAGTO ALUGUEL', -900], ['FEIRANTE', -50], ['TAXA', -40], ['PIX UM', -30], ['PIX DOIS', -30]);
+    await page.getByLabel('O que fazer com PIX DOIS').waitFor();
+    assert.deepEqual(await Promise.all(['PIX ENVIADO', 'PAGTO ALUGUEL', 'FEIRANTE', 'TAXA', 'PIX UM', 'PIX DOIS'].map(does)), ['__review__', 'rent', '__review__', '__new__', '__review__', '__review__']);
+    await page.locator('.reconciliation-confirm button.primary').click();
+    await page.getByText('2 movimentações conciliadas, com baixa em 1 conta.').waitFor();
+    await app.answered();
+    // The bill has its line now, so the other one is something else.
+    assert.equal(await does('PIX ENVIADO'), '__new__');
   },
 
   'movements to which the bank gave the same number are each reconciled, once': async app => {

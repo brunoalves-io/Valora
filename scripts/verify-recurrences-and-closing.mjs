@@ -900,6 +900,41 @@ try {
   broken = () => undefined;
   passed('edição ou conciliação recusada: a tela diz como resolver, e em que item a conciliação parou');
 
+  // With the rules of the database: a bill is settled, and only then reconciled.
+  const bill = async () => (await query(`select t.status, (t.paid_at at time zone 'UTC')::text as paid, a.name as account, r.statement_reference is not null as reconciled
+    from transactions t left join financial_accounts a on a.id = t.account_id left join bank_reconciliations r on r.transaction_id = t.id where t.description = 'Conta de gás'`)).map(Object.values);
+  await query(`insert into transactions (company_id, created_by, type, description, amount, due_date, status)
+    select company_id, created_by, 'expense', 'Conta de gás', 73.21, $1::date, 'pending' from transactions where description = 'Aluguel antigo' limit 1`, [await day(-31)]);
+  await open('Contas a pagar');
+  await open('Conciliação bancária');
+  await page.getByRole('combobox', {name: 'Conta ou caixa'}).selectOption({label: 'Conta da oficina'});
+  await page.locator('input[type="file"]').setInputFiles({name: 'extrato.csv', mimeType: 'text/csv', buffer: Buffer.from(`Data;Descrição;Valor\n${written(await day(-30))};PAGTO GÁS;-73,21\n`)});
+  await page.getByText('A dar baixa', {exact: true}).waitFor();
+  assert.deepEqual(await bill(), [['pending', null, null, false]]);
+  await page.getByRole('button', {name: 'Confirmar 1 item'}).click();
+  await page.getByText('1 movimentação conciliada, com baixa em 1 conta.').waitFor();
+  assert.deepEqual(await bill(), [['paid', `${await day(-30)} 12:00:00`, 'Conta da oficina', true]]);
+  await query(`delete from bank_reconciliations where transaction_id in (select id from transactions where description = 'Conta de gás')`);
+
+  // The same bill by the other way, "Importar extrato". The file that was imported before does not bring it again.
+  await query(`update transactions set status = 'pending', paid_at = null, account_id = null where description = 'Conta de gás'`);
+  await open('Lançamentos');
+  await page.getByRole('button', {name: 'Importar extrato'}).click();
+  const statementWindow = page.getByRole('dialog', {name: 'Importar extrato'});
+  await statementWindow.getByLabel('Conta ou caixa').selectOption({label: 'Conta da oficina'});
+  const give = async () => statementWindow.locator('input[type="file"]').setInputFiles({name: 'extrato.csv', mimeType: 'text/csv', buffer: Buffer.from(`Data;Descrição;Valor\n${written(await day(-30))};PAGTO GÁS;-73,21\n`)});
+  await give();
+  await statementWindow.getByRole('button', {name: 'Importar 1 lançamento'}).click();
+  await statementWindow.getByText('1 lançamento importado, com baixa em 1 conta em aberto.').waitFor();
+  assert.deepEqual(await bill(), [['paid', `${await day(-30)} 12:00:00`, 'Conta da oficina', false]]);
+  await give();
+  await statementWindow.getByText('“Conta de gás” já está pago nesta conta').waitFor();
+  assert.equal((await query(`select id from transactions where description = 'PAGTO GÁS'`)).length, 0);
+  await statementWindow.getByRole('button', {name: 'Cancelar', exact: true}).click();
+  await statementWindow.waitFor({state: 'detached'});
+  await query(`delete from transactions where description = 'Conta de gás'`);
+  passed('conciliação: a conta em aberto recebe a baixa no dia e na conta do banco, e é conciliada');
+
   await rewind(rent);
   await generate();
   assert.equal((await stopped()).length, 1);

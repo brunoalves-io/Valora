@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
 import { InterfaceIcon } from "./InterfaceIcon";
 import {
   Badge,
+  describeError,
   Dialog,
   Flow,
   flowMoney,
@@ -15,6 +16,9 @@ import {
   sidelessStatement,
 } from "./ui";
 import { readRows } from "../lib/readRows";
+import { settledDate, writtenDate } from "../lib/dates";
+import { openBillsFor, suggestBills } from "../lib/reconciliationAutomation";
+import { settleBill } from "../lib/settleBill";
 import { supabase } from "../lib/supabase";
 import {
   parseStatementFile,
@@ -29,17 +33,43 @@ type Account = {
   name: string;
 };
 
-type ImportRowState = StatementImportRow & {
-  selected: boolean;
-  duplicate: boolean;
-};
-
 type ExistingEntry = {
+  id: string;
   description: string;
   amount: number;
   type: "income" | "expense";
   due_date: string;
+  status: string;
+  paid_at: string | null;
+  account_id: string | null;
+  credit_card_id: string | null;
+  updated_at: string;
 };
+
+type ImportRowState = StatementImportRow & {
+  selected: boolean;
+  duplicate: boolean;
+  /** What the line becomes: a new entry, the settlement of an open bill (its id), or nothing until the person decides. */
+  choice: string;
+  bills: ExistingEntry[];
+  /** One already paid that day in the account, with the same amount and another description. */
+  alike: ExistingEntry | null;
+  /** There was something to decide: the field stays, also after what it offered is gone. */
+  asked: boolean;
+};
+
+const NEW = "__new__";
+const REVIEW = "__review__";
+
+/** What the import is going to write. A line to review is not, even when it was selected before. */
+const goesIn = (row: ImportRowState) => row.selected && !row.duplicate && row.choice !== REVIEW;
+
+/** The day some days away from another one. */
+function dayFrom(day: string, days: number) {
+  const date = new Date(`${day}T12:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
 
 type Props = {
   open: boolean;
@@ -71,8 +101,8 @@ export function StatementImportDialog({
   const [filesRead, setFilesRead] = useState(0);
   const latestCheck = useRef(0);
   const [importing, setImporting] = useState(false);
-  // The import stopped, and how much of it was saved is still to be read.
-  const interrupted = useRef(false);
+  // The import stopped, for this reason when it is known, and how much of it was saved is still to be read.
+  const interrupted = useRef<{ reason: string; refusedId?: string } | null>(null);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
 
@@ -94,7 +124,10 @@ export function StatementImportDialog({
     setSuccess("");
   }, [open]);
 
-  /** Marks the rows that are already in the account: without that, importing could repeat them. */
+  /**
+   * Marks the rows that are already in the account and finds the open bills that the others may have paid: without that,
+   * importing could repeat them. All in one read, so that a bill settled meanwhile is not missing from the two.
+   */
   async function checkDuplicates() {
     const check = ++latestCheck.current;
     const checking = Boolean(open && accountId && rows.length && supabase);
@@ -104,76 +137,139 @@ export function StatementImportDialog({
 
     const client = supabase;
     const dates = rows.map((row) => row.date).sort();
-    const { data, error: queryError } = await readRows<ExistingEntry>((from, to) =>
-      client
-        .from("transactions")
-        .select("description, amount, type, due_date", { count: "exact" })
-        .eq("company_id", companyId)
-        .eq("account_id", accountId)
-        .gte("due_date", dates[0])
-        .lte("due_date", dates[dates.length - 1])
-        .order("id")
-        .range(from, to),
-    );
+    const [first, last] = [dates[0], dates[dates.length - 1]];
+    const here = `account_id.eq.${accountId}`;
+    const [{ data, error: entriesError }, reconciled] = await Promise.all([
+      readRows<ExistingEntry>((from, to) =>
+        client
+          .from("transactions")
+          .select("id, description, amount, type, due_date, status, paid_at, account_id, credit_card_id, updated_at", { count: "exact" })
+          .eq("company_id", companyId)
+          .or(
+            `and(${here},due_date.gte.${first},due_date.lte.${last}),` +
+              // A day more on each side: the database counts them in another time zone.
+              `and(${here},status.eq.paid,paid_at.gte.${dayFrom(first, -1)},paid_at.lte.${dayFrom(last, 2)}),` +
+              "and(status.eq.pending,credit_card_id.is.null)",
+          )
+          .order("id")
+          .range(from, to),
+      ),
+      readRows<{ transaction_id: string }>((from, to) =>
+        client
+          .from("bank_reconciliations")
+          .select("transaction_id", { count: "exact" })
+          .eq("company_id", companyId)
+          .order("id")
+          .range(from, to),
+      ),
+    ]);
+    const queryError = entriesError ?? reconciled.error;
     if (check !== latestCheck.current) return;
 
     setCheckingDuplicates(false);
+    const stop = interrupted.current;
     if (queryError) {
       setUnchecked(true);
       setError(
-        `${interrupted.current ? "A importação foi interrompida. " : ""}Não foi possível conferir o que já está nesta conta. Confira de novo antes de importar, para não repetir lançamentos.`,
+        `${stop ? "A importação foi interrompida. " : ""}Não foi possível conferir o que já está nesta conta. Confira de novo antes de importar, para não repetir lançamentos.`,
       );
       return;
     }
 
-    // Two equal lines are two entries: only as many are marked as there are in the account, the ones sent first.
-    const inAccount = new Map<string, number>();
-    for (const { due_date: date, ...item } of data) {
-      const signature = statementRowSignature({ date, ...item });
-      inAccount.set(signature, (inAccount.get(signature) ?? 0) + 1);
-    }
+    // What is on a credit card is paid with its invoice, and one that was reconciled and then opened again has its line.
+    const withLine = new Set(reconciled.data.map(({ transaction_id }) => transaction_id));
+    const openBills = data.filter(({ id, status, credit_card_id }) => status === "pending" && !credit_card_id && !withLine.has(id));
+    const others = new Set(data.filter((entry) => entry.account_id === accountId && !openBills.includes(entry)));
+    const paidOn = (entry: ExistingEntry) => settledDate(entry.paid_at) ?? entry.due_date;
+
     const marked = new Set<number>();
-    const turn = (row: ImportRowState) => (row.duplicate ? 0 : row.selected ? 1 : 2);
+    // The bills that this window settled, now or in a press before: they have another day and another description.
+    if (stop) {
+      for (const [index, row] of rows.entries()) {
+        const bill = (goesIn(row) || row.duplicate) && [...others].find(({ id, status }) => id === row.choice && status === "paid");
+        if (!bill || paidOn(bill) !== row.date) continue;
+        marked.add(index);
+        others.delete(bill);
+      }
+    }
+
+    // Two equal lines are two entries: only as many are marked as there are in the account, the ones sent first.
+    const inAccount = new Map<string, ExistingEntry[]>();
+    for (const entry of others) {
+      const signature = statementRowSignature({ ...entry, date: entry.due_date });
+      inAccount.set(signature, [...(inAccount.get(signature) ?? []), entry]);
+    }
+    const turn = (row: ImportRowState) => (row.duplicate ? 0 : goesIn(row) ? 1 : 2);
     const inTurn = [...rows.keys()].sort((a, b) => turn(rows[a]) - turn(rows[b]));
     const saved = rows.map(savedSignatures);
     // First the ones that say the same, so that no other one takes their place.
     for (const way of [0, 1]) {
       for (const index of inTurn) {
-        const signature = marked.has(index) ? undefined : saved[index][way].find((one) => inAccount.get(one));
+        const signature = marked.has(index) ? undefined : saved[index][way].find((one) => inAccount.get(one)?.length);
         if (!signature) continue;
         marked.add(index);
-        inAccount.set(signature, inAccount.get(signature)! - 1);
+        others.delete(inAccount.get(signature)!.shift()!);
       }
     }
-    const entered = rows.filter((row, index) => row.selected && !row.duplicate && marked.has(index)).length;
+    const entered = rows.filter((row, index) => goesIn(row) && marked.has(index)).length;
+
+    const alike = rows.map((row, index) =>
+      marked.has(index)
+        ? null
+        : [...others].find(
+            (entry) =>
+              entry.status === "paid" &&
+              entry.type === row.type &&
+              Number(entry.amount).toFixed(2) === row.amount.toFixed(2) &&
+              paidOn(entry) === row.date,
+          ) ?? null,
+    );
+    const offered = rows.map((row, index) => (marked.has(index) ? [] : openBillsFor(row, openBills)));
+    const suggested = suggestBills(offered.map((bills, index) => (alike[index] ? [] : bills)), accountId);
+    const choices = rows.map(({ choice }, index) => {
+      // What was decided stays, and what waits goes on waiting, unless the bill is no longer there to be settled.
+      if (stop) {
+        if (rows[index].id === stop.refusedId) return REVIEW;
+        return marked.has(index) || choice === NEW || offered[index].some(({ transaction }) => transaction.id === choice) ? choice : REVIEW;
+      }
+      if (alike[index]) return REVIEW;
+      return suggested[index] ?? (offered[index].some(({ likely }) => likely) ? REVIEW : NEW);
+    });
 
     setRows((current) =>
       current.map((row, index) => ({
         ...row,
         duplicate: marked.has(index),
         selected: marked.has(index) ? false : row.duplicate ? true : row.selected,
+        choice: choices[index],
+        bills: offered[index].map(({ transaction }) => transaction),
+        alike: alike[index],
+        asked: Boolean(offered[index].length || alike[index] || choices[index] === REVIEW || (stop && row.asked)),
       })),
     );
     setError(
-      !interrupted.current
+      !stop
         ? ""
         : entered
-          ? `A importação foi interrompida. ${plural(entered, "lançamento já entrou e aparece", "lançamentos já entraram e aparecem")} como “Já existe nesta conta”.`
-          : "A importação foi interrompida e nenhum lançamento entrou. Tente novamente.",
+          ? `A importação foi interrompida. ${plural(entered, "lançamento já entrou e aparece", "lançamentos já entraram e aparecem")} como “Já existe nesta conta”.${stop.reason && ` ${stop.reason}`}`
+          : `A importação foi interrompida e nenhum lançamento entrou. ${stop.reason || "Tente novamente."}`,
     );
-    if (interrupted.current && entered) void onImported();
-    interrupted.current = false;
+    if (stop && entered) void onImported();
+    interrupted.current = null;
   }
 
   useEffect(() => {
-    interrupted.current = false;
+    interrupted.current = null;
     void checkDuplicates();
   }, [open, accountId, companyId, filesRead]);
 
   const selectedCount = useMemo(
-    () => rows.filter((row) => row.selected && !row.duplicate).length,
+    () => rows.filter(goesIn).length,
     [rows],
   );
+
+  const settleCount = rows.filter((row) => goesIn(row) && row.choice !== NEW).length;
+  const reviewCount = rows.filter((row) => !row.duplicate && row.choice === REVIEW).length;
 
   const duplicateCount = useMemo(
     () => rows.filter((row) => row.duplicate).length,
@@ -183,7 +279,7 @@ export function StatementImportDialog({
   const totals = useMemo(() => {
     return rows.reduce(
       (result, row) => {
-        if (!row.selected || row.duplicate) return result;
+        if (!goesIn(row)) return result;
         if (row.type === "income") result.income += row.amount;
         else result.expense += row.amount;
         return result;
@@ -213,6 +309,10 @@ export function StatementImportDialog({
           ...row,
           selected: true,
           duplicate: false,
+          choice: NEW,
+          bills: [],
+          alike: null,
+          asked: false,
         })),
       );
       // The check of the lines comes right after: until it ends, nothing is said about them.
@@ -247,13 +347,23 @@ export function StatementImportDialog({
     );
   }
 
+  /** Decides what a line becomes. A bill is paid by one line only: chosen here, the other one that had it is to be reviewed. */
+  function choose(id: string, choice: string) {
+    setRows((current) =>
+      current.map((row) => {
+        if (row.id === id) return { ...row, choice, selected: true };
+        return choice !== NEW && !row.duplicate && row.choice === choice ? { ...row, choice: REVIEW } : row;
+      }),
+    );
+  }
+
   function toggleAll() {
-    const selectable = rows.filter((row) => !row.duplicate);
+    const selectable = selectableRows;
     const allSelected = selectable.length > 0 && selectable.every((row) => row.selected);
 
     setRows((current) =>
       current.map((row) =>
-        row.duplicate ? row : { ...row, selected: !allSelected },
+        selectable.includes(row) ? { ...row, selected: !allSelected } : row,
       ),
     );
   }
@@ -266,7 +376,7 @@ export function StatementImportDialog({
       return;
     }
 
-    const selected = rows.filter((row) => row.selected && !row.duplicate);
+    const selected = rows.filter(goesIn);
     if (!selected.length) {
       setError("Selecione pelo menos um lançamento para importar.");
       return;
@@ -276,7 +386,24 @@ export function StatementImportDialog({
     setError("");
     setSuccess("");
 
-    const payload = selected.map((row) => ({
+    const stopped = (reason = "", refusedId?: string) => {
+      // Part of them may be saved, or all of them with only the answer lost.
+      interrupted.current = { reason, refusedId };
+      setImporting(false);
+      return checkDuplicates();
+    };
+
+    const settledNow = new Set<string>();
+    for (const row of selected) {
+      const bill = row.bills.find(({ id }) => id === row.choice);
+      if (!bill) continue;
+      const { refused, unknown } = await settleBill(supabase, { companyId, accountId, bill, paidOn: row.date, stamp: new Date().toISOString() });
+      // Refused, the line waits, so that the next press does not stop at it again.
+      if (refused) return unknown ? stopped() : stopped(`“${row.description}” não entrou: ${describeError(refused)}`, row.id);
+      settledNow.add(bill.id);
+    }
+
+    const payload = selected.filter(({ choice }) => choice === NEW).map((row) => ({
       company_id: companyId,
       type: row.type,
       description: row.description,
@@ -296,31 +423,32 @@ export function StatementImportDialog({
         .from("transactions")
         .insert(chunk);
 
-      if (insertError) {
-        // Part of them may be saved, or all of them with only the answer lost.
-        interrupted.current = true;
-        setImporting(false);
-        return checkDuplicates();
-      }
+      if (insertError) return stopped();
     }
 
     await onImported();
     setRows((current) =>
       current.map((row) =>
-        row.selected && !row.duplicate
+        goesIn(row)
           ? { ...row, duplicate: true, selected: false }
-          : row,
+          : { ...row, bills: row.bills.filter(({ id }) => !settledNow.has(id)) },
       ),
     );
     setSuccess(
-      `${selected.length} lançamento${selected.length === 1 ? "" : "s"} importado${selected.length === 1 ? "" : "s"}.`,
+      `${plural(selected.length, "lançamento importado", "lançamentos importados")}${settledNow.size ? `, com baixa em ${plural(settledNow.size, "conta em aberto", "contas em aberto")}` : ""}.`,
     );
     setImporting(false);
   }
 
+  /** The account that a bill was planned for, when it is not this one. */
+  function plannedElsewhere({ account_id }: ExistingEntry) {
+    if (!account_id || account_id === accountId) return "";
+    return ` · prevista em ${accounts.find(({ id }) => id === account_id)?.name ?? "outra conta"}`;
+  }
+
   const reading = parsing || checkingDuplicates;
   const finished = Boolean(success) && selectedCount === 0;
-  const selectableRows = rows.filter((row) => !row.duplicate);
+  const selectableRows = rows.filter((row) => !row.duplicate && row.choice !== REVIEW);
   const leftOut = statement ? leftOutOfStatement(statement) : "";
 
   return (
@@ -328,7 +456,7 @@ export function StatementImportDialog({
       open={open}
       size="lg"
       title="Importar extrato"
-      description="Revise os lançamentos antes de gravar. O que já existe na mesma conta não entra de novo."
+      description="Revise os lançamentos antes de gravar. O que já existe na mesma conta não entra de novo, e a conta em aberto recebe a baixa."
       busy={importing || reading}
       closeOnBackdrop={rows.length === 0}
       onClose={onClose}
@@ -421,7 +549,7 @@ export function StatementImportDialog({
 
       <p className="visually-hidden" role="status" aria-atomic="true">
         {statement && !reading && !success
-          ? `${plural(rows.length, "lançamento encontrado", "lançamentos encontrados")}${duplicateCount ? `, ${plural(duplicateCount, "já existe", "já existem")} nesta conta` : ""}. ${leftOut}`
+          ? `${plural(rows.length, "lançamento encontrado", "lançamentos encontrados")}${duplicateCount ? `, ${plural(duplicateCount, "já existe", "já existem")} nesta conta` : ""}${reviewCount ? `, ${reviewCount} para revisar` : ""}. ${leftOut}`
           : ""}
       </p>
       {error && <Notice tone="error">{error}</Notice>}
@@ -433,7 +561,11 @@ export function StatementImportDialog({
       {rows.length > 0 && (
         <>
           <MetricStrip label="Resumo da importação">
-            <Metric label="Selecionados" value={selectedCount} />
+            <Metric
+              label="Selecionados"
+              value={selectedCount}
+              note={!checkingDuplicates && [settleCount && `${settleCount} com baixa`, reviewCount && `${reviewCount} para revisar`].filter(Boolean).join(" · ")}
+            />
             <Metric label="Entradas" value={money.format(totals.income)} />
             <Metric label="Saídas" value={money.format(totals.expense)} />
             <Metric label="Já existentes" value={checkingDuplicates ? "…" : duplicateCount} />
@@ -460,12 +592,12 @@ export function StatementImportDialog({
               </thead>
               <tbody>
                 {rows.map((row) => (
-                  <tr key={row.id} className={row.duplicate ? "is-muted" : row.selected ? "is-selected" : undefined}>
+                  <tr key={row.id} className={row.duplicate ? "is-muted" : goesIn(row) ? "is-selected" : undefined}>
                     <td className="check-cell">
                       <input
                         type="checkbox"
-                        checked={row.selected}
-                        disabled={row.duplicate || importing}
+                        checked={goesIn(row)}
+                        disabled={row.duplicate || row.choice === REVIEW || importing}
                         onChange={() => toggleRow(row.id)}
                         aria-label={`Selecionar ${row.description}`}
                       />
@@ -476,6 +608,37 @@ export function StatementImportDialog({
                     <td>
                       <strong>{row.description}</strong>
                       {row.duplicate && <> <Badge>Já existe nesta conta</Badge></>}
+                      {!row.duplicate && !checkingDuplicates && row.asked && (
+                        <>
+                          {row.choice === REVIEW && <> <Badge tone="warning">Revisar</Badge></>}
+                          <select
+                            className="import-decision"
+                            aria-label={`O que fazer com ${row.description}`}
+                            value={row.choice}
+                            onChange={(event) => choose(row.id, event.target.value)}
+                            disabled={importing || unchecked}
+                          >
+                            {row.choice === REVIEW && <option value={REVIEW}>Escolha o que fazer</option>}
+                            <option value={NEW}>Criar novo lançamento</option>
+                            {row.bills.map((bill) => (
+                              <option key={bill.id} value={bill.id}>
+                                Dar baixa em {bill.description} · vencimento {writtenDate(bill.due_date)}{plannedElsewhere(bill)}
+                              </option>
+                            ))}
+                          </select>
+                          <span className="cell-subtitle">
+                            {row.choice === NEW
+                              ? row.bills.length > 0 ? "Há conta em aberto com este valor." : "Entra como um lançamento novo."
+                              : row.choice !== REVIEW
+                                ? `A baixa fica em ${writtenDate(row.date)}.`
+                                : row.alike
+                                  ? `“${row.alike.description}” já está ${row.type === "income" ? "recebido" : "pago"} nesta conta, neste dia e com este valor. Pode ser o mesmo.`
+                                  : row.bills.length > 0
+                                    ? "Há conta em aberto com este valor. Escolha a baixa ou crie um lançamento novo."
+                                    : "A conta desta linha mudou ou já teve a baixa. Confira antes de criar um lançamento."}
+                          </span>
+                        </>
+                      )}
                     </td>
                     <td><Flow type={row.type} /></td>
                     <td className={`amount ${row.type}`}>
