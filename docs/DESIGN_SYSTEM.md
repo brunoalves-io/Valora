@@ -338,8 +338,8 @@ recebido abre o `SettleDialog`, com valor, data e conta já preenchidos (ver "Ba
   ponteiro ou o teclado.
 - À vista ficam o que só consulta o registro, o próximo passo que ele espera e
   "Editar". O resto vai para "Mais opções" (`RowMenu`), a última coisa da linha; no
-  menu, o que apaga vem por último, depois de um fio. Uma lista com uma ação só mostra a
-  ação e não tem menu (Equipe, Contas a pagar e a receber, Faturas, Fechamento mensal).
+  menu, o que apaga vem por último, depois de um fio. Uma lista sem outras ações não
+  tem menu (Equipe, Contas a pagar e a receber, Faturas, Fechamento mensal).
   Fora das tabelas, os anexos também têm o menu. Alertas e Conexões bancárias deixam todas
   as ações à vista; nas conversas da Valora IA, a lixeira fica à vista na que está aberta e
   aparece nas outras com o ponteiro ou o teclado.
@@ -500,6 +500,25 @@ e `verify-transaction-filters.mjs`.
   página de itens, e o total nunca se separa do desconto.
 - "PDF" fica à vista na linha, também para o Visualizador e na proposta que já virou conta. Enquanto o arquivo é feito, a
   roda toma o lugar da palavra e as outras ações continuam onde estavam.
+
+## Cobrança por Pix
+
+`src/lib/pix.ts` confere a chave e monta o "copia e cola"; `qrCode.ts` desenha o QR Code; `PixChargeDialog` cobra uma conta a
+receber. Testes: `test-pix.mjs`, `test-proposal-pdf.mjs` e `verify-pix.mjs`; `scripts/qr-reader.mjs` lê o desenho pronto, sem
+usar o código que o fez.
+
+- É o Pix estático do manual do Banco Central: a chave da empresa e o valor, sem intermediário. Ninguém avisa que o dinheiro
+  caiu, e a janela diz isso: a baixa é feita à mão ou na Conciliação.
+- A chave fica em `companies.pix_key` do jeito que o banco a conhece, com o dígito de CPF e CNPJ conferido. A pessoa escolhe o
+  tipo: onze números servem para um CPF e para um celular. O CNPJ com letras vale.
+- Configurações só envia a chave quando ela foi mexida ali: salvar o endereço não desfaz a que mudou em outro computador.
+- Valor e chave são lidos ao abrir a janela, e não tirados da lista. Se a conta já foi recebida, a janela fecha e diz por quê.
+- O QR Code é preto no branco nos dois temas, com a borda clara de quatro quadrados em volta.
+- "Cobrar com Pix" consulta e não muda nada: o Visualizador também tem. Sem chave, a janela leva a Configurações quem pode
+  cadastrar, e diz aos outros a quem pedir.
+- No PDF da proposta, só se a empresa marcar em Configurações, e nunca na vencida, na rejeitada ou na que já virou conta a
+  receber: o cliente poderia pagar duas vezes. O código vai em uma linha só, porque copiado de duas teria uma quebra no meio.
+- A empresa é lida inteira (`select("*")`) onde a chave importa: um banco sem as colunas recusaria a leitura pelo nome.
 
 ## Criar uma vez só
 

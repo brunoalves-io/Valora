@@ -128,6 +128,12 @@ export class PdfPage {
     this.drawn.push(`${ink.map(number).join(" ")} RG ${number(thickness)} w ${number(x1)} ${at} m ${number(x2)} ${at} l S`);
   }
 
+  /** Rows of dark squares, as a QR Code has, all in one drawing: with one for each row, a line of light shows between them. */
+  squares(rows: ReadonlyArray<{ x: number; y: number; length: number }>, x: number, y: number, side: number, ink: Ink) {
+    const drawn = rows.map((row) => `${row.x} ${-row.y - 1} ${row.length} 1 re`).join(" ");
+    this.drawn.push(`q ${ink.map(number).join(" ")} rg ${number(side)} 0 0 ${number(side)} ${number(x)} ${number(PAGE.height - y)} cm ${drawn} f Q`);
+  }
+
   /** The picture of the file, with its top left corner here. */
   picture(x: number, y: number, width: number, height: number) {
     this.drawn.push(`q ${number(width)} 0 0 ${number(height)} ${number(x)} ${number(PAGE.height - y - height)} cm /Im1 Do Q`);

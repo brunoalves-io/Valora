@@ -628,6 +628,11 @@ details.disclosure[open] > summary::before { transform: rotate(45deg) translate(
 /* What the difference becomes is said under the fields; its line is always there, so that the window does not jump. */
 .settle-form { display: grid; gap: var(--valora-space-4); }
 .settle-form > .form-hint { min-height: 1.4em; margin-block: calc(var(--valora-space-1) * -1) 0; }
+/* The QR Code is on white in both themes: a camera reads dark on light. */
+.pix-charge { display: grid; gap: var(--valora-space-4); }
+.qr-code { justify-self: center; width: min(100%, 15rem); border-radius: var(--valora-radius-sm); }
+.pix-code { resize: none; font-size: var(--valora-text-small); word-break: break-all; }
+.pix-copy { min-width: 9.5rem; }
 /* Facts to read, not to edit. */
 .fact-list { display: grid; }
 .fact-list > div { display: grid; grid-template-columns: minmax(7rem, 11rem) minmax(0, 1fr); gap: var(--valora-space-1) var(--valora-space-4); padding-block: var(--valora-space-2); border-block-start: 1px solid var(--valora-border-subtle); }

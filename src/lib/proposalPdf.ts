@@ -3,6 +3,8 @@ import { money } from "../components/ui/format";
 import { writtenDate } from "./dates";
 import { inCents, itemsInCents } from "./money";
 import { PAGE, PdfPage, printable, textWidth, wrapText, writePdf, type Ink, type Picture } from "./pdf";
+import { namedPixKey } from "./pix";
+import { qrCode, runs } from "./qrCode";
 import { safeFileName } from "./saveFile";
 import { namedTaxId } from "./taxId";
 
@@ -40,6 +42,8 @@ export type ProposalDocument = {
   };
   items: Array<{ description: string; quantity: Amount; unit_price: Amount }>;
   logo?: Picture | null;
+  /** What pays the total, when the company wants it in its proposals and this one can still be paid. */
+  pix?: { key: string; code: string } | null;
 };
 
 const INK: Ink = [0.09, 0.13, 0.19];
@@ -77,7 +81,7 @@ function phones({ phone, whatsapp }: ProposalDocument["company"]) {
   return [phone, digits(whatsapp) && `WhatsApp ${whatsapp!.trim()}`];
 }
 
-export function proposalPdf({ company, customer, proposal, items, logo }: ProposalDocument) {
+export function proposalPdf({ company, customer, proposal, items, logo, pix }: ProposalDocument) {
   let lost = false;
   const say = (text: string) => {
     const made = printable(text);
@@ -215,6 +219,27 @@ export function proposalPdf({ company, customer, proposal, items, logo }: Propos
     if (y + 16 + Math.min(lines.length, 2) * LEADING > BOTTOM) turn();
     write(["Observações"], MARGIN, { size: SMALL, leading: 15, ink: SOFT });
     write(lines, MARGIN);
+  }
+
+  if (pix) {
+    const squares = qrCode(pix.code);
+    const SIDE = 100;
+    // In one line, however small: what is copied from two lines has a break in it, and the bank may refuse the code.
+    const codeSize = Math.min(7, Math.floor((WIDTH / textWidth(pix.code, 1)) * 100) / 100);
+    y += 22;
+    if (y + SIDE + 32 > BOTTOM) turn();
+    page.squares(runs(squares), MARGIN, y, SIDE / squares.length, [0, 0, 0]);
+    const beside = MARGIN + SIDE + GAP;
+    const told = [
+      `Valor: ${total}`,
+      `Chave: ${say(namedPixKey(pix.key))}`,
+      "Aponte a câmera do aplicativo do seu banco para o QR Code ou copie o código abaixo.",
+    ].flatMap((line) => wrapText(line, RIGHT - beside, TEXT));
+    page.text("Pague com Pix", beside, y + 12, { size: 12, font: "bold", ink: INK });
+    told.forEach((line, index) => page.text(line, beside, y + 32 + index * LEADING, { size: TEXT, ink: INK }));
+    page.text("Pix copia e cola", MARGIN, y + SIDE + 20, { size: SMALL, ink: SOFT });
+    page.text(pix.code, MARGIN, y + SIDE + 31, { size: codeSize, ink: INK });
+    y += SIDE + 32;
   }
 
   // Known only now: how many pages there are.

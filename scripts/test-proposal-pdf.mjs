@@ -1,9 +1,10 @@
 // JavaScript · the proposal as a PDF: the file, the words and where they fall · Windows/Node · existing Vite
 import assert from 'node:assert/strict';
 import {fileURLToPath} from 'node:url';
+import {readPix, readQr} from './qr-reader.mjs';
 const {runnerImport} = await import('vite');
 const load = async name => (await runnerImport(fileURLToPath(new URL(`../src/lib/${name}.ts`, import.meta.url)), {configFile: false, logLevel: 'error'})).module;
-const [{PAGE, printable, textWidth, wrapText}, {addsUp, proposalFileName, proposalPdf}, {namedTaxId}] = await Promise.all(['pdf', 'proposalPdf', 'taxId'].map(load));
+const [{PAGE, printable, textWidth, wrapText}, {addsUp, proposalFileName, proposalPdf}, {namedTaxId}, {pixCode}] = await Promise.all(['pdf', 'proposalPdf', 'taxId', 'pix'].map(load));
 
 let checks = 0;
 const same = (...sides) => { assert.deepEqual(...sides); checks += 1; };
@@ -34,12 +35,13 @@ function read(file) {
   const kids = /\/Kids \[(.*?)\]/.exec(objects[2].head)[1].match(/\d+(?= 0 R)/g);
   const pages = kids.map(id => {
     const drawn = objects[/\/Contents (\d+)/.exec(objects[id].head)[1]].stream.split('\n');
-    const texts = [], lines = [], pictures = [];
+    const texts = [], lines = [], pictures = [], codes = [];
     for (const one of drawn) {
       const text = /^BT \/(F[12]) ([\d.]+) Tf (?:[\d.]+ ){3}rg ([\d.-]+) ([\d.-]+) Td \((.*)\) Tj ET$/s.exec(one);
       const line = /^(?:[\d.]+ ){3}RG [\d.]+ w ([\d.]+) ([\d.]+) m ([\d.]+) \2 l S$/.exec(one);
       const picture = /^q ([\d.]+) 0 0 ([\d.]+) ([\d.]+) ([\d.]+) cm \/Im1 Do Q$/.exec(one);
-      assert.ok(text || line || picture, `unknown drawing: ${one}`);
+      const squares = /^q 0 0 0 rg ([\d.]+) 0 0 \1 ([\d.]+) ([\d.]+) cm ((?:\d+ -\d+ \d+ 1 re )+)f Q$/.exec(one);
+      assert.ok(text || line || picture || squares, `unknown drawing: ${one}`);
       if (text) {
         const said = windows1252.decode(Buffer.from(text[5].replace(/\\([\\()])/g, '$1'), 'latin1'));
         assert.ok(!/(^|[^\\])(\\\\)*[()]/.test(text[5]), `loose parenthesis: ${text[5]}`);
@@ -48,15 +50,22 @@ function read(file) {
       }
       if (line) lines.push({from: Number(line[1]), to: Number(line[3]), y: PAGE.height - Number(line[2])});
       if (picture) pictures.push(picture.slice(1).map(Number));
+      if (squares) {
+        const rows = [...squares[4].matchAll(/(\d+) -(\d+) (\d+) 1 re/g)].map(row => row.slice(1).map(Number));
+        const count = Math.max(...rows.map(([, y]) => y)), drawn = Array.from({length: count}, () => Array(count).fill(0));
+        for (const [x, y, length] of rows) for (let at = 0; at < length; at++) drawn[y - 1][x + at]++;
+        const side = Number(squares[1]), [x, y] = [Number(squares[2]), PAGE.height - Number(squares[3])];
+        codes.push({said: readQr(drawn), x, y, end: x + side * count, foot: y + side * count, quiet: side * 4});
+      }
     }
-    return {texts, lines, pictures};
+    return {texts, lines, pictures, codes};
   });
   return {pages, objects, title: unicode('Title'), author: unicode('Author'), said: pages.flatMap(({texts}) => texts.map(({said}) => said))};
 }
 
 /** Nothing leaves the paper, falls on something else or goes over the foot of the page. */
 function tidy({pages}, what) {
-  pages.forEach(({texts, lines}, index) => {
+  pages.forEach(({texts, lines, codes}, index) => {
     const foot = texts.slice(-2);
     assert.match(foot[1].said, new RegExp(`^Página ${index + 1} de ${pages.length}$`), what);
     for (const text of texts) {
@@ -66,6 +75,12 @@ function tidy({pages}, what) {
     for (const [at, one] of texts.entries()) for (const other of texts.slice(at + 1)) {
       const apart = one.end < other.x || other.end < one.x || Math.abs(one.y - other.y) >= Math.max(one.size, other.size) * 0.95;
       assert.ok(apart, `${what}: one over the other: ${one.said} / ${other.said}`);
+    }
+    // Around a QR Code there are four squares of white, or it is not read.
+    for (const {x, y, end, foot: under, quiet} of codes) {
+      assert.ok(x >= 47.9 && y >= 47.9 && under <= PAGE.height - 72, `${what}: QR Code outside the margins`);
+      for (const text of texts) assert.ok(text.end < x - quiet || text.x > end + quiet || text.y < y - quiet || text.y - text.size * 0.75 > under + quiet, `${what}: too near the QR Code: ${text.said}`);
+      for (const line of lines) assert.ok(line.to < x || line.from > end || line.y < y - quiet || line.y > under + quiet, `${what}: a line in the QR Code`);
     }
     for (const {from, to, y} of lines) for (const text of texts) {
       assert.ok(text.end < from || text.x > to || y > text.y + 1 || y < text.y - text.size * 0.7, `${what}: a line over ${text.said}`);
@@ -180,7 +195,25 @@ for (const [width, height] of [[1000, 200], [200, 1000], [40, 40], [1000, 1]]) {
   tidy(file, 'with a logo');
 }
 
-// 7. A proposal in part does not become a document, and the name of the file says which one it is.
+// 7. The Pix that pays the total: the QR Code and the code to copy say the same, and stay together in one page.
+for (const [key, named] of [['11222333000181', 'CNPJ 11.222.333/0001-81'], [`${'a'.repeat(65)}@empresa.com`, null], ['123e4567-e12b-12d1-a456-426655440000', null]]) {
+  for (let count = 1; count <= 40; count++) {
+    const data = make(Array.from({length: count}, (_, index) => ({description: `N${index}`, quantity: 1, unit_price: 100})), {notes: count % 3 ? 'Uma linha.' : null});
+    const code = pixCode({key, name: company.name, city: company.address_city, cents: data.proposal.total * 100});
+    const file = open({...data, pix: {key, code}}), what = `${count} items and Pix to ${key}`;
+    tidy(file, what);
+    const at = file.pages.findIndex(({codes}) => codes.length), {codes, texts} = file.pages[at];
+    same([codes.length, codes[0].said, at], [1, code, file.pages.length - 1], what);
+    right(codes[0].end - codes[0].x > 99 && codes[0].quiet > 4, what);
+    same([texts.filter(({said}) => said === code).length, texts.some(({said}) => said === 'Pague com Pix')], [1, true], what);
+    same(readPix(code), {key, amount: `${count * 100}.00`, name: 'Oficina Exemplo', city: 'Sao Paulo'});
+    const words = texts.map(({said}) => spaces(said)).join(' ');
+    right(words.includes(`Valor: ${spaces(data.proposal.total.toLocaleString('pt-BR', {style: 'currency', currency: 'BRL'}))}`) && (!named || words.includes(`Chave: ${named}`)), what);
+  }
+}
+same(open(make([{description: 'Serviço', quantity: 1, unit_price: 100}], {}, {pix: null})).said.some(one => /pix/i.test(one)), false);
+
+// 8. A proposal in part does not become a document, and the name of the file says which one it is.
 const items = [{quantity: '0.333', unit_price: '10.00'}, {quantity: '0.333', unit_price: '10.00'}, {quantity: '0.333', unit_price: '10.00'}];
 same([['9.99', '0', '9.99'], ['9.99', '0.99', '9.00'], ['9.98', '0', '9.98'], ['9.99', '0.99', '9.99']].map(([subtotal, discount, total]) => addsUp({subtotal, discount, total}, items)), [true, true, false, false]);
 same(addsUp({subtotal: 0, discount: 0, total: 0}, []), false);

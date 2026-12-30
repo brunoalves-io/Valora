@@ -30,6 +30,7 @@ import { useCompany } from "../contexts/CompanyContext";
 import { createOnce, NO_ANSWER } from "../lib/createOnce";
 import { localDate, localDateIn } from "../lib/dates";
 import { inCents, itemsInCents, parseMoney } from "../lib/money";
+import { pixCode } from "../lib/pix";
 import { addsUp, proposalFileName, proposalPdf, readLogo, type ProposalDocument } from "../lib/proposalPdf";
 import { readRows } from "../lib/readRows";
 import { saveFile } from "../lib/saveFile";
@@ -105,7 +106,7 @@ function formatProposalNumber(value: number) {
 }
 
 /** One that is still waiting for an answer expires by itself after its date. */
-function statusToday({ status, valid_until }: Proposal): ProposalStatus {
+function statusToday({ status, valid_until }: Pick<Proposal, "status" | "valid_until">): ProposalStatus {
   const waiting = status !== "approved" && status !== "rejected";
   return waiting && valid_until && valid_until < localDate() ? "expired" : status;
 }
@@ -804,7 +805,7 @@ export function ProposalsPage() {
     const [saved, savedItems, company] = await Promise.all([
       supabase
         .from("proposals")
-        .select("customer_id, proposal_number, title, issue_date, valid_until, notes, subtotal, discount, total")
+        .select("customer_id, proposal_number, title, status, issue_date, valid_until, notes, subtotal, discount, total, converted_transaction_id")
         .eq("id", proposal.id)
         .eq("company_id", activeCompany.id),
       supabase
@@ -815,9 +816,8 @@ export function ProposalsPage() {
         .order("sort_order"),
       supabase
         .from("companies")
-        .select(
-          "name, legal_name, tax_id, email, phone, whatsapp, website, address_street, address_number, address_complement, address_district, address_city, address_state, postal_code, logo_url",
-        )
+        // Whole, and not column by column: a database that does not have the Pix yet refuses to be asked for it.
+        .select("*")
         .eq("id", activeCompany.id),
     ]);
     const readError = saved.error ?? savedItems.error ?? company.error;
@@ -827,7 +827,7 @@ export function ProposalsPage() {
       return showAnswer({ message: "Esta proposta não foi encontrada: ela foi excluída, ou seu acesso a esta empresa mudou." });
     }
 
-    const document = saved.data[0] as ProposalDocument["proposal"] & { customer_id: string };
+    const document = saved.data[0] as ProposalDocument["proposal"] & Pick<Proposal, "customer_id" | "status" | "converted_transaction_id">;
     const documentItems = (savedItems.data ?? []) as ProposalDocument["items"];
     if (!addsUp(document, documentItems)) {
       const next = proposal.converted_transaction_id
@@ -840,7 +840,11 @@ export function ProposalsPage() {
       });
     }
 
-    const { logo_url: logoAddress, ...companyData } = company.data?.[0] ?? { name: activeCompany.name, logo_url: null };
+    const { logo_url: logoAddress, pix_key: pixKey, pix_on_proposals: pixWanted, ...companyData } = (company.data?.[0] ?? {
+      name: activeCompany.name,
+    }) as ProposalDocument["company"] & { logo_url?: string | null; pix_key?: string | null; pix_on_proposals?: boolean };
+    // After it becomes a bill, it is charged in Contas a receber: by both, the customer could pay twice.
+    const payable = !["rejected", "expired"].includes(statusToday(document)) && !document.converted_transaction_id && Number(document.total) > 0;
     let logoProblem = "";
     const [customer, logo] = await Promise.all([
       supabase.from("business_partners").select("name, document, email, phone, city").eq("id", document.customer_id).eq("company_id", activeCompany.id),
@@ -867,6 +871,9 @@ export function ProposalsPage() {
       proposal: document,
       items: documentItems,
       logo,
+      pix: pixKey && pixWanted && payable
+        ? { key: pixKey, code: pixCode({ key: pixKey, name: companyData.name, city: companyData.address_city, cents: inCents(Number(document.total)) }) }
+        : null,
     });
     saveFile(new Blob([file], { type: "application/pdf" }), proposalFileName(document));
     showAnswer(null);

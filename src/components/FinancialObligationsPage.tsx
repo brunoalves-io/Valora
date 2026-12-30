@@ -9,6 +9,7 @@ import { readRows } from "../lib/readRows";
 import { latest, readSettlements, settledAs, settlementsByEntry, undoSettlement, type Settlement } from "../lib/settlements";
 import { supabase } from "../lib/supabase";
 import { DateInput } from "./DateInput";
+import { PixChargeDialog } from "./PixChargeDialog";
 import { useAfterRecurringSync } from "./RecurringSyncGate";
 import { SettleDialog } from "./SettleDialog";
 import { settlementNotes } from "./settlementNotes";
@@ -59,13 +60,14 @@ const newBill = () => ({
   partner_id: "",
 });
 
-export function FinancialObligationsPage({ type }: { type: ObligationType }) {
-  const { activeCompany } = useCompany();
+export function FinancialObligationsPage({ type, onOpenSettings }: { type: ObligationType; onOpenSettings: () => void }) {
+  const { activeCompany, activeRole } = useCompany();
   const [items, setItems] = useState<Transaction[]>([]);
   const [lists, setLists] = useState<Lists>({ accounts: [], categories: [], costCenters: [], partners: [] });
   const [filter, setFilter] = useState<StatusFilter>("pending");
   const [settlements, setSettlements] = useState<Settlement[]>([]);
   const [settlingItem, setSettlingItem] = useState<Transaction | null>(null);
+  const [chargingItem, setChargingItem] = useState<Transaction | null>(null);
   const [pendingUndo, setPendingUndo] = useState<Transaction | null>(null);
   const [undoing, setUndoing] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -475,6 +477,16 @@ export function FinancialObligationsPage({ type }: { type: ObligationType }) {
                         )}
                         {item.status === "pending" && !item.credit_card_id && (
                           <RowActions>
+                            {!isExpense && (
+                              <button
+                                type="button"
+                                className="table-action read-action"
+                                aria-label={`Cobrar com Pix: ${item.description}`}
+                                onClick={() => setChargingItem(item)}
+                              >
+                                Cobrar com Pix
+                              </button>
+                            )}
                             <button type="button" className="table-action" onClick={() => setSettlingItem(item)}>
                               {actionLabel}
                             </button>
@@ -516,6 +528,21 @@ export function FinancialObligationsPage({ type }: { type: ObligationType }) {
           }}
           onStale={(reason) => {
             setSettlingItem(null);
+            void load({ quiet: true }).then(() => setError(reason));
+          }}
+        />
+      )}
+      {chargingItem && activeCompany && (
+        <PixChargeDialog
+          key={chargingItem.id}
+          companyId={activeCompany.id}
+          bill={chargingItem}
+          partner={chargingItem.partner_id ? partnerNames.get(chargingItem.partner_id) : undefined}
+          canEditCompany={activeRole === "owner" || activeRole === "admin"}
+          onOpenSettings={onOpenSettings}
+          onClose={() => setChargingItem(null)}
+          onStale={(reason) => {
+            setChargingItem(null);
             void load({ quiet: true }).then(() => setError(reason));
           }}
         />

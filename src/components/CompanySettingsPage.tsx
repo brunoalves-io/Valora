@@ -1,6 +1,7 @@
 // TSX · CompanySettingsPage.tsx · company record, contact, address and logo · React
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useCompany } from "../contexts/CompanyContext";
+import { notAPixKey, pixKeyFrom, pixKindOf, PIX_KINDS, writtenPixKey, type PixKind } from "../lib/pix";
 import { supabase } from "../lib/supabase";
 import { formatTaxId } from "../lib/taxId";
 import { AppearanceSettings } from "./AppearanceSettings";
@@ -56,6 +57,30 @@ const emptySettings: CompanySettings = {
   logo_url: "",
 };
 
+/** The Pix as the form has it: the key as it is typed. `null` in a database that does not have it yet. */
+type PixForm = { kind: PixKind; key: string; onProposals: boolean } | null;
+type SavedPix = { pix_key?: string | null; pix_on_proposals?: boolean };
+
+const pixFormOf = (row: SavedPix): PixForm =>
+  row.pix_key === undefined
+    ? null
+    : {
+        kind: row.pix_key ? pixKindOf(row.pix_key) : "cnpj",
+        key: row.pix_key ? writtenPixKey(row.pix_key) : "",
+        onProposals: Boolean(row.pix_on_proposals),
+      };
+
+/** The form when the answer comes: what is saved now, and only what was changed by hand while it was being saved (`current` and no longer `sent`). */
+function pixAfterSaving(current: PixForm, sent: PixForm, now: PixForm): PixForm {
+  if (!current || !sent || !now) return now;
+  const typed = current.key !== sent.key || (current.kind !== sent.kind && !now.key);
+  return {
+    kind: typed ? current.kind : now.kind,
+    key: typed ? current.key : now.key,
+    onProposals: current.onProposals !== sent.onProposals ? current.onProposals : now.onProposals,
+  };
+}
+
 function digits(value: string) {
   return value.replace(/\D/g, "");
 }
@@ -87,6 +112,9 @@ function cleanNullable(value: string) {
 export function CompanySettingsPage() {
   const { activeCompany, activeRole, refreshCompanies } = useCompany();
   const [form, setForm] = useState<CompanySettings>(emptySettings);
+  const [pix, setPix] = useState<PixForm>(null);
+  // Where the money falls is only sent when it was changed here: another computer may have changed it since it was read.
+  const readPix = useRef<SavedPix>({});
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [logoBusy, setLogoBusy] = useState(false);
@@ -114,9 +142,8 @@ export function CompanySettingsPage() {
 
       const { data, error: queryError } = await client
         .from("companies")
-        .select(
-          "name, legal_name, tax_id, state_registration, municipal_registration, email, phone, whatsapp, website, address_street, address_number, address_complement, address_district, address_city, address_state, postal_code, country_code, currency_code, locale, timezone, logo_url",
-        )
+        // Whole, and not column by column: a database that does not have the Pix yet refuses to be asked for it.
+        .select("*")
         .eq("id", companyId)
         .single();
 
@@ -127,7 +154,9 @@ export function CompanySettingsPage() {
         return;
       }
 
-      const row = data as unknown as Partial<CompanySettings> & { name: string };
+      const row = data as unknown as Partial<CompanySettings> & SavedPix & { name: string };
+      readPix.current = row;
+      setPix(pixFormOf(row));
 
       setForm({
         name: row.name ?? "",
@@ -164,6 +193,12 @@ export function CompanySettingsPage() {
     value: CompanySettings[K],
   ) {
     setForm((current) => ({ ...current, [field]: value }));
+    setMessage("");
+    setError("");
+  }
+
+  function updatePix(values: Partial<NonNullable<PixForm>>) {
+    setPix((current) => current && { ...current, ...values });
     setMessage("");
     setError("");
   }
@@ -289,11 +324,24 @@ export function CompanySettingsPage() {
       return;
     }
 
+    const key = pix?.key.trim() ? pixKeyFrom(pix.kind, pix.key) : null;
+    if (pix?.key.trim() && !key) {
+      setError(notAPixKey(pix.kind));
+      refuseField(event.currentTarget as HTMLElement, "pix");
+      return;
+    }
+    const onProposals = Boolean(key && pix?.onProposals);
+    // Each by itself: who only marks the proposals does not put back the key that was here before.
+    const pixSent: SavedPix = {
+      ...(pix && key !== readPix.current.pix_key && { pix_key: key }),
+      ...(pix && onProposals !== readPix.current.pix_on_proposals && { pix_on_proposals: onProposals }),
+    };
+
     setSaving(true);
     setError("");
     setMessage("");
 
-    const { error: updateError } = await supabase
+    const { data: saved, error: updateError } = await supabase
       .from("companies")
       .update({
         name: form.name.trim(),
@@ -317,16 +365,26 @@ export function CompanySettingsPage() {
         locale: form.locale,
         timezone: form.timezone,
         logo_url: cleanNullable(form.logo_url),
+        ...pixSent,
         updated_at: new Date().toISOString(),
       })
-      .eq("id", activeCompany.id);
+      .eq("id", activeCompany.id)
+      .select("*");
 
     if (updateError) {
+      // It may have been saved with only the answer lost: what is there is not known, and the next time it is sent whatever it is.
+      for (const column of Object.keys(pixSent)) readPix.current = { ...readPix.current, [column]: undefined };
       setError(updateError.message);
       setSaving(false);
       return;
     }
 
+    // The key that is there now, also when it was changed in another computer. What was changed here meanwhile stays, for the next time.
+    const row = saved?.[0] as SavedPix | undefined;
+    if (row) {
+      readPix.current = row;
+      setPix((current) => pixAfterSaving(current, pix, pixFormOf(row)));
+    }
     await confirmSaved("Configurações da empresa salvas.");
     setSaving(false);
   }
@@ -572,6 +630,50 @@ export function CompanySettingsPage() {
             </label>
           </div>
         </section>
+
+        {pix && (
+          <section className="form-section">
+            <div className="form-section-heading">
+              <h2>Pix</h2>
+              <p>Para cobrar com QR Code em Contas a receber. O dinheiro cai direto na conta da chave.</p>
+            </div>
+            <div className="form-grid">
+              <label className="col-4">
+                Tipo da chave
+                <select
+                  value={pix.kind}
+                  onChange={(event) => updatePix({ kind: event.target.value as PixKind })}
+                  disabled={!canEdit}
+                >
+                  {PIX_KINDS.map(({ kind, label }) => <option key={kind} value={kind}>{label}</option>)}
+                </select>
+              </label>
+              <label className="col-8">
+                Chave Pix
+                <input
+                  data-field="pix"
+                  value={pix.key}
+                  onChange={(event) => updatePix({ key: event.target.value })}
+                  disabled={!canEdit}
+                  maxLength={100}
+                  placeholder={PIX_KINDS.find(({ kind }) => kind === pix.kind)!.example}
+                  autoComplete="off"
+                  spellCheck={false}
+                />
+                <small>Confira com cuidado: é para esta chave que os clientes pagam.</small>
+              </label>
+              <label className="check-field col-12">
+                <input
+                  type="checkbox"
+                  checked={pix.onProposals && Boolean(pix.key.trim())}
+                  onChange={(event) => updatePix({ onProposals: event.target.checked })}
+                  disabled={!canEdit || !pix.key.trim()}
+                />
+                Pôr no PDF das propostas o QR Code para pagar o total
+              </label>
+            </div>
+          </section>
+        )}
 
         <section className="form-section">
           <div className="form-section-heading">

@@ -89,8 +89,9 @@ export async function createApi({db, as}, unknown) {
     try {
       // It would answer these as if they had asked for something else.
       const wants = method === 'GET' ? /^(count=exact)?$/ : /^(return=(representation|minimal))?$/;
+      const one = /pgrst\.object/.test(request.headers().accept ?? ''); // .single()
       const paged = method !== 'GET' && paging.some(key => url.searchParams.has(key));
-      if (!['GET', 'POST', 'PATCH', 'DELETE'].includes(method) || (called && (method !== 'POST' || url.search)) || paged || !wants.test(prefer) || /pgrst\.object/.test(request.headers().accept ?? ''))
+      if (!['GET', 'POST', 'PATCH', 'DELETE'].includes(method) || (called && (method !== 'POST' || url.search)) || paged || !wants.test(prefer) || (one && method !== 'GET'))
         throw new Error(`Unexpected request: ${method} ${name}${url.search} ${prefer}`);
       return await as(user, async tx => {
         const read = async sql => (await tx.query(sql, values)).rows[0]?.result;
@@ -141,6 +142,7 @@ export async function createApi({db, as}, unknown) {
             return [column(key), ...how.map(word => orders[word])].join(' ');
           }).join(', ');
           const rows = await read(`select coalesce(json_agg(r), '[]') as result from (select ${list} from public.${quote(name)} t where ${where}${by ? ` order by ${by}` : ''} limit ${Number(limit)} offset ${Number(offset)}) r`);
+          if (one) return rows.length === 1 ? {json: rows[0]} : fail(406, 'PGRST116', 'Cannot coerce the result to a single JSON object');
           const total = prefer.includes('count=exact') ? await read(`select count(*)::int as result from public.${quote(name)} t where ${where}`) : '*';
           return {json: rows, headers: {'access-control-expose-headers': 'content-range', 'content-range': `${rows.length ? `${offset}-${Number(offset) + rows.length - 1}` : '*'}/${total}`}};
         }

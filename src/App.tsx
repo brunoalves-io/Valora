@@ -160,9 +160,9 @@ function CurrentPage({
       return <TransactionsPage />;
     // A screen used for two pages has a key for each one: a form open in one of them does not follow to the other.
     case "payables":
-      return <FinancialObligationsPage key="payables" type="expense" />;
+      return <FinancialObligationsPage key="payables" type="expense" onOpenSettings={() => onNavigate("settings")} />;
     case "receivables":
-      return <FinancialObligationsPage key="receivables" type="income" />;
+      return <FinancialObligationsPage key="receivables" type="income" onOpenSettings={() => onNavigate("settings")} />;
     case "accounts":
       return <AccountsPage />;
     case "bank-connections":
