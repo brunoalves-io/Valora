@@ -498,7 +498,8 @@ try {
     await lost('Loja Três', lose('create_company_with_owner', true));
     await page.getByRole('button', {name: 'Cancelar'}).click();
     await page.keyboard.press('Escape');
-    win.broken = () => undefined;
+    // The list is asked for again by itself: with it, the person would be asking for another one with the same name.
+    win.broken = ({name}) => name === 'company_members' ? 'lost' : undefined;
     await start('Loja Três'); await name.press('Enter'); await active('Loja Três');
     // What another computer created meanwhile is not taken for a try that did not arrive.
     await act(`select create_company_with_owner('Loja Quatro')`);

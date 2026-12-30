@@ -405,8 +405,8 @@ async function createWindow(browser) {
       failing.delete(list);
     },
     edit: name => page.getByRole('row').filter({ hasText: name }).getByRole('button', { name: 'Editar', exact: true }),
-    /** Gives these lines of a bank statement to Conciliação: what each one says, and its amount. */
-    statement: (...lines) => page.locator('input[type="file"]').setInputFiles({
+    /** Gives these lines of a bank statement to Conciliação, once it takes them: what each one says, and its amount. */
+    statement: (...lines) => page.locator('input[type="file"]:enabled').setInputFiles({
       name: 'extrato.csv', mimeType: 'text/csv',
       buffer: Buffer.from(['Data;Descrição;Valor', ...lines.map(([text, amount]) => `${written(TODAY)};${text};${amount.toFixed(2).replace('.', ',')}`)].join('\n')),
     }),
@@ -4212,7 +4212,7 @@ const scenarios = {
     const today = written(TODAY);
     // For who does not see the screen.
     const heard = text => page.locator('p[role="status"]', { hasText: text }).waitFor({ state: 'attached' });
-    const give = (...lines) => page.locator('input[type="file"]').setInputFiles({ name: 'extrato.csv', mimeType: 'text/csv', buffer: Buffer.from(lines.join('\n')) });
+    const give = (...lines) => page.locator('input[type="file"]:enabled').setInputFiles({ name: 'extrato.csv', mimeType: 'text/csv', buffer: Buffer.from(lines.join('\n')) });
     const names = 'Data;Histórico;Documento;Valor';
     const month = ['Extrato de conta corrente;;;', 'Conta;123;;', names, `${today};SALDO ANTERIOR;;1.000,00C`, `${today};Pix da Ana;1;50,00C`, `${today};Luz;2;90,00D`, '31/02/2026;Tarifa;3;5,00D', `${today};SALDO DO DIA;;960,00C`, 'Lançamentos futuros;;;', names, `${written(day(5))};Boleto;4;80,00D`];
     const left = '2 linhas de saldo ficaram de fora: não são movimentos. 1 lançamento futuro ficou de fora: ainda não aconteceu. 1 linha não foi lida, por falta de dados válidos.';
@@ -5275,7 +5275,7 @@ const scenarios = {
     const file = async (...movements) => {
       await app.go('Início');
       await app.go('Conciliação bancária');
-      await page.locator('input[type="file"]').setInputFiles(ofx(...movements));
+      await page.locator('input[type="file"]:enabled').setInputFiles(ofx(...movements));
       await page.getByRole('row').filter({ hasText: movements.at(-1)[0] }).first().waitFor();
       await app.answered();
     };
@@ -5327,7 +5327,7 @@ const scenarios = {
     const read = async (lines, names = 'Descrição') => {
       await app.go('Início');
       await app.go('Conciliação bancária');
-      if (lines) await page.locator('input[type="file"]').setInputFiles({ name: 'extrato.csv', mimeType: 'text/csv', buffer: Buffer.from([`Data;${names};Valor`, ...lines.map(([text, amount]) => `${written(TODAY)};${text};${amount},00`)].join('\n'), 'latin1') });
+      if (lines) await page.locator('input[type="file"]:enabled').setInputFiles({ name: 'extrato.csv', mimeType: 'text/csv', buffer: Buffer.from([`Data;${names};Valor`, ...lines.map(([text, amount]) => `${written(TODAY)};${text};${amount},00`)].join('\n'), 'latin1') });
       else await page.getByRole('button', { name: 'Atualizar dados' }).click();
       await page.getByRole('row').filter({ hasText: lines?.at(-1)[0].replace(';', ' • ') ?? 'MERCADO' }).first().waitFor();
       await app.answered();
