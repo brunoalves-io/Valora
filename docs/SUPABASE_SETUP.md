@@ -103,6 +103,21 @@ Roles currently supported:
 
 The first user who creates a company becomes its owner.
 
+What each one can change, in the screens and in the database:
+
+| | `owner` and `admin` | `member` | `viewer` |
+|---|---|---|---|
+| Entries, records, planning, reconciliation by hand | yes | yes | no |
+| Bank connections, categorization rules, automatic reconciliation, tags, attachments, what the AI creates | yes | no | no |
+| Team and company | yes | no | no |
+
+Everyone in the company reads the first two lines; invitations and the audit are only for `owner` and `admin`.
+`can_manage_company` stands for the first line and `can_admin_company` for the others: a new policy or function uses the
+one of its line, and so does the screen. The `open-finance` Edge Function asks `can_admin_company` too, and is published
+apart from the migrations.
+
+`node scripts/verify-permissions.mjs` tries changes of each line as each role, on the real migrations.
+
 ## Not included in this phase
 
 - Open Finance

@@ -17,6 +17,7 @@ import {
 } from "./ui";
 import { useCompany } from "../contexts/CompanyContext";
 import { ALREADY_SAVED, useCreateOnce } from "../lib/createOnce";
+import { whyUnsaved } from "../lib/recordUses";
 import { supabase } from "../lib/supabase";
 import {
   isSafeRulePattern,
@@ -29,6 +30,8 @@ type RuleDraft = {
   transactionType: "income" | "expense";
   categoryId: string;
 };
+
+const RULE_GONE = "Esta regra não existe mais. Ela pode ter sido excluída por outra pessoa.";
 
 type Change = (rules: CategorizationRule[]) => CategorizationRule[];
 
@@ -176,6 +179,10 @@ export function CategorizationRulesDialog({
     if (!(await onChanged(change))) setError(SAVED_UNREAD);
   }
 
+  /** Why a change that the database accepted has changed no rule, or "" when it did change one. */
+  const unsaved = async (changed: { id: string }[] | null, ruleId: string) =>
+    changed?.length === 0 ? whyUnsaved(activeCompany!.id, "bank_categorization_rules", ruleId, RULE_GONE) : "";
+
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (!supabase || !activeCompany || !canManage || saving) return;
@@ -208,25 +215,31 @@ export function CategorizationRulesDialog({
     const made = editingId
       ? null
       : await creating.create("bank_categorization_rules", { company_id: activeCompany.id, ...payload, priority: 100, active: true });
-    const { error: mutationError } = made
-      ? { error: made.saved ? null : { message: made.refused, code: made.unsure ? "unsure" : made.code } }
-      : await supabase
+    const edited = editingId
+      ? await supabase
           .from("bank_categorization_rules")
           .update(payload)
           .eq("id", editingId)
-          .eq("company_id", activeCompany.id);
+          .eq("company_id", activeCompany.id)
+          .select("id")
+      : null;
+    const unchanged = edited && editingId ? await unsaved(edited.data, editingId) : "";
+    const mutationError =
+      made && !made.saved
+        ? { message: made.refused, code: made.unsure || made.code === "42501" ? "said" : made.code }
+        : edited?.error ?? (unchanged ? { message: unchanged, code: "said" } : null);
 
     if (mutationError) {
       setError(
         mutationError.code === "23505"
           ? "Já existe uma regra com este padrão, tipo e forma de comparação."
-          : mutationError.code === "unsure"
+          : mutationError.code === "said"
             ? mutationError.message
             : describeError(mutationError.message, "Não foi possível salvar esta regra."),
       );
       setSaving(false);
-      // It may be missing from the list, created since that was read.
-      if (made && mutationError.code === "23505") await onChanged((current) => current);
+      // It may be missing from the list, created since that was read, or be there after it was deleted.
+      if ((made && mutationError.code === "23505") || unchanged) await onChanged((current) => current);
       return;
     }
 
@@ -242,18 +255,25 @@ export function CategorizationRulesDialog({
     setToggling((count) => count + 1);
     setError("");
 
-    const { error: updateError } = await supabase
+    const { data: updated, error: updateError } = await supabase
       .from("bank_categorization_rules")
       .update({
         active: !rule.active,
         updated_at: new Date().toISOString(),
       })
       .eq("id", rule.id)
-      .eq("company_id", activeCompany.id);
+      .eq("company_id", activeCompany.id)
+      .select("id");
+    const unchanged = await unsaved(updated, rule.id);
 
     setToggling((count) => count - 1);
     if (updateError) {
       setError(describeError(updateError.message, "Não foi possível atualizar esta regra."));
+      return;
+    }
+    if (unchanged) {
+      setError(unchanged);
+      await onChanged((current) => current);
       return;
     }
 
@@ -275,14 +295,17 @@ export function CategorizationRulesDialog({
     setDeleting(true);
     setError("");
 
-    const { error: deleteError } = await supabase
+    const { data: deleted, error: deleteError } = await supabase
       .from("bank_categorization_rules")
       .delete()
       .eq("id", rule.id)
-      .eq("company_id", activeCompany.id);
+      .eq("company_id", activeCompany.id)
+      .select("id");
+    const kept = await unsaved(deleted, rule.id);
 
-    if (deleteError) {
-      setError(describeError(deleteError.message, "Não foi possível excluir esta regra."));
+    // Already deleted by someone else, it is as this person wants it.
+    if (deleteError || (kept && kept !== RULE_GONE)) {
+      setError(deleteError ? describeError(deleteError.message, "Não foi possível excluir esta regra.") : kept);
       setDeleting(false);
       setPendingDelete(null);
       return;

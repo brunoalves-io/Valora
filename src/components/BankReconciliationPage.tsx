@@ -17,6 +17,7 @@ import {
   Metric,
   MetricStrip,
   money,
+  NO_ACCESS,
   Notice,
   PageHeader,
   PageNote,
@@ -1299,7 +1300,7 @@ export function BankReconciliationPage() {
 
     // One save at a time, always with everything: one that was replaced while it waited is not sent.
     const saving = settingsQueue.current.then(async () => {
-      if (!isLast()) return false;
+      if (!isLast()) return "";
       const { data: userResult } = await client.auth.getUser();
       const { error: settingsError } = await client
         .from("bank_reconciliation_settings")
@@ -1313,15 +1314,16 @@ export function BankReconciliationPage() {
           { onConflict: "company_id" },
         );
       if (!settingsError) savedSettings.current = next;
-      return Boolean(settingsError);
+      if (!settingsError) return "";
+      return settingsError.code === "42501"
+        ? NO_ACCESS
+        : "Não foi possível salvar as configurações da automação segura. Verifique sua internet e tente de novo.";
     });
     settingsQueue.current = saving.catch(() => undefined);
     const refused = await saving;
     if (!isLast()) return;
 
-    if (refused) {
-      setError("Não foi possível salvar as configurações da automação segura. Verifique sua internet e tente de novo.");
-    }
+    if (refused) setError(refused);
     if (savedSettings.current) {
       setAutomationSettings(savedSettings.current);
       autoRunKeyRef.current = "";

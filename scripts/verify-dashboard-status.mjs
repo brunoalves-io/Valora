@@ -219,6 +219,7 @@ async function createWindow(browser) {
     /** What a change answers: the rows, when they were asked for, or only one. */
     const changed = rows => reply(/object/.test(request.headers().accept) ? rows[0] : /representation/.test(request.headers().prefer) ? rows : null);
     if (method === 'POST') {
+      if (denied.has(name)) return reply({ code: '42501', message: `new row violates row-level security policy for table "${name}"` }, { status: 403 });
       if (name === 'transaction_tag_links' && companies[0].tables[name]?.some(link => link.tag_id === body.tag_id && link.transaction_id === body.transaction_id)) {
         return reply({ code: '23505', message: 'duplicate key value violates unique constraint' }, { status: 409 });
       }
@@ -241,7 +242,7 @@ async function createWindow(browser) {
       const among = () => value.slice(1, -1).split(',').some(one => one.replaceAll('"', '') === own);
       return !operator || !(column in row) || { eq: own === value, neq: own !== value, lte: own <= value, gte: own >= value, in: operator === 'in' && among() }[operator];
     }));
-    if (method === 'PATCH' && denied.has(name)) return changed([]);
+    if (method !== 'GET' && denied.has(name)) return changed([]);
     if (method === 'PATCH') { found.forEach(row => Object.assign(row, body)); return changed(found); }
     if (method === 'DELETE') {
       const without = list => list?.filter(row => !found.includes(row));
@@ -250,7 +251,7 @@ async function createWindow(browser) {
         company.accounts = without(company.accounts);
         company.tables[name] = without(company.tables[name]);
       }
-      return reply([]);
+      return changed(found);
     }
     // Only these lists: the scenarios about the entries were written for the order they are given in.
     if (companies.some(({ tables }) => tables[name])) {
@@ -309,7 +310,7 @@ async function createWindow(browser) {
     field: label => page.locator('form.form-panel').getByLabel(new RegExp(`^${label}`)).first(),
     /** What fails from now on: a table or a function of the database, or only some of its requests ("GET cost_centers"). */
     failing,
-    /** The tables that this person can no longer change: as in the database, that is accepted and changes no row. */
+    /** The tables that this person can no longer change: as in the database, that is accepted and changes no row, and a new one is refused. */
     denied,
     /** What was changed since the last time this was read. What is held only counts after `release`. */
     writes: () => writes.splice(0),
@@ -2837,6 +2838,11 @@ const scenarios = {
     await one('Detectar duplicidades').click();
     await said('Não foi possível salvar as configurações da automação segura. Verifique sua internet e tente de novo.');
     assert.deepEqual(await shown(), [false, false, '95']);
+    app.failing.clear();
+    app.denied.add('bank_reconciliation_settings');
+    await one('Detectar duplicidades').click();
+    await said(NO_ACCESS);
+    assert.deepEqual(await shown(), [false, false, '95']);
   },
 
   'the month stays in place while another one is read, and a month of the chart opens in sight': async app => {
@@ -4338,6 +4344,100 @@ const scenarios = {
     await app.idle();
     await settings.click();
     assert.equal(await bills.inputValue(), '5');
+  },
+
+  'who is no longer administrator is told so by the rules, the tags, the files and the bank accounts': async app => {
+    const { page, more, option, said } = app;
+    const automation = { company_id: 'company-1', safe_auto_reconcile_enabled: false, minimum_auto_score: 92, detect_duplicates: true, detect_transfers: true };
+    await app.open({ entries: [pay(100, 0, { id: 'rent', description: 'Aluguel' })], tables: {
+      categories: [category('Contas')], bank_reconciliations: [], bank_reconciliation_settings: [automation],
+      bank_categorization_rules: [textRule('enel', { category_id: 'Contas' }), textRule('claro', { category_id: 'Contas' })],
+      transaction_attachments: [file('contrato.pdf', 'rent')], transaction_tags: [{ id: 'works', name: 'obra' }, { id: 'trip', name: 'viagem' }],
+      transaction_tag_links: [{ id: 'one', transaction_id: 'rent', tag_id: 'works' }],
+      bank_connections: [{ id: 'bank', institution_name: 'Banco', status: 'active', connection_type: 'aggregation' }],
+      bank_connection_accounts: [{ id: 'external', connection_id: 'bank', name: 'Corrente', account_type: 'bank', number_masked: null, currency_code: 'BRL', balance: 0, provider_account_id: 'external', local_account_id: null }],
+      bank_connection_transactions: [],
+    } });
+    const [{ tables }] = app.companies;
+    app.companies[0]['open-finance'] = () => ({ configured: true });
+    const before = structuredClone(tables);
+    const all = ['bank_categorization_rules', 'transaction-attachments', 'transaction_attachments', 'transaction_tags', 'transaction_tag_links', 'bank_connection_accounts', 'bank_reconciliation_settings'];
+    const deny = () => all.forEach(name => app.denied.add(name));
+    const NO_PERMISSION = 'Seu acesso a esta empresa não permite esta ação. Fale com quem administra a empresa.';
+
+    await app.go('Conciliação bancária');
+    await page.getByRole('button', { name: /^Regras/ }).click();
+    const rules = page.getByRole('dialog');
+    await rules.getByText('enel').first().waitFor();
+    deny();
+    await more('enel, Contém, Despesa').click();
+    await option('Pausar').click();
+    await said(NO_ACCESS);
+    await more('enel, Contém, Despesa').click();
+    await option('Excluir').click();
+    await page.getByRole('alertdialog').getByRole('button').last().click();
+    await page.getByRole('alertdialog').waitFor({ state: 'detached' });
+    await said(NO_ACCESS);
+    await rules.getByRole('row').filter({ hasText: 'enel' }).getByRole('button', { name: /^Editar/ }).click({ timeout: 5000 });
+    await rules.locator('form').getByRole('button', { name: /^Salvar/ }).click();
+    await said(NO_ACCESS);
+    await rules.getByRole('button', { name: 'Cancelar edição' }).click();
+    await rules.getByLabel('Padrão').fill('vivo');
+    await rules.getByLabel('Categoria').selectOption('Contas');
+    await rules.getByRole('button', { name: 'Criar regra' }).click();
+    await said(NO_PERMISSION);
+    await rules.getByRole('row').filter({ hasText: 'enel' }).getByRole('button', { name: /^Editar/ }).click({ timeout: 5000 });
+    // Deleted by someone else, it is not said to be a question of access, and it leaves the list.
+    app.denied.clear();
+    tables.bank_categorization_rules.shift();
+    await rules.locator('form').getByRole('button', { name: /^Salvar/ }).click();
+    await said('Esta regra não existe mais. Ela pode ter sido excluída por outra pessoa.');
+    await more('enel, Contém, Despesa').waitFor({ state: 'detached' });
+    tables.bank_categorization_rules.unshift(structuredClone(before.bank_categorization_rules[0]));
+    await page.keyboard.press('Escape');
+    await rules.waitFor({ state: 'detached' });
+
+    deny();
+    await app.go('Lançamentos');
+    await more(`Aluguel, ${written(TODAY)}`).click();
+    await option('Tags e anexos').click();
+    const dialog = page.getByRole('dialog', { name: 'Tags e anexos' });
+    const works = dialog.getByRole('button', { name: 'obra' });
+    await works.click();
+    await said(NO_ACCESS);
+    assert.equal(await works.getAttribute('aria-pressed'), 'true');
+    // Without an answer about it, it is not said to be off.
+    app.failing.add('GET transaction_tag_links');
+    await works.click();
+    await said('Nada foi salvo. Verifique sua internet e tente de novo.');
+    assert.equal(await works.getAttribute('aria-pressed'), 'true');
+    app.failing.clear();
+    await dialog.getByRole('button', { name: 'viagem' }).click();
+    await said(NO_PERMISSION);
+    assert.equal(await dialog.getByRole('button', { name: 'viagem' }).getAttribute('aria-pressed'), 'false');
+    await more('contrato.pdf, 2 KB').click();
+    await option('Remover anexo').click({ timeout: 5000 });
+    await page.getByRole('alertdialog').getByRole('button').last().click();
+    await page.getByRole('alertdialog').waitFor({ state: 'detached' });
+    await said(NO_ACCESS);
+    await more('contrato.pdf, 2 KB').waitFor();
+    // Taken off by someone else meanwhile, it is as this person wanted it.
+    app.denied.clear();
+    tables.transaction_tag_links.length = 0;
+    await works.click();
+    await app.idle();
+    await said();
+    assert.equal(await works.getAttribute('aria-pressed'), 'false');
+    tables.transaction_tag_links.push(structuredClone(before.transaction_tag_links[0]));
+    await page.keyboard.press('Escape');
+
+    deny();
+    await app.go('Conexões bancárias');
+    const link = page.getByRole('combobox', { name: 'Conta do Valora para Corrente' });
+    await link.selectOption('Conta operacional');
+    await said('Não foi possível mudar o vínculo de “Corrente”. Seu acesso a esta empresa mudou e não permite mais esta alteração. Fale com quem administra a empresa.');
+    assert.equal(await link.inputValue(), '');
+    assert.deepEqual(tables, before);
   },
 
   'the numbers and the refusals of the alerts are said as they are': async app => {

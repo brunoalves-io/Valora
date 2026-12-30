@@ -16,6 +16,7 @@ import {
   Metric,
   MetricStrip,
   money,
+  NO_ACCESS,
   Notice,
   PageHeader,
   PageNote,
@@ -580,12 +581,15 @@ export function BankConnectionsPage() {
     const { accepted, last } = await links.choose(
       externalAccount.id,
       localAccountId,
-      () =>
-        client
+      async () => {
+        const { data, error: linkError } = await client
           .from("bank_connection_accounts")
           .update({ local_account_id: linkedTo, updated_at: new Date().toISOString() })
           .eq("id", externalAccount.id)
-          .eq("company_id", companyId),
+          .eq("company_id", companyId)
+          .select("id");
+        return { error: linkError ?? (data.length > 0 ? null : { message: NO_ACCESS }) };
+      },
       () => {
         linkedMeanwhile.current.set(externalAccount.id, linkedTo);
         setExternalAccounts((current) =>
@@ -633,7 +637,11 @@ export function BankConnectionsPage() {
       {/* The last one, which stays in sight: what was saved does not hide what was not. */}
       {refused.length > 0 && (
         <Notice tone="error" onClose={links.forgetRefusals}>
-          {`Não foi possível mudar o vínculo de ${listFormat.format(refused.map((account) => `“${nameOf(account)}”`))}. Verifique sua internet e tente de novo.`}
+          {`Não foi possível mudar o vínculo de ${listFormat.format(refused.map((account) => `“${nameOf(account)}”`))}. ${
+            refused.some((account) => links.refusal(account.id) === NO_ACCESS)
+              ? "Seu acesso a esta empresa mudou e não permite mais esta alteração. Fale com quem administra a empresa."
+              : "Verifique sua internet e tente de novo."
+          }`}
         </Notice>
       )}
 

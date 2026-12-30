@@ -175,8 +175,9 @@ async function dbFetch(
   return data;
 }
 
-async function canManage(companyId: string, authorization: string) {
-  const data = await dbFetch("rpc/can_manage_company", authorization, {
+/** The same people as in the screen and in the policies of the tables: the leader and the administrators. */
+async function canAdmin(companyId: string, authorization: string) {
+  const data = await dbFetch("rpc/can_admin_company", authorization, {
     method: "POST",
     body: JSON.stringify({ target_company: companyId }),
   });
@@ -564,7 +565,7 @@ Deno.serve(async (request) => {
 
   let allowed = false;
   try {
-    allowed = await canManage(companyId, authorization);
+    allowed = await canAdmin(companyId, authorization);
   } catch {
     return jsonResponse({ error: "Não foi possível validar sua permissão." }, 500);
   }

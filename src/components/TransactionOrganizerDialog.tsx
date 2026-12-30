@@ -9,9 +9,10 @@ import {
 import { invoke } from "@tauri-apps/api/core";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { InterfaceIcon } from "./InterfaceIcon";
-import { describeError, Dialog, LoadErrorState, LoadingState, Notice, plural, RowActions, RowMenu } from "./ui";
+import { describeError, Dialog, LoadErrorState, LoadingState, NO_ACCESS, Notice, plural, RECORD_GONE, RowActions, RowMenu } from "./ui";
 import { dropSecondClick } from "./ui/dropSecondClick";
 import { createOnce } from "../lib/createOnce";
+import { isOutside, whyUnsaved } from "../lib/recordUses";
 import { supabase } from "../lib/supabase";
 
 export type OrganizerTransaction = {
@@ -219,13 +220,33 @@ export function TransactionOrganizerDialog({
           .eq("company_id", companyId)
           .eq("transaction_id", transaction.id)
           .eq("tag_id", tagId)
+          .select("tag_id")
       : await supabase.from("transaction_tag_links").insert({
           company_id: companyId,
           transaction_id: transaction.id,
           tag_id: tagId,
         });
 
+    // Nothing was taken off: someone else already did it, or this person can no longer do it.
+    let kept = "";
+    if (selected && result.data?.length === 0) {
+      const { data: still, error: unread } = await supabase
+        .from("transaction_tag_links")
+        .select("tag_id")
+        .eq("company_id", companyId)
+        .eq("transaction_id", transaction.id)
+        .eq("tag_id", tagId);
+      if (unread) kept = "Nada foi salvo. Verifique sua internet e tente de novo.";
+      else if (still.length > 0 || (await isOutside(companyId))) kept = NO_ACCESS;
+    }
+
     savingTags.current.delete(tagId);
+
+    if (kept) {
+      mark(true);
+      setError(kept);
+      return;
+    }
 
     // Already there: it was marked on another computer.
     if (result.error && result.error.code !== "23505") {
@@ -448,14 +469,17 @@ export function TransactionOrganizerDialog({
       return;
     }
 
-    const { error: metadataError } = await supabase
+    const { data: removed, error: metadataError } = await supabase
       .from("transaction_attachments")
       .delete()
       .eq("company_id", companyId)
-      .eq("id", attachment.id);
+      .eq("id", attachment.id)
+      .select("id");
+    // The storage says nothing when it refuses to delete a file: the list is what tells.
+    const kept = removed?.length === 0 ? await whyUnsaved(companyId, "transaction_attachments", attachment.id) : "";
 
-    if (metadataError) {
-      setError(metadataError.message);
+    if (metadataError || (kept && kept !== RECORD_GONE)) {
+      setError(metadataError?.message ?? kept);
       setRemovingAttachmentId(null);
       return;
     }
@@ -491,7 +515,7 @@ export function TransactionOrganizerDialog({
           </Notice>
         )}
 
-        {error && <Notice tone="error" onClose={() => setError("")}>{error}</Notice>}
+        {error && <Notice tone="error" onClose={() => setError("")}>{describeError(error)}</Notice>}
 
         {loading ? (
           <LoadingState label="Carregando tags e anexos" shape="lines" rows={4} />

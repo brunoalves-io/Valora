@@ -57,7 +57,7 @@ export function describeError(message: string, unknown = message) {
   if (/statement timeout/i.test(message)) {
     return "O servidor demorou demais para responder. Tente de novo em instantes.";
   }
-  if (/^not authorized$/i.test(message)) {
+  if (/^(not authorized|insufficient permission)$|row-level security/i.test(message)) {
     return "Seu acesso a esta empresa não permite esta ação. Fale com quem administra a empresa.";
   }
   if (/already a member of the company/i.test(message)) {
