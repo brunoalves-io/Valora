@@ -238,6 +238,8 @@ export function PlanningPage() {
           .select("id, type, amount, status, due_date, paid_at, category_id, cost_center_id, account_id", { count: "exact" })
           .eq("company_id", companyId)
           .eq("status", "paid")
+          // Money between the own accounts is neither revenue nor expense. Of the balance, further down, it is a part.
+          .is("transfer_id", null)
           .gte("paid_at", startOfLocalDay(start))
           .lt("paid_at", startOfLocalDay(next))
           .order("id")

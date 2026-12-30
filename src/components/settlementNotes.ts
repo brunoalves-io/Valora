@@ -5,7 +5,7 @@ import type { Settlement } from "../lib/settlements";
 import { money } from "./ui";
 
 type Noted = {
-  entry: { type: "income" | "expense"; status: string; amount: number | string; due_date: string; paid_at: string | null };
+  entry: { type: "income" | "expense"; status: string; amount: number | string; due_date: string; paid_at: string | null; transfer_id?: string | null };
   /** Only when it was not paid for its exact amount. */
   settlement?: Settlement;
   /** In cents: what was already paid of it, while it is open. */
@@ -23,7 +23,7 @@ export function settlementNotes({ entry, settlement, paidParts = 0 }: Noted) {
   const day = settledDate(entry.paid_at);
   const extra = settlement && !settlement.is_part ? inCents(Number(entry.amount)) - inCents(Number(settlement.settled_amount)) : 0;
   return [
-    day && day !== entry.due_date && `${income ? "Recebido" : "Pago"} em ${writtenDate(day)}`,
+    day && day !== entry.due_date && `${entry.transfer_id ? (income ? "Entrou" : "Saiu") : income ? "Recebido" : "Pago"} em ${writtenDate(day)}`,
     extra > 0 && `${money.format(extra / 100)} de juros ou multa`,
     extra < 0 && `${money.format(-extra / 100)} de desconto`,
   ].filter((note): note is string => Boolean(note));

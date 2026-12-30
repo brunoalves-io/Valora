@@ -4880,7 +4880,7 @@ const scenarios = {
       ['power', 'A dar baixa'], ['__review__', 'Revisar'], ['__review__', 'Revisar'], ['__new__', 'A criar'], ['sale', 'A dar baixa'], ['__new__', 'A criar'], ['__new__', 'A criar'],
     ]);
     // The one with nothing in common but the amount is only offered; the one on a card is not.
-    assert.deepEqual([await does('FARMACIA').locator('option').count(), await does('LIVRARIA').locator('option').count()], [3, 2]);
+    assert.deepEqual([await does('FARMACIA').locator('> option').count(), await does('LIVRARIA').locator('> option').count()], [3, 2]);
     assert.match(await does('OPERADORA').locator('option[value="web"]').textContent(), /Dar baixa em Internet · vencimento 24\/12\/2026 · prevista em Caixa/);
     assert.equal(await page.getByLabel('Categoria de ENEL ENERGIA').inputValue(), 'Luz');
     await page.getByText('“Energia”, vencimento 23/12/2026. A baixa fica em 24/12/2026.').waitFor();

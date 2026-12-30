@@ -120,6 +120,7 @@ export async function createApi({db, as}, unknown) {
         const {select = '*', order, limit = 1000, offset = 0} = Object.fromEntries(url.searchParams);
         const where = Array.from(url.searchParams).filter(([key]) => !controls.includes(key)).map(([key, filter]) => {
           if (key === 'or') return group(filter.slice(1, -1), 'or');
+          if (filter === 'is.null') return `${column(key)} is null`;
           if (filter === 'not.is.null') return `${column(key)} is not null`;
           const [, operator, value] = filter.match(/^(\w+)\.([\s\S]*)$/);
           if (!operators[operator]) throw new Error(`Unexpected filter: ${filter}`);

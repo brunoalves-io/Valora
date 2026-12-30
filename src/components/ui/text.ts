@@ -82,6 +82,17 @@ export function describeError(message: string, unknown = message) {
   }
   if (/^invalid settlement date$/i.test(message)) return "A baixa não pode ter uma data que ainda não chegou.";
   if (/^amount of a part cannot change$/i.test(message)) return PART_OF_BILL;
+  // From the transfers between accounts.
+  if (/^transfer is reconciled$/i.test(message)) return "O extrato do banco já confirmou esta transferência: o valor, a data e a conta confirmada não podem mudar.";
+  if (/^transfer changed$/i.test(message)) return "Um dos lançamentos mudou em outro lugar, e nada foi feito agora. Confira como ele está e tente de novo.";
+  if (/^transfer not found$/i.test(message)) return "A transferência ou um dos lançamentos não existe mais. Pode ter sido excluído por outra pessoa.";
+  if (/^a transfer needs two accounts$/i.test(message)) return "A transferência precisa de duas contas diferentes.";
+  if (/^invalid transfer date$/i.test(message)) return "A transferência não pode ter uma data que ainda não chegou.";
+  if (/^invalid transfer amount$/i.test(message)) return "Informe um valor válido, com até dois centavos depois da vírgula.";
+  if (/^entry cannot be part of a transfer$/i.test(message)) {
+    return "Este lançamento não pode fazer parte de uma transferência: ele mudou, já é de outra ou veio de uma conta, cartão, recorrência, parcelamento ou proposta.";
+  }
+  if (/^statement line is already reconciled$/i.test(message)) return "Esta linha já tinha sido conciliada. Confira a lista, que foi lida de novo.";
   if (/recurring rule must belong/i.test(message)) {
     return "Um lançamento criado por uma recorrência precisa ter o mesmo tipo dela: receita ou despesa. Acerte o tipo em Recorrências ou em Lançamentos, ou exclua o lançamento.";
   }

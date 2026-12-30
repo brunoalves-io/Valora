@@ -266,6 +266,8 @@ export function ReportsPage({ initialView = "cashflow" }: { initialView?: Report
             )
             .eq("company_id", companyId)
             .neq("status", "cancelled")
+            // Money between the own accounts is neither revenue nor expense.
+            .is("transfer_id", null)
             .order("due_date", { ascending: true })
             .order("created_at", { ascending: true })
             .order("id")

@@ -1139,7 +1139,7 @@ try {
     await loading.waitFor({state: 'detached'});
     hold('transactions');
     await page.getByRole('button', {name: button}).click();
-    await becomes(() => held.length, 1);
+    await becomes(() => held.length, 2); // the list, and where the other side of each transfer is
     broken = () => undefined;
     await retry.click();
     await becomes(() => page.locator('tbody tr').count(), shown);

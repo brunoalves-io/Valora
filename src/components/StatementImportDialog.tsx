@@ -49,6 +49,7 @@ type ExistingEntry = {
   recurrence_date: string | null;
   installment_number: number | null;
   partner_id: string | null;
+  transfer_id: string | null;
 };
 
 type ImportRowState = StatementImportRow & {
@@ -157,7 +158,7 @@ export function StatementImportDialog({
       readRows<ExistingEntry>((from, to) =>
         client
           .from("transactions")
-          .select("id, description, amount, type, due_date, status, paid_at, account_id, credit_card_id, updated_at, created_at, recurrence_date, installment_number, partner_id", { count: "exact" })
+          .select("id, description, amount, type, due_date, status, paid_at, account_id, credit_card_id, updated_at, created_at, recurrence_date, installment_number, partner_id, transfer_id", { count: "exact" })
           .eq("company_id", companyId)
           .or(
             `and(${here},due_date.gte.${first},due_date.lte.${last}),` +
@@ -228,7 +229,7 @@ export function StatementImportDialog({
     const entered = rows.filter((row, index) => goesIn(row) && marked.has(index)).length;
 
     const paid = [...others].filter(({ status }) => status === "paid");
-    const forOtherAmount = paidForOtherAmount(paid.filter(({ id }) => !withLine.has(id)), paidOn, partnerOf);
+    const forOtherAmount = paidForOtherAmount(paid.filter(({ id, transfer_id }) => !withLine.has(id) && !transfer_id), paidOn, partnerOf);
     const fromAnotherLine = fromOtherLines(data.filter(({ status }) => status === "paid"), paidOn);
     const alike = rows.map((row, index) => {
       if (marked.has(index)) return null;

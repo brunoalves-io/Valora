@@ -33,6 +33,7 @@ export type StatementTransaction = {
   due_date: string;
   paid_at: string | null;
   account_id: string | null;
+  transfer_id: string | null;
 };
 
 type Props = {
@@ -184,7 +185,7 @@ export function AccountStatementView({
       return [
         new Date(transactionDate(transaction) + "T12:00:00").toLocaleDateString("pt-BR"),
         transaction.description,
-        transaction.type === "income" ? "Receita" : "Despesa",
+        transaction.transfer_id ? "Transferência" : transaction.type === "income" ? "Receita" : "Despesa",
         transaction.type === "income" ? amount.toFixed(2).replace(".", ",") : "",
         transaction.type === "expense" ? amount.toFixed(2).replace(".", ",") : "",
         balance.toFixed(2).replace(".", ","),
@@ -248,12 +249,12 @@ export function AccountStatementView({
         <Metric
           label="Entradas no período"
           value={money.format(periodTotals.income)}
-          note={plural(incomeCount, "receita", "receitas")}
+          note={plural(incomeCount, "entrada", "entradas")}
         />
         <Metric
           label="Saídas no período"
           value={money.format(periodTotals.expense)}
-          note={plural(expenseCount, "despesa", "despesas")}
+          note={plural(expenseCount, "saída", "saídas")}
         />
       </MetricStrip>
 
@@ -276,8 +277,8 @@ export function AccountStatementView({
                 value={typeFilter}
                 options={[
                   { value: "all", label: "Todos" },
-                  { value: "income", label: "Receitas" },
-                  { value: "expense", label: "Despesas" },
+                  { value: "income", label: "Entradas" },
+                  { value: "expense", label: "Saídas" },
                 ]}
                 onChange={setTypeFilter}
               />
@@ -348,7 +349,7 @@ export function AccountStatementView({
                         <td className="cell-wide">
                           <strong>{transaction.description}</strong>
                         </td>
-                        <td><Flow type={transaction.type} /></td>
+                        <td><Flow type={transaction.type}>{transaction.transfer_id ? "Transferência" : undefined}</Flow></td>
                         <td className={`amount ${transaction.type}`}>
                           {flowMoney(transaction.type, amount)}
                         </td>

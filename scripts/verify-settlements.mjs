@@ -28,6 +28,8 @@ try {
   const {db, as, migrate, names} = database;
   assert(names.includes(file), `${file} is missing`);
   await migrate(names.slice(0, names.indexOf(file)));
+  // This version of the app also reads the transfers, whose file comes after these.
+  await db.exec('alter table public.transactions add column transfer_id uuid');
 
   const query = async (sql, values) => (await db.query(sql, values)).rows;
   const act = async (sql, values, user = ana) => (await as(user, tx => tx.query(sql, values))).rows;
@@ -133,6 +135,7 @@ try {
   const ready = [{resultado: 'Pronto: baixa com data, valor parcial, juros e desconto ativada.'}];
   assert.deepEqual([await migrate([file]), await migrate([file])], [ready, ready]);
   assert.deepEqual([await migrate([lock]), await migrate([lock])], Array(2).fill([{resultado: 'Pronto: o valor de uma parte paga não muda.'}]));
+  await migrate(names.slice(names.indexOf(lock) + 1));
   answer = await createApi(database, unknown);
   const at = async id => (await query('select updated_at::text as at from transactions where id = $1', [id]))[0]?.at;
   let serial = 0;
@@ -521,9 +524,10 @@ try {
   broken = async ({name}, reply) => { if (name === 'settle_transaction') { await reply(); blind = true; return 'lost'; } return blind && name === 'transaction_settlements' ? 'lost' : undefined; };
   await save.click();
   await said(/A conciliação foi interrompida após 0 itens.*Não foi possível confirmar com o servidor/);
-  await page.waitForFunction(() => !document.querySelector('.reconciliation-confirm [aria-busy="true"]'));
+  // Each read without an answer is tried again for some seconds, one after the other.
+  await page.waitForFunction(() => !document.querySelector('.reconciliation-confirm [aria-busy="true"]'), null, {timeout: 40_000});
   await save.click(); // still not known: nothing is done
-  await page.waitForFunction(() => !document.querySelector('.reconciliation-confirm [aria-busy="true"]'));
+  await page.waitForFunction(() => !document.querySelector('.reconciliation-confirm [aria-busy="true"]'), null, {timeout: 40_000});
   assert.deepEqual((await entries('Curso')).map(([, value, status]) => [value, status]), [[40, 'pending'], [40, 'paid']]);
   broken = () => undefined;
   await save.click();

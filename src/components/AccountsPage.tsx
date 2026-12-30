@@ -45,6 +45,7 @@ type Transaction = {
   due_date: string;
   paid_at: string | null;
   account_id: string | null;
+  transfer_id: string | null;
 };
 
 
@@ -103,7 +104,7 @@ export function AccountsPage() {
       readRows<Transaction>((from, to) =>
         client
           .from("transactions")
-          .select("id, description, amount, type, due_date, paid_at, account_id", { count: "exact" })
+          .select("id, description, amount, type, due_date, paid_at, account_id, transfer_id", { count: "exact" })
           .eq("company_id", companyId)
           .eq("status", "paid")
           .order("id")
@@ -257,7 +258,13 @@ export function AccountsPage() {
       .eq("company_id", activeCompany.id);
 
     if (deleteError) {
-      setError(getDeleteErrorMessage(deleteError, "esta conta ou caixa"));
+      setError(getDeleteErrorMessage(
+        deleteError,
+        "esta conta ou caixa",
+        /has transfers/i.test(deleteError.message)
+          ? `“${account.name}” tem transferências com outras contas, que ficariam pela metade. Exclua essas transferências em Lançamentos ou, para só deixar de usar a conta, escolha “Desativar”.`
+          : undefined,
+      ));
       setDeletingId(null);
       setPendingDelete(null);
       return;

@@ -107,6 +107,8 @@ export function FinancialObligationsPage({ type }: { type: ObligationType }) {
           .select("id, description, amount, status, due_date, paid_at, updated_at, account_id, partner_id, credit_card_id", { count: "exact" })
           .eq("company_id", companyId)
           .eq("type", type)
+          // Money between the own accounts is neither a bill nor a receivable.
+          .is("transfer_id", null)
           .neq("status", "cancelled")
           .order("due_date", { ascending: true })
           .order("created_at", { ascending: true })

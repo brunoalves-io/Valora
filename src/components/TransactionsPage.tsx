@@ -8,6 +8,8 @@ import { useAfterRecurringSync } from "./RecurringSyncGate";
 import { SettleDialog } from "./SettleDialog";
 import { settlementNotes } from "./settlementNotes";
 import { StatementImportDialog } from "./StatementImportDialog";
+import { LinkTransferDialog } from "./LinkTransferDialog";
+import { TransferFields, transferFormOf, type TransferForm } from "./TransferFields";
 import {
   describeError,
   EmptyState,
@@ -41,6 +43,7 @@ import { parseMoney } from "../lib/money";
 import { readRows } from "../lib/readRows";
 import { latest, readSettlements, settledAs, settlementsByEntry, undoSettlement, whyKept, type Settlement } from "../lib/settlements";
 import { supabase } from "../lib/supabase";
+import { createTransfer, NO_ANSWER, readTransfer, readTransferAccounts, TRANSFER_GONE, unlinkTransfer, updateTransfer, type Transfer } from "../lib/transfers";
 import { getDeleteErrorMessage } from "../lib/deleteErrors";
 import { isOutside } from "../lib/recordUses";
 
@@ -66,10 +69,13 @@ type Transaction = {
   credit_card_id: string | null;
   updated_at: string;
   created_at: string;
+  recurring_rule_id: string | null;
+  installment_group_id: string | null;
+  transfer_id: string | null;
 };
 
 const TRANSACTION_COLUMNS =
-  "id, description, amount, type, status, due_date, paid_at, account_id, category_id, cost_center_id, partner_id, credit_card_id, updated_at, created_at";
+  "id, description, amount, type, status, due_date, paid_at, account_id, category_id, cost_center_id, partner_id, credit_card_id, updated_at, created_at, recurring_rule_id, installment_group_id, transfer_id";
 
 const NOT_CHANGED = "Não foi possível atualizar o lançamento. Tente novamente.";
 
@@ -89,6 +95,8 @@ const newForm = () => ({
   category_id: "",
   cost_center_id: "",
   partner_id: "",
+  /** Of a transfer: `account_id` is where it leaves from. */
+  to_account_id: "",
 });
 
 /** What the form shows of an entry. */
@@ -105,6 +113,7 @@ const formOf = (item: Transaction): ReturnType<typeof newForm> => ({
   category_id: item.category_id ?? "",
   cost_center_id: item.cost_center_id ?? "",
   partner_id: item.partner_id ?? "",
+  to_account_id: "",
 });
 
 /** When it was paid, by its form: with the same day, the instant it already had is kept. */
@@ -112,6 +121,12 @@ const paidAtOf = ({ status, paid_on }: ReturnType<typeof newForm>, saved: string
   status !== "paid" ? null
     : saved && paid_on === settledDate(saved) ? saved
       : paid_on === localDate() ? settledNow() : settledOn(paid_on);
+
+/** What the person left as it was takes what is new, and what was typed stays. */
+const mergeNew = <Form extends Record<string, unknown>>(current: Form, before: Partial<Form>, now: Partial<Form>): Form => ({
+  ...current,
+  ...Object.fromEntries(Object.entries(now).filter(([name]) => current[name] === before[name])),
+});
 
 /** Where an entry of the list is in the window right now. */
 const rowTop = (id: string) => document.getElementById(`edit-${id}`)?.closest("tr")?.getBoundingClientRect().top;
@@ -144,6 +159,12 @@ export function TransactionsPage() {
   const [settlingItem, setSettlingItem] = useState<Transaction | null>(null);
   const [pendingUndo, setPendingUndo] = useState<Transaction | null>(null);
   const [undoing, setUndoing] = useState(false);
+  // The transfer that the form has: a new one, or the two sides of the one being edited.
+  const [transfer, setTransfer] = useState<Transfer | "new" | null>(null);
+  const [transferSides, setTransferSides] = useState<NonNullable<Awaited<ReturnType<typeof readTransferAccounts>>>>(new Map());
+  const [linkingItem, setLinkingItem] = useState<Transaction | null>(null);
+  const [pendingUnlink, setPendingUnlink] = useState<Transaction | null>(null);
+  const [unlinking, setUnlinking] = useState(false);
   const [showAITransaction, setShowAITransaction] = useState(false);
   const [form, setForm] = useState(newForm);
 
@@ -157,6 +178,11 @@ export function TransactionsPage() {
   const view = useRef({ tagFilter, listBusy, transactions, total, loaded });
   view.current = { tagFilter, listBusy, transactions, total, loaded };
   const listEnd = useRef<HTMLParagraphElement>(null);
+  // Until the form closes, a transfer sent again is the same one, at the same instant.
+  const transferTry = useRef({ id: "", day: "", paidAt: "" });
+  /** A transfer was sent and no answer came: it may be there, and the list does not show it. */
+  const transferUnsure = useRef<{ id: string; created: boolean } | null>(null);
+  const opening = useRef(0);
   const editedRow = useRef<{ id: string; beside: string; top: number } | null>(null);
 
   async function loadExtras() {
@@ -248,6 +274,7 @@ export function TransactionsPage() {
   async function load({ quiet = false, saved = false, tag = view.current.tagFilter, added = 0 } = {}) {
     if (!supabase || !activeCompany) return "";
     const read = ++latestRead.current;
+    const unsure = transferUnsure.current;
     if (!quiet) {
       setLoading(true);
       setError("");
@@ -256,23 +283,34 @@ export function TransactionsPage() {
     const { listBusy: busy, transactions: rows } = view.current;
     const shown = busy === "all" ? Infinity : rows.length + added + (busy === "more" ? PAGE_SIZE : 0);
 
-    const [txResult, listResult, settlementRows] = await Promise.all([
+    const [txResult, listResult, settlementRows, sides] = await Promise.all([
       readTransactions(quiet ? Math.max(PAGE_SIZE, shown) : PAGE_SIZE, tag),
       readLists(supabase, activeCompany.id),
       readSettlements(supabase, activeCompany.id),
+      readTransferAccounts(supabase, activeCompany.id),
     ]);
     if (read !== latestRead.current) return "";
 
     const readError = txResult.error || listResult.error;
     const failure = readError ? (saved && SAVED_UNREAD) || readError.message || "Erro ao carregar dados." : "";
-    if (failure) {
+    if (unsure && (failure || !sides)) {
+      setError("A última transferência pode já ter sido registrada, mas não deu para conferir. Confira na lista antes de lançar outra vez.");
+    } else if (failure) {
       setError(failure);
-    } else {
+    } else if (unsure) {
+      // Read after it was sent. With a filter, or on an older day, it can be there and not be among these.
+      transferUnsure.current = null;
+      if (unsure.created && sides?.has(unsure.id) && !txResult.data.some(({ transfer_id }) => transfer_id === unsure.id)) {
+        setError("A última transferência já foi registrada, embora não apareça nesta parte da lista. Não lance outra vez.");
+      }
+    }
+    if (!failure) {
       setTransactions(txResult.data);
       setTotal(txResult.total);
       setListError("");
       setLists(listResult.lists);
       if (settlementRows) setSettlements(settlementRows);
+      if (sides) setTransferSides(sides);
       await loadExtras();
     }
 
@@ -289,7 +327,11 @@ export function TransactionsPage() {
     setListBusy(busy);
     setListError("");
 
-    const [result, settlementRows] = await Promise.all([readTransactions(upTo, tag), readSettlements(supabase!, activeCompany!.id)]);
+    const [result, settlementRows, sides] = await Promise.all([
+      readTransactions(upTo, tag),
+      readSettlements(supabase!, activeCompany!.id),
+      readTransferAccounts(supabase!, activeCompany!.id),
+    ]);
     if (read !== latestRead.current) return { status: "stale" as const };
 
     setListBusy(null);
@@ -297,6 +339,7 @@ export function TransactionsPage() {
     setTransactions(result.data);
     setTotal(result.total);
     if (settlementRows) setSettlements(settlementRows);
+    if (sides) setTransferSides(sides);
     return { status: "done" as const };
   }
 
@@ -344,7 +387,8 @@ export function TransactionsPage() {
     if (now !== undefined) window.scrollBy({ top: now - top });
     document.getElementById(`edit-${id}`)?.focus({ preventScroll: true });
   }, [showForm]);
-  useFormFocus(showForm && (editing?.id ?? "new"));
+  const editedTransfer = transfer === "new" ? null : transfer;
+  useFormFocus(showForm && (editing?.id ?? editedTransfer?.from.transfer_id ?? "new"));
 
   // What a new entry can use.
   const activeLists = useMemo<Lists>(
@@ -407,8 +451,39 @@ export function TransactionsPage() {
     [transactions, tagFilter, tagIdsByTransaction],
   );
 
+  // What the form shows of a transfer. With only two accounts, the other one is where it goes.
+  const origin = form.account_id ?? firstAccount;
+  const others = activeLists.accounts.filter(({ id }) => id !== origin);
+  const transferForm: TransferForm = {
+    description: form.description,
+    amount: form.amount,
+    paid_on: form.paid_on,
+    from: origin,
+    to: form.to_account_id || (transfer === "new" && origin && others.length === 1 ? others[0].id : ""),
+  };
+  const setTransferForm = ({ from, to, ...rest }: Partial<TransferForm>) =>
+    setForm((current) => ({ ...current, ...rest, ...(from !== undefined && { account_id: from }), ...(to !== undefined && { to_account_id: to }) }));
+
+  const accountName = (accountId?: string | null) => lists.accounts.find(({ id }) => id === accountId)?.name ?? "outra conta";
+  const sidesOf = ({ transfer_id, type, account_id }: Transaction) => {
+    const sides = transferSides.get(transfer_id ?? "");
+    return { from: accountName(type === "expense" ? account_id : sides?.from), to: accountName(type === "income" ? account_id : sides?.to) };
+  };
+  /** Only what the database accepts: nothing else depends on what the entry is. */
+  const canLink = (item: Transaction) =>
+    item.status === "paid" && Boolean(item.paid_at && item.account_id) && !item.credit_card_id && !item.recurring_rule_id && !item.installment_group_id &&
+    !paidWith.has(item.id) && lists.accounts.length > 1;
+
+  /** The form leaves the transfer it had. Entered again because it is not on the list, it would be there twice. */
+  function leaveTransfer() {
+    if (transferUnsure.current) void load({ quiet: true });
+  }
+
   function resetForm() {
+    opening.current += 1;
+    leaveTransfer();
     setForm(newForm());
+    setTransfer(null);
     setEditing(null);
     setShowForm(false);
     setError("");
@@ -416,6 +491,10 @@ export function TransactionsPage() {
   }
 
   function openNewTransaction() {
+    opening.current += 1;
+    leaveTransfer();
+    transferTry.current = { id: crypto.randomUUID(), day: "", paidAt: "" };
+    setTransfer(null);
     setEditing(null);
     setForm(newForm());
     setError("");
@@ -424,9 +503,41 @@ export function TransactionsPage() {
     goToForm();
   }
 
+  /** A transfer is edited whole, whichever side was pressed: the other one may not be in the list. */
+  async function editTransfer(item: Transaction) {
+    if (!supabase || !activeCompany || !item.transfer_id) return;
+    const turn = ++opening.current;
+    setError("");
+    const read = await readTransfer(supabase, activeCompany.id, item.transfer_id);
+    if (turn !== opening.current) return;
+    if ("refused" in read) {
+      await load({ quiet: true });
+      setError(read.refused);
+      return;
+    }
+    await readNewAccounts(read.transfer);
+    if (turn !== opening.current) return;
+    transferTry.current = { id: item.transfer_id, day: "", paidAt: "" };
+    const { from, to, ...rest } = transferFormOf(read.transfer);
+    showEntry(item, { ...newForm(), ...rest, account_id: from, to_account_id: to }, read.transfer);
+  }
+
+  /** An account made on another computer: without it in the lists, the field would show another one. */
+  async function readNewAccounts({ from, to }: Transfer) {
+    if ([from, to].some(({ account_id }) => !lists.accounts.some(({ id }) => id === account_id))) await load({ quiet: true });
+  }
+
   function editTransaction(item: Transaction) {
-    setEditing(item);
-    setForm(formOf(item));
+    if (item.transfer_id) return void editTransfer(item);
+    opening.current += 1;
+    showEntry(item, formOf(item), null);
+  }
+
+  function showEntry(item: Transaction, filled: ReturnType<typeof newForm>, sides: Transfer | null) {
+    leaveTransfer();
+    setTransfer(sides);
+    setEditing(sides ? null : item);
+    setForm(filled);
     setError("");
     setFormError("");
     setShowForm(true);
@@ -449,7 +560,7 @@ export function TransactionsPage() {
     setError("");
 
     const attachmentPaths = attachmentSummaries
-      .filter((attachment) => attachment.transaction_id === item.id)
+      .filter(({ transaction_id }) => transaction_id === item.id || transferSides.get(item.transfer_id ?? "")?.ids.includes(transaction_id))
       .map((attachment) => attachment.file_path);
 
     const { error: deleteError } = await supabase
@@ -459,18 +570,20 @@ export function TransactionsPage() {
       .eq("company_id", activeCompany.id);
 
     if (deleteError) {
-      setError(getDeleteErrorMessage(deleteError, "este lançamento"));
+      setError(getDeleteErrorMessage(deleteError, item.transfer_id ? "esta transferência" : "este lançamento"));
       setDeletingId(null);
       setPendingDelete(null);
       return;
     }
 
-    if (editing?.id === item.id) {
+    // The other side of a transfer goes with it.
+    const gone = (row: Transaction) => row.id === item.id || Boolean(item.transfer_id && row.transfer_id === item.transfer_id);
+    if (editing?.id === item.id || (editedTransfer && editedTransfer.from.transfer_id === item.transfer_id)) {
       editedRow.current = null; // closed from down here, the form does not take the list back to where it was opened
       resetForm();
     }
-    setTransactions((current) => current.filter((row) => row.id !== item.id));
-    setTotal((current) => current - 1);
+    setTotal((current) => current - view.current.transactions.filter(gone).length);
+    setTransactions((current) => current.filter((row) => !gone(row)));
     setDeletingId(null);
     setPendingDelete(null);
 
@@ -481,7 +594,7 @@ export function TransactionsPage() {
         : null,
       load({ quiet: true, saved: true }),
     ]);
-    if (files?.error) setError("O lançamento foi excluído, mas não foi possível apagar os arquivos anexados a ele. Eles não aparecem mais no Valora.");
+    if (files?.error) setError(`${item.transfer_id ? "A transferência foi excluída" : "O lançamento foi excluído"}, mas não foi possível apagar os arquivos anexados a ${item.transfer_id ? "ela" : "ele"}. Eles não aparecem mais no Valora.`);
   }
 
   async function undo(item: Transaction, accountId: string | null) {
@@ -495,9 +608,23 @@ export function TransactionsPage() {
     if (!answer.done) setError(answer.refused);
   }
 
+  async function unlink(item: Transaction) {
+    if (!supabase || !activeCompany || !item.transfer_id || unlinking) return;
+    setUnlinking(true);
+    setError("");
+    const refused = await unlinkTransfer(supabase, activeCompany.id, item.transfer_id);
+    // Its form would still be of the two sides together.
+    if (editedTransfer?.from.transfer_id === item.transfer_id) resetForm();
+    await load({ quiet: true, saved: !refused });
+    setUnlinking(false);
+    setPendingUnlink(null);
+    if (refused) setError(refused);
+  }
+
   /**
    * Why an edit was accepted and changed nothing, or "" when it is there already: the answer to an earlier try can be
-   * lost. When the entry is no longer as its form had it, the form takes what is new.
+   * lost. When the entry is no longer as its form had it, the form takes what is new. Null when it became a side of a
+   * transfer: this form is not for it any more, and closes.
    */
   async function whyNotChanged(entry: Transaction, change: Partial<Transaction>, companyId: string) {
     const { data: rows, error: readError } = await supabase!
@@ -518,13 +645,93 @@ export function TransactionsPage() {
     if (now.updated_at === entry.updated_at && now.status === entry.status) return NO_ACCESS;
     if (unread) return describeError(unread, NOT_CHANGED);
 
-    const before: Record<string, string | null> = formOf(entry);
-    setForm((current) => ({
-      ...current,
-      ...Object.fromEntries(Object.entries(formOf(now)).filter(([name]) => (current as typeof before)[name] === before[name])),
-    }));
+    if (now.transfer_id) {
+      resetForm();
+      setError("Este lançamento virou parte de uma transferência em outro lugar, e nada foi salvo agora. Para mudar, abra a transferência na lista.");
+      return null;
+    }
+
+    setForm((current) => mergeNew(current, formOf(entry), formOf(now)));
     setEditing(now);
     return "Este lançamento foi alterado em outro lugar depois que você o abriu, e nada foi salvo ainda. Confira os campos e salve de novo.";
+  }
+
+  async function submitTransfer(event: FormEvent) {
+    event.preventDefault();
+    if (!supabase || !activeCompany || !transfer || saving) return;
+    const refuse = (reason: string, field: string) => {
+      setFormError(reason);
+      refuseField(event.currentTarget as HTMLElement, field);
+    };
+
+    const { from, to, paid_on } = transferForm;
+    const amount = parseMoney(transferForm.amount);
+    if (!Number.isFinite(amount) || amount <= 0) return refuse("Informe um valor válido.", "amount");
+    if (from === to) return refuse("Escolha duas contas diferentes: a de origem e a de destino.", "to");
+
+    if (transferTry.current.day !== paid_on) {
+      transferTry.current = { ...transferTry.current, day: paid_on, paidAt: paid_on === localDate() ? settledNow() : settledOn(paid_on) };
+    }
+    const saved = editedTransfer && transferFormOf(editedTransfer);
+    const automatic = (one: string, other: string) => `Transferência de ${accountName(one)} para ${accountName(other)}`;
+    const typed = transferForm.description.trim();
+    // Written by the app and left as it was: it says the accounts, and changes with them.
+    const written = saved && typed === saved.description && editedTransfer.to.description === typed && typed === automatic(saved.from, saved.to);
+    const description = !typed || written ? automatic(from, to) : typed;
+    const change = {
+      fromAccountId: from,
+      toAccountId: to,
+      amount,
+      // Left as they were, each side keeps its own.
+      paidAt: saved?.paid_on === paid_on ? null : transferTry.current.paidAt,
+      description: saved?.description === description ? null : description,
+    };
+
+    opening.current += 1; // another one that was being opened does not take the place of this
+    setSaving(true);
+    setFormError("");
+    if (editedTransfer && saved) {
+      const { refused, now } = await updateTransfer(supabase, activeCompany.id, editedTransfer, change);
+      // Another refusal does not say what became of an earlier try.
+      if (!refused || refused === NO_ANSWER) transferUnsure.current = refused ? { id: editedTransfer.from.transfer_id, created: false } : null;
+      if (refused) {
+        if (now || refused === TRANSFER_GONE) await load({ quiet: true });
+        if (now) {
+          const asForm = ({ from: account_id, to: to_account_id, ...rest }: TransferForm) => ({ ...rest, account_id, to_account_id });
+          const fresh = asForm(transferFormOf(now));
+          setForm((current) => ({
+            ...mergeNew(current, asForm(saved), fresh),
+            // Confirmed by the bank meanwhile, these are locked: what was typed over them could not be taken back.
+            ...(now.reconciled.size > 0 && { amount: fresh.amount, paid_on: fresh.paid_on }),
+            ...(now.reconciled.has(now.from.id) && { account_id: fresh.account_id }),
+            ...(now.reconciled.has(now.to.id) && { to_account_id: fresh.to_account_id }),
+          }));
+          setTransfer(now);
+        }
+        setFormError(refused);
+        setSaving(false);
+        return;
+      }
+    } else {
+      const { refused, made } = await createTransfer(supabase, activeCompany.id, transferTry.current.id, change);
+      if (made || refused === NO_ANSWER) transferUnsure.current = made ? null : { id: transferTry.current.id, created: true };
+      if (refused && !made) {
+        setFormError(refused);
+        setSaving(false);
+        return;
+      }
+      if (refused) {
+        setSaving(false);
+        resetForm();
+        await load({ quiet: true, saved: true, added: 2 });
+        setError(refused);
+        return;
+      }
+    }
+
+    setSaving(false);
+    resetForm();
+    await load({ quiet: true, saved: true, added: editedTransfer ? 0 : 2 });
   }
 
   async function submit(event: FormEvent) {
@@ -596,6 +803,10 @@ export function TransactionsPage() {
       const refusal = updateError
         ? describeError(updateError.message, NOT_CHANGED)
         : now ? "" : await whyNotChanged(editing, change, activeCompany.id);
+      if (refusal === null) {
+        setSaving(false);
+        return;
+      }
       if (refusal) {
         setFormError(refusal);
         setSaving(false);
@@ -720,25 +931,35 @@ export function TransactionsPage() {
       />
 
       {showForm && (
-        <form className="panel form-panel transaction-form" onSubmit={submit}>
+        <form className="panel form-panel transaction-form" onSubmit={transfer ? submitTransfer : submit}>
           <div className="form-section">
             <div className="form-section-heading">
-              <h2>{editing ? "Editar lançamento" : "Novo lançamento"}</h2>
+              <h2>{editedTransfer ? "Editar transferência" : editing ? "Editar lançamento" : "Novo lançamento"}</h2>
             </div>
             <div className="form-grid">
-              <div className="field col-4">
-                <span className="field-label">Tipo</span>
-                <Segmented
-                  label="Tipo"
-                  value={form.type}
-                  options={[
-                    { value: "expense", label: <Flow type="expense" /> },
-                    { value: "income", label: <Flow type="income" /> },
-                  ]}
-                  onChange={(type) => setForm({ ...form, type })}
-                />
-              </div>
-              <label className="col-8">
+              {!editedTransfer && (
+                <div className={`field ${editing ? "col-4" : transfer ? "col-12" : "col-5"}`}>
+                  <span className="field-label">Tipo</span>
+                  <Segmented<"expense" | "income" | "transfer">
+                    label="Tipo"
+                    value={transfer ? "transfer" : form.type}
+                    options={[
+                      { value: "expense", label: <Flow type="expense" /> },
+                      { value: "income", label: <Flow type="income" /> },
+                      ...(editing ? [] : [{ value: "transfer" as const, label: <span className="flow"><InterfaceIcon name="transactions" />Transferência</span> }]),
+                    ]}
+                    onChange={(type) => {
+                      setFormError("");
+                      setTransfer(type === "transfer" ? "new" : null);
+                      setForm(type === "transfer" ? { ...form, paid_on: form.paid_on || localDate() } : { ...form, type });
+                    }}
+                  />
+                </div>
+              )}
+              {transfer ? (
+                <TransferFields form={transferForm} onChange={setTransferForm} transfer={editedTransfer} accounts={lists.accounts} today={today} />
+              ) : (<>
+              <label className={editing ? "col-8" : "col-7"}>
                 Descrição
                 <input
                   value={form.description}
@@ -822,10 +1043,11 @@ export function TransactionsPage() {
                   O valor total é dividido em {installmentCount} parcelas, todas pendentes até a baixa de cada uma.
                 </p>
               )}
+              </>)}
             </div>
           </div>
 
-          <div className="form-section">
+          {!transfer && <div className="form-section">
             <div className="form-section-heading">
               <h3>Classificação</h3>
               <p>Opcional. É o que separa o valor nos relatórios, orçamentos e na DRE.</p>
@@ -892,19 +1114,21 @@ export function TransactionsPage() {
                 {links.partner.note && <small>{links.partner.note}</small>}
               </label>
             </div>
-          </div>
+          </div>}
 
           {formError && <Notice tone="error">{formError}</Notice>}
           <div className="form-actions">
             <button type="button" className="ghost" onClick={resetForm} disabled={saving}>
               Cancelar
             </button>
-            <button className="primary" disabled={saving} aria-busy={saving || undefined}>
+            <button className="primary" disabled={saving || (transfer === "new" && activeLists.accounts.length < 2)} aria-busy={saving || undefined}>
               {saving
                 ? "Salvando…"
-                : editing
+                : editing || editedTransfer
                   ? "Salvar alterações"
-                  : "Salvar lançamento"}
+                  : transfer
+                    ? "Salvar transferência"
+                    : "Salvar lançamento"}
             </button>
           </div>
         </form>
@@ -979,6 +1203,8 @@ export function TransactionsPage() {
                   const itemTags = tagIdsByTransaction.get(item.id) ?? [];
                   const attachmentCount = attachmentCountByTransaction.get(item.id) ?? 0;
                   const notes = settlementNotes({ entry: item, settlement: paidWith.get(item.id), paidParts: paidParts.get(item.id) });
+                  const sides = item.transfer_id ? sidesOf(item) : null;
+                  if (sides) notes.unshift(`De ${sides.from} para ${sides.to}`);
                   const hasExtras = extrasReady === true && (itemTags.length > 0 || attachmentCount > 0);
                   const dueDate = new Date(item.due_date + "T12:00:00").toLocaleDateString("pt-BR");
 
@@ -1006,7 +1232,7 @@ export function TransactionsPage() {
                         )}
                       </td>
                       <td className="num-date">{dueDate}</td>
-                      <td><Flow type={item.type} /></td>
+                      <td><Flow type={item.type}>{sides ? "Transferência" : undefined}</Flow></td>
                       <td className="cell-muted">{item.partner_id ? partnerNames.get(item.partner_id) ?? "—" : "—"}</td>
                       <td>
                         <EntryStatus entry={item} today={today} />
@@ -1033,7 +1259,9 @@ export function TransactionsPage() {
                                 onSelect: () => setOrganizingTransaction({ id: item.id, description: item.description }),
                               },
                               // What is in a card is paid with its statement.
-                              ...(item.credit_card_id ? [] : [
+                              ...(sides ? [{ label: "Separar em dois lançamentos", onSelect: () => setPendingUnlink(item) }] : []),
+                              ...(canLink(item) && !sides ? [{ label: "Juntar como transferência", onSelect: () => setLinkingItem(item) }] : []),
+                              ...(item.credit_card_id || sides ? [] : [
                                 item.status === "pending"
                                   ? { label: item.type === "income" ? "Marcar como recebido" : "Marcar como pago", onSelect: () => setSettlingItem(item) }
                                   : { label: "Desfazer baixa", onSelect: () => setPendingUndo(item) },
@@ -1138,6 +1366,44 @@ export function TransactionsPage() {
           }}
         />
       )}
+      {linkingItem && activeCompany && (
+        <LinkTransferDialog
+          key={linkingItem.id}
+          companyId={activeCompany.id}
+          entry={linkingItem}
+          accounts={lists.accounts}
+          onClose={(tried) => {
+            setLinkingItem(null);
+            if (tried) void load({ quiet: true });
+          }}
+          onLinked={(otherId) => {
+            // The form of one of the two would still be of an ordinary entry.
+            if (editing && [linkingItem.id, otherId].includes(editing.id)) {
+              editedRow.current = null;
+              resetForm();
+            }
+            setLinkingItem(null);
+            setError("");
+            void load({ quiet: true, saved: true });
+          }}
+        />
+      )}
+      <ConfirmDialog
+        open={Boolean(pendingUnlink)}
+        tone="primary"
+        title="Separar em dois lançamentos?"
+        description={
+          pendingUnlink
+            ? `Volta a ser uma despesa em ${sidesOf(pendingUnlink).from} e uma receita em ${sidesOf(pendingUnlink).to}, de ${money.format(Number(pendingUnlink.amount))} cada.`
+            : ""
+        }
+        warning="Os dois passam a contar como receita e despesa, sem categoria. O saldo das contas não muda."
+        confirmLabel="Separar"
+        busyLabel="Separando…"
+        busy={unlinking}
+        onCancel={() => { if (!unlinking) setPendingUnlink(null); }}
+        onConfirm={() => { if (pendingUnlink) void unlink(pendingUnlink); }}
+      />
       <UndoSettlementDialog
         entry={pendingUndo}
         settlement={pendingUndo ? paidWith.get(pendingUndo.id) : undefined}
@@ -1148,14 +1414,16 @@ export function TransactionsPage() {
       />
       <ConfirmDialog
         open={Boolean(pendingDelete)}
-        title="Excluir lançamento?"
+        title={pendingDelete?.transfer_id ? "Excluir transferência?" : "Excluir lançamento?"}
         description={
-          pendingDelete
+          pendingDelete?.transfer_id
+            ? `Você está prestes a excluir “${pendingDelete.description}”, de ${sidesOf(pendingDelete).from} para ${sidesOf(pendingDelete).to}. Os dois lados são excluídos.`
+          : pendingDelete
             ? `Você está prestes a excluir “${pendingDelete.description}”.${paidWith.get(pendingDelete.id)?.bill_id ? " Se a conta ainda estiver em aberto, este valor volta para ela." : ""}`
             : ""
         }
-        warning="Essa ação é permanente e removerá o lançamento dos saldos e relatórios."
-        confirmLabel="Excluir lançamento"
+        warning={pendingDelete?.transfer_id ? "Essa ação é permanente e muda o saldo das duas contas." : "Essa ação é permanente e removerá o lançamento dos saldos e relatórios."}
+        confirmLabel={pendingDelete?.transfer_id ? "Excluir transferência" : "Excluir lançamento"}
         busy={Boolean(deletingId)}
         onCancel={() => {
           if (!deletingId) setPendingDelete(null);

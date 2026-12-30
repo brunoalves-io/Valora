@@ -188,6 +188,39 @@ export function detectOwnAccountTransfer(
   });
 }
 
+type MovedEntry = { id: string; type: "income" | "expense"; description: string; amount: number | string };
+
+/** How far apart the two sides of a transfer are still offered, and how close they are for the person to have to look. */
+const OPPOSITE_DAYS = 7;
+const LIKELY_OPPOSITE_DAYS = 1;
+const SAID_OPPOSITE_DAYS = 3;
+const MOST_OPPOSITES = 6;
+
+/**
+ * For each line, the entries of the other accounts that may be the other side of it: the same amount going the other way,
+ * the closest day first. `likely` when it would be wrong to create an entry without asking: money that only changed place
+ * would count as revenue and as expense.
+ */
+export function oppositeEntries<Entry extends MovedEntry>(entries: Entry[], paidOn: (entry: Entry) => string) {
+  const key = (type: string, amount: number | string) => `${type} ${Math.round(Number(amount) * 100)}`;
+  const byAmount = new Map<string, Entry[]>();
+  for (const entry of entries) {
+    const same = byAmount.get(key(entry.type, entry.amount));
+    if (same) same.push(entry);
+    else byAmount.set(key(entry.type, entry.amount), [entry]);
+  }
+  return (row: StatementImportRow) =>
+    (byAmount.get(key(row.type === "income" ? "expense" : "income", row.amount)) ?? [])
+      .map((entry) => {
+        const distance = daysApart(paidOn(entry), row.date);
+        const said = looksTransferLike(row.description) && looksTransferLike(entry.description);
+        return { entry, distance, likely: distance <= (said ? SAID_OPPOSITE_DAYS : LIKELY_OPPOSITE_DAYS) };
+      })
+      .filter(({ distance }) => distance <= OPPOSITE_DAYS)
+      .sort((a, b) => a.distance - b.distance)
+      .slice(0, MOST_OPPOSITES);
+}
+
 /** An entry that is still to be paid or received, whatever the account it was planned for. */
 export type OpenBill = {
   id: string;

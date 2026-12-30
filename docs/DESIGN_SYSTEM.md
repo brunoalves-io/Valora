@@ -434,6 +434,36 @@ parecido e valor próximo, pago fora do vencimento (`paidForOtherAmount`). Não 
 do banco (`fromOtherLines`): os lançamentos importados juntos têm o mesmo instante de criação. Sem isso, toda
 venda de preço repetido esperaria.
 
+## Transferência entre contas
+
+Dinheiro que sai de uma conta da empresa e entra em outra. São dois lançamentos pagos, uma despesa na conta de
+origem e uma receita na de destino, com o mesmo `transfer_id`: cada conta soma os seus, e cada lado é conciliado com
+o extrato do seu banco. Precisa de `20261230120000_transfers.sql`.
+
+- **Tudo o que soma receita ou despesa pede `transfer_id` nulo** (`.is("transfer_id", null)`), na tela e no banco. O que
+  soma saldo não pede. Uma tela nova que leia `transactions` escolhe um dos dois.
+- Os dois lados só mudam juntos, por `src/lib/transfers.ts`. O banco recusa mudar um só, e excluir um exclui o outro.
+- Não tem categoria, centro de custo nem cliente ou fornecedor, e não está em cartão, recorrência ou parcelamento.
+- Na lista, o tipo é "Transferência", a situação é "Transferido", e abaixo do nome vem "De A para B". O sinal e a seta
+  continuam os do lado daquela conta. Nunca "Receita" nem "Despesa", também no extrato da conta e no CSV.
+- "Juntar como transferência" e "Separar em dois lançamentos" são o caminho de ida e de volta para o que já foi
+  lançado. O dia e o texto de cada lado ficam como eram, até a pessoa mudar no formulário, que vale para os dois.
+- O que o extrato já confirmou não muda: valor, data e a conta daquele lado.
+- Uma conta com transferências não é excluída: a outra ficaria com a metade. Pode ser desativada.
+- O `id` da transferência nasce com o formulário: sem resposta do servidor, salvar de novo não cria outra.
+
+Na Conciliação, uma linha pode ser um dos lados (`oppositeEntries`): a pessoa escolhe o lançamento oposto da outra
+conta, até 7 dias, ou só a conta, e o outro lado é criado para o extrato de lá confirmar. Com um oposto de mesmo valor
+a até um dia, a linha espera em "Transferência?" em vez de criar uma receita ou despesa. O programa nunca escolhe
+sozinho, e a automação nunca cria nem junta transferências.
+
+- Se a conta do extrato já tem o lançamento da linha (`ownSides`), é ele que vira o lado: outro repetiria o valor. O que
+  já é transferência, ou veio de baixa com diferença, recorrência, parcelamento, cartão ou proposta, não pode ser um lado.
+- Quando mais de uma coisa explica a linha, a ordem é: duplicidade, baixa interrompida, transferência.
+- Um lançamento escolhido que mudou ou sumiu leva a linha a "Revisar", nunca a "Criar novo lançamento".
+
+"Importar extrato" não cria transferências: depois de importar, use "Juntar como transferência".
+
 ## Datas e leitura de listas
 
 O servidor conta os dias em UTC e, em São Paulo, o dia dele vira às 21h. No aplicativo:

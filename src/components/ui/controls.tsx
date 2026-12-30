@@ -48,10 +48,11 @@ export function EntryStatus({
   entry,
   today,
 }: {
-  entry: { type: "income" | "expense"; status: "pending" | "paid" | "cancelled"; due_date: string };
+  entry: { type: "income" | "expense"; status: "pending" | "paid" | "cancelled"; due_date: string; transfer_id?: string | null };
   /** Local date, YYYY-MM-DD: what was due before it and is still open is overdue. */
   today: string;
 }) {
+  if (entry.transfer_id) return <Badge tone="success">Transferido</Badge>;
   if (entry.status === "paid") return <Badge tone="success">{entry.type === "income" ? "Recebido" : "Pago"}</Badge>;
   if (entry.status === "cancelled") return <Badge>Cancelado</Badge>;
   if (entry.due_date < today) return <Badge tone="danger">Em atraso</Badge>;
