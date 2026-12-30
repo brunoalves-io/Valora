@@ -30,7 +30,9 @@ import { useCompany } from "../contexts/CompanyContext";
 import { createOnce, NO_ANSWER } from "../lib/createOnce";
 import { localDate, localDateIn } from "../lib/dates";
 import { inCents, itemsInCents, parseMoney } from "../lib/money";
+import { addsUp, proposalFileName, proposalPdf, readLogo, type ProposalDocument } from "../lib/proposalPdf";
 import { readRows } from "../lib/readRows";
+import { saveFile } from "../lib/saveFile";
 import { supabase } from "../lib/supabase";
 import { getDeleteErrorMessage } from "../lib/deleteErrors";
 import { whyUnsaved } from "../lib/recordUses";
@@ -150,8 +152,10 @@ function NextStep({ label, onTake }: { label: string; onTake: () => void }) {
   );
 }
 
+const listFormat = new Intl.ListFormat("pt-BR");
+
 export function ProposalsPage() {
-  const { activeCompany } = useCompany();
+  const { activeCompany, activeRole } = useCompany();
   const [proposals, setProposals] = useState<Proposal[]>([]);
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [filter, setFilter] = useState<"all" | ProposalStatus>("all");
@@ -170,9 +174,13 @@ export function ProposalsPage() {
   const [refusals, setRefusals] = useState(0);
   // What the form refuses is said in it. The rest is said above the list, with the form open too.
   const [formError, setFormError] = useState("");
+  /** What the person has to know about the PDFs that were made, by the number of the proposal. */
+  const [cautions, setCautions] = useState<Record<string, string[]>>({});
   const [receivableDates, setReceivableDates] = useState<Record<string, string>>({});
   /** The proposals that are being changed. */
   const [changing, setChanging] = useState<string[]>([]);
+  /** The ones whose PDF is being made. */
+  const [printing, setPrinting] = useState<string[]>([]);
   const [form, setForm] = useState({
     customer_id: "",
     title: "",
@@ -268,6 +276,7 @@ export function ProposalsPage() {
   }
 
   useEffect(() => {
+    setCautions({});
     void load();
   }, [activeCompany?.id]);
 
@@ -778,10 +787,106 @@ export function ProposalsPage() {
     await load({ quiet: true, saved: true });
   }
 
+  const waitsInForm = (proposal: Proposal) =>
+    opened.current?.proposal.id === proposal.id && opened.current.as !== JSON.stringify([form, items]);
+
+  /** Of what is saved now, and not of what the list read some time ago: it goes to the customer. */
+  async function makePdf(proposal: Proposal) {
+    if (!supabase || !activeCompany) return;
+    const number = formatProposalNumber(proposal.proposal_number);
+    setCautions(({ [number]: _, ...others }) => others);
+    if (waitsInForm(proposal)) {
+      showAnswer({ message: "Salve ou cancele a edição desta proposta antes de gerar o PDF." });
+      return;
+    }
+
+    const unread = "Não foi possível ler esta proposta para gerar o PDF.";
+    const [saved, savedItems, company] = await Promise.all([
+      supabase
+        .from("proposals")
+        .select("customer_id, proposal_number, title, issue_date, valid_until, notes, subtotal, discount, total")
+        .eq("id", proposal.id)
+        .eq("company_id", activeCompany.id),
+      supabase
+        .from("proposal_items")
+        .select("description, quantity, unit_price")
+        .eq("proposal_id", proposal.id)
+        .eq("company_id", activeCompany.id)
+        .order("sort_order"),
+      supabase
+        .from("companies")
+        .select(
+          "name, legal_name, tax_id, email, phone, whatsapp, website, address_street, address_number, address_complement, address_district, address_city, address_state, postal_code, logo_url",
+        )
+        .eq("id", activeCompany.id),
+    ]);
+    const readError = saved.error ?? savedItems.error ?? company.error;
+    if (readError) return showAnswer({ message: describeError(readError.message, unread) });
+    if (!saved.data?.length) {
+      void load({ quiet: true, refused: true }); // its row goes away too
+      return showAnswer({ message: "Esta proposta não foi encontrada: ela foi excluída, ou seu acesso a esta empresa mudou." });
+    }
+
+    const document = saved.data[0] as ProposalDocument["proposal"] & { customer_id: string };
+    const documentItems = (savedItems.data ?? []) as ProposalDocument["items"];
+    if (!addsUp(document, documentItems)) {
+      const next = proposal.converted_transaction_id
+        ? "Ela já virou conta a receber e não pode mais ser alterada."
+        : activeRole === "viewer"
+          ? "Peça a quem edita as propostas para conferir."
+          : "Confira em Editar e tente de novo.";
+      return showAnswer({
+        message: `O PDF não foi gerado: os itens desta proposta não somam o total dela. Ela pode estar mudando em outro computador, ou ter ficado incompleta. ${next}`,
+      });
+    }
+
+    const { logo_url: logoAddress, ...companyData } = company.data?.[0] ?? { name: activeCompany.name, logo_url: null };
+    let logoProblem = "";
+    const [customer, logo] = await Promise.all([
+      supabase.from("business_partners").select("name, document, email, phone, city").eq("id", document.customer_id).eq("company_id", activeCompany.id),
+      logoAddress
+        ? readLogo(logoAddress).then(
+            (picture) => {
+              if (!picture) logoProblem = "o PDF saiu sem a logo da empresa, que é branca e não apareceria no papel.";
+              return picture;
+            },
+            () => {
+              logoProblem = `o PDF saiu sem a logo da empresa, que não pôde ser lida. Tente de novo ou ${activeRole === "owner" || activeRole === "admin" ? "envie a logo outra vez em Configurações" : "fale com quem administra a empresa"}.`;
+              return null;
+            },
+          )
+        : null,
+    ]);
+    if (customer.error || !customer.data?.length) {
+      return showAnswer({ message: describeError(customer.error?.message ?? "", unread) });
+    }
+
+    const { file, lost } = proposalPdf({
+      company: companyData,
+      customer: customer.data[0],
+      proposal: document,
+      items: documentItems,
+      logo,
+    });
+    saveFile(new Blob([file], { type: "application/pdf" }), proposalFileName(document));
+    showAnswer(null);
+    const problems = [logoProblem, lost ? "o PDF não tem emojis nem letras de outros alfabetos. Confira o texto antes de enviar." : ""].filter(Boolean);
+    if (problems.length) setCautions((current) => ({ ...current, [number]: problems }));
+  }
+
+  /** Pressed again while it is being made, it does not save two files. */
+  async function printOnce(proposal: Proposal) {
+    if (printing.includes(proposal.id)) return;
+    setPrinting((current) => [...current, proposal.id]);
+    await makePdf(proposal)
+      .catch(() => showAnswer({ message: "Não foi possível gerar o PDF desta proposta. Tente de novo." }))
+      .finally(() => setPrinting((current) => current.filter((id) => id !== proposal.id)));
+  }
+
   async function convertToReceivable(proposal: Proposal) {
     if (!supabase) return;
     // The bill takes what is saved. What waits in the form could no longer be saved after it.
-    if (opened.current?.proposal.id === proposal.id && opened.current.as !== JSON.stringify([form, items])) {
+    if (waitsInForm(proposal)) {
       showAnswer({ message: "Salve ou cancele a edição desta proposta antes de gerar a conta a receber." });
       return;
     }
@@ -804,6 +909,14 @@ export function ProposalsPage() {
 
   const loadFailed = !loaded && !loading && proposals.length === 0;
   const convertedCount = proposals.filter((proposal) => proposal.converted_transaction_id).length;
+
+  /** The same problem in several is said once, with the numbers of all of them. */
+  const cautionText = [...new Set(Object.values(cautions).flat())]
+    .map((problem) => {
+      const numbers = Object.keys(cautions).filter((number) => cautions[number].includes(problem));
+      return `${numbers.length > 1 ? "Propostas" : "Proposta"} ${listFormat.format(numbers)}: ${problem}`;
+    })
+    .join(" ");
 
   return (
     <>
@@ -974,6 +1087,7 @@ export function ProposalsPage() {
                   onChange={(event) => setForm({ ...form, notes: event.target.value })}
                   placeholder="Condições, escopo ou informações adicionais"
                 />
+                <small>O cliente lê isto no PDF da proposta.</small>
               </label>
               <label className="col-4">
                 Desconto
@@ -1021,6 +1135,8 @@ export function ProposalsPage() {
         </form>
       )}
 
+      {/* Before the refusal: of two, the last one stays in sight. */}
+      {cautionText && <Notice tone="warning" onClose={() => setCautions({})}>{cautionText}</Notice>}
       {!loadFailed && error && (
         <Notice key={refusals} tone="error" onClose={() => setError("")}>{error}</Notice>
       )}
@@ -1140,6 +1256,17 @@ export function ProposalsPage() {
                           {nextStep && (
                             <NextStep label={nextStep.label} onTake={() => void changeOnce(proposal, nextStep.take)} />
                           )}
+
+                          <button
+                            type="button"
+                            className="table-action read-action"
+                            aria-label={`PDF de ${proposal.title}, ${formatProposalNumber(proposal.proposal_number)}`}
+                            title="Baixar em PDF, para enviar ao cliente"
+                            aria-busy={printing.includes(proposal.id) || undefined}
+                            onClick={() => void printOnce(proposal)}
+                          >
+                            PDF
+                          </button>
 
                           {!proposal.converted_transaction_id && (
                             <button

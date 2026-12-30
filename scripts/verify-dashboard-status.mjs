@@ -848,8 +848,8 @@ const scenarios = {
       'Recorrências': ['Internet: Editar ⋯ Pausar, Excluir', 'Curso: Editar ⋯ Excluir', 'Limpeza: Editar ⋯ Reativar, Excluir'],
       'Planejamento': ['Aluguel: Editar ⋯ Excluir', 'Meta de receita: Editar ⋯ Excluir'],
       'Propostas': [
-        'Rascunho: Marcar enviada, Editar ⋯ Excluir', 'Enviada: Aprovar, Editar ⋯ Rejeitar, Excluir', 'Aprovada: Gerar conta a receber, Editar ⋯ Excluir', 'Cobrada:  ⋯ Excluir',
-        'Recusada: Editar ⋯ Excluir', 'Vencida: Editar ⋯ Arquivar expirada, Excluir', 'Arquivada: Editar ⋯ Excluir',
+        'Rascunho: Marcar enviada, PDF, Editar ⋯ Excluir', 'Enviada: Aprovar, PDF, Editar ⋯ Rejeitar, Excluir', 'Aprovada: Gerar conta a receber, PDF, Editar ⋯ Excluir', 'Cobrada: PDF ⋯ Excluir',
+        'Recusada: PDF, Editar ⋯ Excluir', 'Vencida: PDF, Editar ⋯ Arquivar expirada, Excluir', 'Arquivada: PDF, Editar ⋯ Excluir',
       ],
     };
     for (const role of ['owner', 'viewer']) {
@@ -860,7 +860,7 @@ const scenarios = {
         else {
           await page.getByRole('row', { name: rows.at(-1).split(':')[0] }).waitFor();
           const buttons = await page.locator('tbody').getByRole('button').allTextContents();
-          assert.deepEqual(buttons, list === 'Contas e caixas' ? ['Extrato', 'Extrato'] : [], `${list}, for who only reads`);
+          assert.deepEqual(buttons, { 'Contas e caixas': ['Extrato', 'Extrato'], 'Propostas': rows.map(() => 'PDF') }[list] ?? [], `${list}, for who only reads`);
         }
         const sideways = await page.locator('.table-scroll').evaluateAll(tables => tables.some(table => table.scrollWidth > table.clientWidth));
         assert.equal(sideways, false, `${list} scrolls sideways in the window the app opens in`);
@@ -1396,7 +1396,7 @@ const scenarios = {
     assert.deepEqual([await due.inputValue(), app.writes()], [written(day(5)), []]);
     await send.dblclick();
     await app.idle();
-    await app.offers(['Reforma: Gerar conta a receber, Editar ⋯ Excluir', 'Pintura: Aprovar, Editar ⋯ Rejeitar, Excluir']);
+    await app.offers(['Reforma: Gerar conta a receber, PDF, Editar ⋯ Excluir', 'Pintura: Aprovar, PDF, Editar ⋯ Rejeitar, Excluir']);
     assert.deepEqual(app.writes(), ['PATCH proposals']);
 
     // The form opens at the top and the list moves: the second click falls on the button of another row.
@@ -1427,9 +1427,10 @@ const scenarios = {
       }
       return answers;
     };
-    const middle = async title => {
+    /** Its end, where the next step of the same proposal comes too: the date takes the place of the rest. */
+    const end = async title => {
       const { x, y, width, height } = await step(title).boundingBox();
-      return [x + width / 2, y + height / 2];
+      return [x + width - 12, y + height / 2];
     };
     const at = place => page.evaluate(([x, y]) => {
       const button = document.elementFromPoint(x, y).closest('button');
@@ -1469,7 +1470,7 @@ const scenarios = {
     // A pointer that stays where it took a step does not go to another one, even when that one comes a little at a time.
     await list('sent', [...four, 'Piso']);
     const answers = await press(['Reforma', 'Pintura', 'Jardim', 'Piso']);
-    const place = await middle('Piso');
+    const place = await end('Piso');
     for (const [index, answer] of answers.reverse().entries()) {
       await page.clock.runFor(800);
       answer.release();
@@ -1484,7 +1485,7 @@ const scenarios = {
     // The next step of the same proposal only waits for its own name to have been there.
     await list('sent');
     const [other, own] = await press(['Reforma', 'Pintura']);
-    const still = await middle('Pintura');
+    const still = await end('Pintura');
     own.release();
     await approved(1);
     await page.clock.runFor(650);
@@ -1494,7 +1495,7 @@ const scenarios = {
     assert.equal(await at(still), 'Gerar conta a receber, Pintura');
     app.writes();
     await page.mouse.click(...still);
-    await app.offers(['Reforma: Gerar conta a receber, Editar ⋯ Excluir', 'Pintura:  ⋯ Excluir', 'Jardim: Aprovar, Editar ⋯ Rejeitar, Excluir']);
+    await app.offers(['Reforma: Gerar conta a receber, PDF, Editar ⋯ Excluir', 'Pintura: PDF ⋯ Excluir', 'Jardim: Aprovar, PDF, Editar ⋯ Rejeitar, Excluir']);
     assert.deepEqual(app.writes(), ['convert_proposal_to_receivable']);
   },
 
@@ -1510,7 +1511,7 @@ const scenarios = {
     await step('Pintura').click();
     await app.focus('Aprovar');
     await step('Jardim').click();
-    await app.offers(['Reforma: Marcar enviada, Editar ⋯ Excluir', 'Pintura: Aprovar, Editar ⋯ Rejeitar, Excluir', 'Jardim: Aprovar, Editar ⋯ Rejeitar, Excluir']);
+    await app.offers(['Reforma: Marcar enviada, PDF, Editar ⋯ Excluir', 'Pintura: Aprovar, PDF, Editar ⋯ Rejeitar, Excluir', 'Jardim: Aprovar, PDF, Editar ⋯ Rejeitar, Excluir']);
     assert.deepEqual(app.writes(), ['PATCH proposals', 'PATCH proposals']);
 
     // Pressed again for lack of an answer, and once more just as the next step takes its place. No step waits for the list
@@ -1529,7 +1530,7 @@ const scenarios = {
     assert.deepEqual(app.writes(), ['PATCH proposals']);
     await tooSoon(twoWays('Reforma'));
     await step('Reforma').click();
-    const billed = ['Reforma:  ⋯ Excluir', 'Pintura: Aprovar, Editar ⋯ Rejeitar, Excluir', 'Jardim: Aprovar, Editar ⋯ Rejeitar, Excluir'];
+    const billed = ['Reforma: PDF ⋯ Excluir', 'Pintura: Aprovar, PDF, Editar ⋯ Rejeitar, Excluir', 'Jardim: Aprovar, PDF, Editar ⋯ Rejeitar, Excluir'];
     await app.offers(billed);
     assert.deepEqual(app.writes(), ['convert_proposal_to_receivable']);
     reading.release();
@@ -1559,7 +1560,7 @@ const scenarios = {
     await page.getByRole('alert').waitFor();
     app.failing.clear();
     other.release();
-    await app.offers(['Reforma: Aprovar, Editar ⋯ Rejeitar, Excluir', 'Pintura: Marcar enviada, Editar ⋯ Excluir', 'Jardim: Marcar enviada, Editar ⋯ Excluir']);
+    await app.offers(['Reforma: Aprovar, PDF, Editar ⋯ Rejeitar, Excluir', 'Pintura: Marcar enviada, PDF, Editar ⋯ Excluir', 'Jardim: Marcar enviada, PDF, Editar ⋯ Excluir']);
     assert.equal(await page.getByRole('alert').count(), 1);
     assert.deepEqual(app.writes(), ['PATCH proposals']);
     await tooSoon(() => step('Pintura').click(), 300);
@@ -1597,14 +1598,14 @@ const scenarios = {
     await page.clock.runFor(5000);
     await page.mouse.click(...place);
     saving.release();
-    await app.offers(['Reforma: Editar ⋯ Excluir', 'Pintura: Aprovar, Editar ⋯ Rejeitar, Excluir']);
+    await app.offers(['Reforma: PDF, Editar ⋯ Excluir', 'Pintura: Aprovar, PDF, Editar ⋯ Rejeitar, Excluir']);
     await page.clock.runFor(600);
     await page.mouse.click(...place);
     await page.waitForTimeout(100);
     assert.deepEqual(app.writes(), ['PATCH proposals']);
     await page.clock.runFor(150);
     await page.mouse.click(...place);
-    await app.offers(['Reforma: Editar ⋯ Excluir', 'Pintura: Gerar conta a receber, Editar ⋯ Excluir']);
+    await app.offers(['Reforma: PDF, Editar ⋯ Excluir', 'Pintura: Gerar conta a receber, PDF, Editar ⋯ Excluir']);
 
     // With the keyboard that place is the button, which has the focus again: more Enters would open the menu and undo it.
     await app.open({ tables: { cost_centers: ['Marketing', 'Obras'].map(name => center(name)) } });
@@ -1765,13 +1766,13 @@ const scenarios = {
     saved('Pintura').converted_transaction_id = 'bill';
     await save().click();
     await said('Esta proposta já virou conta a receber e não pode mais ser alterada.');
-    await app.offers(['Reforma:  ⋯ Excluir', 'Pintura:  ⋯ Excluir', 'Jardim: Gerar conta a receber, Editar ⋯ Excluir', 'Muro: Editar ⋯ Excluir']);
+    await app.offers(['Reforma: PDF ⋯ Excluir', 'Pintura: PDF ⋯ Excluir', 'Jardim: Gerar conta a receber, PDF, Editar ⋯ Excluir', 'Muro: PDF, Editar ⋯ Excluir']);
     await edit('Jardim');
     await said();
     tables.proposals = tables.proposals.filter(({ id }) => id !== 'Jardim');
     await save().click();
     await said('Esta proposta foi excluída.');
-    await app.offers(['Reforma:  ⋯ Excluir', 'Pintura:  ⋯ Excluir', 'Muro: Editar ⋯ Excluir']);
+    await app.offers(['Reforma: PDF ⋯ Excluir', 'Pintura: PDF ⋯ Excluir', 'Muro: PDF, Editar ⋯ Excluir']);
     assert.deepEqual(app.writes(), []);
 
     // Archived as expired, a new date brings it back. Refused at the last step, it does not get the same item twice, nor
@@ -1795,7 +1796,7 @@ const scenarios = {
     await form.getByRole('button', { name: 'Remover item 3' }).click();
     await save().click();
     await form.waitFor({ state: 'detached' });
-    await app.offers(['Reforma:  ⋯ Excluir', 'Pintura:  ⋯ Excluir', 'Muro: Marcar enviada, Editar ⋯ Excluir']);
+    await app.offers(['Reforma: PDF ⋯ Excluir', 'Pintura: PDF ⋯ Excluir', 'Muro: Marcar enviada, PDF, Editar ⋯ Excluir']);
     const items = tables.proposal_items.filter(({ proposal_id }) => proposal_id === 'Muro');
     assert.deepEqual(items.map(({ description, unit_price, sort_order }) => [description, unit_price, sort_order]), [['Serviço', 100, 0], ['Portão', 1500, 1]]);
     assert.deepEqual(app.writes(), ['PATCH proposal_items', 'POST proposal_items', 'PATCH proposal_items', 'PATCH proposal_items', 'DELETE proposal_items', 'PATCH proposals']);

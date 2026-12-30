@@ -67,6 +67,7 @@ Escolhas de reflexo, que caberiam em qualquer programa, já retiradas daqui:
 | `src/lib/dates.ts` | dias no calendário de quem usa |
 | `src/lib/theme.ts` | claro ou escuro: a escolha guardada no computador, ou a do Windows |
 | `src/lib/readRows.ts` | leitura de listas longas até o fim |
+| `src/lib/pdf.ts`, `src/lib/proposalPdf.ts` | o arquivo PDF e o documento da proposta |
 | `src/lib/cashProjection.ts` | saldo do caixa dia a dia: a mesma conta no Início e nos Relatórios |
 | `src/lib/alerts.ts` | alertas da empresa e quais deles pedem atenção |
 | `src/components/financialStatus.ts` | o que a faixa do Início diz, e em que ordem |
@@ -479,6 +480,26 @@ e `verify-transaction-filters.mjs`.
 - O que foi salvo e os filtros escondem é dito, para não ser lançado outra vez.
 - Um filtro de algo excluído deixa de valer: nada fica escondido sem um campo que diga. Se as tags não puderem ser lidas de
   novo, ficam as últimas conhecidas e o filtro; uma busca nova por tag diz que falhou.
+
+## Proposta em PDF
+
+`src/lib/pdf.ts` escreve o arquivo; `proposalPdf.ts` monta o documento e lê a logo. Testes: `test-proposal-pdf.mjs` e
+`verify-proposal-pdf.mjs`.
+
+- É o documento do cliente, no papel: sempre claro, sem as cores nem o nome do Valora. Leva os dados da empresa, os do
+  cliente, os itens, o desconto, o total, a validade e as observações. A situação da proposta e as anotações do cadastro
+  do cliente ficam de fora.
+- Vale o que está salvo na hora, lido de novo, e não o que a lista mostra. Com uma edição por salvar, a tela pede para
+  salvar ou cancelar antes. Se os itens não somam o total, nenhum arquivo sai.
+- Sem a logo, ou com um texto que a letra do PDF não tem (emoji, outro alfabeto), o arquivo sai e a tela avisa o que
+  faltou e em qual proposta. Uma logo toda branca não apareceria no papel e fica de fora.
+- O total é o do banco, que arredonda só a soma. As frações de centavo passam de uma linha para a seguinte, para que as
+  linhas impressas somem o total: duas iguais podem diferir em um centavo.
+- As letras são as que todo leitor de PDF já tem (Helvetica ou Arial): nada é embutido, e as larguras estão em `pdf.ts`.
+- Um item não se divide entre duas páginas, a não ser que não caiba em nenhuma. O nome das colunas se repete em cada
+  página de itens, e o total nunca se separa do desconto.
+- "PDF" fica à vista na linha, também para o Visualizador e na proposta que já virou conta. Enquanto o arquivo é feito, a
+  roda toma o lugar da palavra e as outras ações continuam onde estavam.
 
 ## Criar uma vez só
 

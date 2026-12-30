@@ -14,6 +14,7 @@ import {
   Segmented,
 } from "./ui";
 import { settledDate } from "../lib/dates";
+import { safeFileName } from "../lib/saveFile";
 
 type AccountKind = "cash" | "checking" | "savings" | "wallet" | "other";
 
@@ -59,15 +60,6 @@ function transactionDate(transaction: StatementTransaction) {
 function csvCell(value: string) {
   const escaped = value.replace(/"/g, '""');
   return `"${escaped}"`;
-}
-
-function safeFileName(value: string) {
-  return value
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/[^a-zA-Z0-9_-]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .toLowerCase();
 }
 
 export function AccountStatementView({

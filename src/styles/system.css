@@ -456,6 +456,13 @@ details.disclosure[open] > summary::before { transform: rotate(45deg) translate(
 }
 .table-scroll tr:is(:hover, :focus-within) :is(button.table-action:not(:disabled), .row-more > button) { color: var(--valora-text); }
 .table-scroll tr button.table-action.danger:is(:hover, :focus-visible):not(:disabled) { color: var(--valora-danger); }
+/* The wheel takes the place of the word: a wider button would push the one beside it from under the pointer. */
+.table-scroll tr button.table-action[aria-busy="true"]:not(:disabled) { position: relative; color: transparent; }
+.table-scroll tr button.table-action[aria-busy="true"]::before { position: absolute; inset: 0; margin: auto; color: var(--valora-text); }
+/* The contrast themes of Windows do not take "transparent" for a text. */
+@media (forced-colors: active) {
+  .table-scroll tr button.table-action[aria-busy="true"]:not(:disabled) { color: ButtonFace; }
+}
 
 /* What else the row offers. The menu stays by the button that opened it, and goes above when it does not fit below. */
 .row-more { display: grid; }
