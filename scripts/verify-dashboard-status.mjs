@@ -1580,7 +1580,7 @@ const scenarios = {
     const over = async (name, row, action) => {
       const front = await option(name).boundingBox();
       const back = await page.getByRole('row', { name: new RegExp(`^${row}`) }).getByRole('button', { name: action }).boundingBox();
-      return [back.x + back.width / 2, (back.y + front.y + front.height) / 2];
+      return [(Math.max(back.x, front.x) + Math.min(back.x + back.width, front.x + front.width)) / 2, (back.y + front.y + front.height) / 2];
     };
     const at = place => page.evaluate(([x, y]) => document.elementFromPoint(x, y).textContent, place);
 

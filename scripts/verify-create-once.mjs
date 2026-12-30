@@ -146,7 +146,7 @@ try {
     {menu: 'Categorias', open: /Nova categoria/, table: 'categories', column: 'name', name: 'Nome'},
     {menu: 'Centros de custo', open: /Novo centro/, table: 'cost_centers', column: 'name', name: 'Nome'},
     {menu: 'Propostas', open: /Nova proposta/, table: 'proposals', column: 'title', name: 'Título', proposal: true, fill: async form => {
-      await form.getByLabel('Descrição do item 1').fill('Serviço'); await form.getByLabel('Valor unitário do item 1').fill('50'); await form.getByLabel('Cliente').selectOption({label: 'Loja'}); }},
+      await form.getByLabel('Descrição do item 1').fill('Serviço'); await form.getByLabel('Valor unitário do item 1').fill('50'); await form.getByLabel(/^Cliente/).selectOption({label: 'Loja'}); }},
   ];
   async function tryScreen(win, {menu, open, table, column = 'description', name, rows = 1, what = '', fill, unseen, proposal}) {
     const {page, form} = win, title = `${menu}${what && ` (${what})`}`;
@@ -355,9 +355,12 @@ try {
 
   async function tryDialogs(win) {
     const {page} = win, dialog = page.getByRole('dialog');
+    /** A window empties its form right after it opens: nobody types that soon, but this does. */
+    const opened = async () => { await dialog.waitFor(); await page.evaluate(() => new Promise(done => requestAnimationFrame(() => setTimeout(done, 100)))); };
     await win.open('Lançamentos');
     const ready = async () => {
       await page.getByRole('button', {name: 'Criar com IA'}).click();
+      await opened();
       await dialog.getByLabel('O que aconteceu?').fill('Internet de 90 reais');
       await dialog.getByRole('button', {name: 'Preparar lançamento'}).click();
       await dialog.getByRole('button', {name: 'Criar lançamento'}).waitFor();
@@ -423,6 +426,7 @@ try {
 
     await win.open('Conciliação bancária');
     await page.getByRole('button', {name: /^Regras/}).first().click();
+    await opened();
     const rule = async text => { await dialog.getByLabel('Padrão da descrição').fill(text); await dialog.getByRole('button', {name: 'Criar regra'}).click(); };
     win.broken = lose('bank_categorization_rules', true);
     await rule('claro internet');
@@ -441,6 +445,7 @@ try {
     await page.getByText('pode já ter sido salvo').waitFor();
     win.broken = () => undefined;
     await page.getByRole('button', {name: /^Regras/}).first().click();
+    await opened();
     await rule('posto da esquina');
     await dialog.getByText('Já existe uma regra').waitFor();
     await dialog.getByText('posto da esquina').first().waitFor();
