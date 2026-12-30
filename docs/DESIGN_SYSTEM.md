@@ -464,6 +464,22 @@ sozinho, e a automação nunca cria nem junta transferências.
 
 "Importar extrato" não cria transferências: depois de importar, use "Juntar como transferência".
 
+## Busca e filtros em Lançamentos
+
+`src/lib/entryFilters.ts` diz o que fica e soma; `TransactionFilters.tsx` são os campos. Testes: `test-entry-filters.mjs`
+e `verify-transaction-filters.mjs`.
+
+- Sem filtro, a lista vem de 100 em 100. Com qualquer um, ela é lida inteira uma vez e filtrada no aplicativo: digitar
+  não consulta o servidor. Se não puder ser lida inteira, a tela diz isso; uma parte nunca passa por tudo.
+- A busca ignora acentos e pede todas as palavras: na descrição, no nome do cliente ou fornecedor, no começo do valor
+  (`1500`, `1.500`, `R$ 1.500,00`) ou no vencimento (`31/12`).
+- O período é o do vencimento, a data da lista. "Sem categoria" não traz transferências, que nunca têm uma.
+- Receitas e despesas somam o que foi encontrado, e não só as linhas à vista, sem transferências nem cancelados, que
+  aparecem contados em "Fora da soma".
+- O que foi salvo e os filtros escondem é dito, para não ser lançado outra vez.
+- Um filtro de algo excluído deixa de valer: nada fica escondido sem um campo que diga. Se as tags não puderem ser lidas de
+  novo, ficam as últimas conhecidas e o filtro; uma busca nova por tag diz que falhou.
+
 ## Datas e leitura de listas
 
 O servidor conta os dias em UTC e, em São Paulo, o dia dele vira às 21h. No aplicativo:

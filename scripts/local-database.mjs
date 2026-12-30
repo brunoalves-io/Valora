@@ -83,7 +83,8 @@ export async function createApi({db, as}, unknown) {
     const name = url.pathname.split('/').pop(), sent = request.postDataJSON() ?? {};
     const prefer = request.headers().prefer ?? '';
     const values = [];
-    const bind = (value, type) => `$${values.push(value !== null && typeof value === 'object' ? JSON.stringify(value) : value === null ? null : String(value))}::text::${type}`;
+    // A list for an array of the database is written in its way: {"a","b"}.
+    const bind = (value, type) => `$${values.push(Array.isArray(value) && type.endsWith('[]') ? `{${value.map(item => JSON.stringify(item)).join()}}` : value !== null && typeof value === 'object' ? JSON.stringify(value) : value === null ? null : String(value))}::text::${type}`;
 
     try {
       // It would answer these as if they had asked for something else.

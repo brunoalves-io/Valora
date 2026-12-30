@@ -9,6 +9,7 @@ import { SettleDialog } from "./SettleDialog";
 import { settlementNotes } from "./settlementNotes";
 import { StatementImportDialog } from "./StatementImportDialog";
 import { LinkTransferDialog } from "./LinkTransferDialog";
+import { TransactionFilters } from "./TransactionFilters";
 import { TransferFields, transferFormOf, type TransferForm } from "./TransferFields";
 import {
   describeError,
@@ -31,6 +32,7 @@ import {
   refuseField,
   goToForm,
 } from "./ui";
+import { innermostPlace } from "./ui/rowFocus";
 import {
   TransactionOrganizerDialog,
   type OrganizerTransaction,
@@ -39,6 +41,7 @@ import { UndoSettlementDialog } from "./UndoSettlementDialog";
 import { useCompany } from "../contexts/CompanyContext";
 import { classification, readLists, useFirstAccount, type Lists } from "../lib/classification";
 import { localDate, settledDate, settledNow, settledOn } from "../lib/dates";
+import { isFiltering, matcherOf, NO_FILTERS, NONE, totalsOf, type EntryFilters } from "../lib/entryFilters";
 import { parseMoney } from "../lib/money";
 import { readRows } from "../lib/readRows";
 import { latest, readSettlements, settledAs, settlementsByEntry, undoSettlement, whyKept, type Settlement } from "../lib/settlements";
@@ -128,6 +131,19 @@ const mergeNew = <Form extends Record<string, unknown>>(current: Form, before: P
   ...Object.fromEntries(Object.entries(now).filter(([name]) => current[name] === before[name])),
 });
 
+function tagsByEntry(links: TransactionTagLink[]) {
+  const result = new Map<string, string[]>();
+  for (const { transaction_id, tag_id } of links) result.set(transaction_id, [...(result.get(transaction_id) ?? []), tag_id]);
+  return result;
+}
+
+/** The filters that the screen has a field for: what was chosen and deleted since then would hide entries with no sign of why. */
+function activeFilters(filters: EntryFilters, { accounts, categories }: Lists, tags: TransactionTag[] | null, loaded: boolean): EntryFilters {
+  if (!loaded) return filters;
+  const kept = (id: string, items: { id: string }[]) => (id === NONE || items.some((item) => item.id === id) ? id : "");
+  return { ...filters, account: kept(filters.account, accounts), category: kept(filters.category, categories), tag: kept(filters.tag, tags ?? []) };
+}
+
 /** Where an entry of the list is in the window right now. */
 const rowTop = (id: string) => document.getElementById(`edit-${id}`)?.closest("tr")?.getBoundingClientRect().top;
 
@@ -135,14 +151,19 @@ export function TransactionsPage() {
   const { activeCompany, activeRole } = useCompany();
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [total, setTotal] = useState(0);
-  const [listBusy, setListBusy] = useState<"tag" | "more" | "all" | null>(null);
+  const [listBusy, setListBusy] = useState<"search" | "more" | "all" | null>(null);
   const [listError, setListError] = useState("");
   const [lists, setLists] = useState<Lists>({ accounts: [], categories: [], costCenters: [], partners: [] });
   const [transactionTags, setTransactionTags] = useState<TransactionTag[]>([]);
   const [tagLinks, setTagLinks] = useState<TransactionTagLink[]>([]);
   const [attachmentSummaries, setAttachmentSummaries] = useState<TransactionAttachmentSummary[]>([]);
   const [extrasReady, setExtrasReady] = useState<boolean | null>(null);
-  const [tagFilter, setTagFilter] = useState("");
+  const [filters, setFilters] = useState<EntryFilters>(NO_FILTERS);
+  /** Of what is found, how many rows are shown. */
+  const [limit, setLimit] = useState(PAGE_SIZE);
+  // The filters are over the whole list. Why it could not be read whole, and what was just saved and they leave out.
+  const [searchFailed, setSearchFailed] = useState("");
+  const [hiddenNote, setHiddenNote] = useState("");
   const [organizingTransaction, setOrganizingTransaction] = useState<OrganizerTransaction | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -175,8 +196,10 @@ export function TransactionsPage() {
   // Whether the last read worked: the next one can then replace it in place.
   const [loaded, setLoaded] = useState(false);
   // As it is on the screen now: the list can change while something is being saved.
-  const view = useRef({ tagFilter, listBusy, transactions, total, loaded });
-  view.current = { tagFilter, listBusy, transactions, total, loaded };
+  const active = activeFilters(filters, lists, extrasReady === false ? null : transactionTags, loaded);
+  const filtering = isFiltering(active);
+  const view = useRef({ active, filtering, limit, listBusy, transactions, total, loaded });
+  view.current = { active, filtering, limit, listBusy, transactions, total, loaded };
   const listEnd = useRef<HTMLParagraphElement>(null);
   // Until the form closes, a transfer sent again is the same one, at the same instant.
   const transferTry = useRef({ id: "", day: "", paidAt: "" });
@@ -185,8 +208,9 @@ export function TransactionsPage() {
   const opening = useRef(0);
   const editedRow = useRef<{ id: string; beside: string; top: number } | null>(null);
 
+  /** Returns the links just read, or null when they could not be: the tags known until then stay, and a filter by one too. */
   async function loadExtras() {
-    if (!supabase || !activeCompany) return;
+    if (!supabase || !activeCompany) return undefined;
     const client = supabase;
     const companyId = activeCompany.id;
     const read = ++latestExtras.current;
@@ -215,7 +239,7 @@ export function TransactionsPage() {
           .range(from, to),
       ),
     ]);
-    if (read !== latestExtras.current) return;
+    if (read !== latestExtras.current) return undefined;
 
     const firstError = tagResult.error || linkResult.error || attachmentResult.error;
 
@@ -232,46 +256,44 @@ export function TransactionsPage() {
         setTransactionTags([]);
         setTagLinks([]);
         setAttachmentSummaries([]);
-        return;
+        return null;
       }
 
-      setExtrasReady(false);
-      return;
+      setExtrasReady((ready) => ready ?? false);
+      return null;
     }
 
     setExtrasReady(true);
     setTransactionTags((tagResult.data ?? []) as TransactionTag[]);
     setTagLinks(linkResult.data);
     setAttachmentSummaries(attachmentResult.data);
+    return linkResult.data;
   }
 
   /** The list from its first entry up to `upTo`, always read whole so it is one consistent picture. */
-  function readTransactions(upTo: number, tag: string) {
+  function readTransactions(upTo: number) {
     const client = supabase!;
     const companyId = activeCompany!.id;
 
-    return readRows<Transaction>((from, to) => {
-      const query = client
+    return readRows<Transaction>((from, to) =>
+      client
         .from("transactions")
-        .select(tag ? `${TRANSACTION_COLUMNS}, transaction_tag_links!inner(tag_id)` : TRANSACTION_COLUMNS, {
-          count: "exact",
-        })
-        .eq("company_id", companyId);
-
-      return (tag ? query.eq("transaction_tag_links.tag_id", tag) : query)
+        .select(TRANSACTION_COLUMNS, { count: "exact" })
+        .eq("company_id", companyId)
         .order("due_date", { ascending: false })
         .order("created_at", { ascending: false })
         .order("id")
         .range(from, to)
-        .overrideTypes<Transaction[], { merge: false }>();
-    }, upTo);
+        .overrideTypes<Transaction[], { merge: false }>(),
+      upTo);
   }
 
   /**
    * Everything this screen shows. `quiet` keeps the list in place, with as many entries as it had,
-   * while it is read again; `saved` when that follows a change. Returns what went wrong, if anything did.
+   * while it is read again; `saved` when that follows a change, and `made` tells the entries that it made or changed.
+   * Returns what went wrong, if anything did.
    */
-  async function load({ quiet = false, saved = false, tag = view.current.tagFilter, added = 0 } = {}) {
+  async function load({ quiet = false, saved = false, added = 0, made }: { quiet?: boolean; saved?: boolean; added?: number; made?: (row: Transaction) => boolean } = {}) {
     if (!supabase || !activeCompany) return "";
     const read = ++latestRead.current;
     const unsure = transferUnsure.current;
@@ -280,11 +302,11 @@ export function TransactionsPage() {
       setError("");
     }
     // With "show more" still on its way, this read brings those entries too.
-    const { listBusy: busy, transactions: rows } = view.current;
-    const shown = busy === "all" ? Infinity : rows.length + added + (busy === "more" ? PAGE_SIZE : 0);
+    const { listBusy: busy, limit: before, filtering: everything } = view.current;
+    const shown = !quiet ? PAGE_SIZE : busy === "all" ? Infinity : before + added + (busy === "more" ? PAGE_SIZE : 0);
 
     const [txResult, listResult, settlementRows, sides] = await Promise.all([
-      readTransactions(quiet ? Math.max(PAGE_SIZE, shown) : PAGE_SIZE, tag),
+      readTransactions(everything ? Infinity : shown),
       readLists(supabase, activeCompany.id),
       readSettlements(supabase, activeCompany.id),
       readTransferAccounts(supabase, activeCompany.id),
@@ -300,20 +322,29 @@ export function TransactionsPage() {
     } else if (unsure) {
       // Read after it was sent. With a filter, or on an older day, it can be there and not be among these.
       transferUnsure.current = null;
-      if (unsure.created && sides?.has(unsure.id) && !txResult.data.some(({ transfer_id }) => transfer_id === unsure.id)) {
+      if (unsure.created && sides?.has(unsure.id) && !shownOf(txResult.data, listResult.lists, tagIdsByTransaction, shown).some(({ transfer_id }) => transfer_id === unsure.id)) {
         setError("A última transferência já foi registrada, embora não apareça nesta parte da lista. Não lance outra vez.");
       }
     }
     if (!failure) {
       setTransactions(txResult.data);
       setTotal(txResult.total);
+      // What was asked for while it was being read stays: more rows, or the first ones of another filter.
+      setLimit((now) => (!quiet || now === before ? shown : now < before ? now : Math.max(now, shown)));
+      setSearchFailed("");
       setListError("");
       setLists(listResult.lists);
       if (settlementRows) setSettlements(settlementRows);
       if (sides) setTransferSides(sides);
-      await loadExtras();
+      const links = await loadExtras();
+      if (saved && read === latestRead.current) {
+        const hidden = made && view.current.filtering && txResult.data.some(made) &&
+          !shownOf(txResult.data, listResult.lists, links ? tagsByEntry(links) : tagIdsByTransaction, Infinity).some(made);
+        setHiddenNote(hidden ? "Foi salvo, mas não aparece na lista por causa dos filtros." : "");
+      }
     }
 
+    if (failure && view.current.filtering && view.current.transactions.length < view.current.total) setSearchFailed(failure);
     setLoaded(!failure);
     setLoading(false);
     // Another choice made while the tags were read is still on its way.
@@ -322,46 +353,73 @@ export function TransactionsPage() {
   }
 
   /** Only the list changes. A newer read makes an older one "stale", and its answer is dropped. */
-  async function updateList(busy: "tag" | "more" | "all", upTo: number, tag: string) {
+  async function updateList(busy: "search" | "more" | "all", upTo: number) {
     const read = ++latestRead.current;
     setListBusy(busy);
     setListError("");
 
-    const [result, settlementRows, sides] = await Promise.all([
-      readTransactions(upTo, tag),
+    // A search is also by the names and the tags, which may be newer than the ones here.
+    const [result, settlementRows, sides, listResult, tagRows] = await Promise.all([
+      readTransactions(upTo),
       readSettlements(supabase!, activeCompany!.id),
       readTransferAccounts(supabase!, activeCompany!.id),
+      busy === "search" ? readLists(supabase!, activeCompany!.id) : null,
+      busy === "search" ? loadExtras() : null,
     ]);
     if (read !== latestRead.current) return { status: "stale" as const };
 
     setListBusy(null);
-    if (result.error) return { status: "failed" as const, message: result.error.message };
+    const failure = result.error || listResult?.error;
+    if (failure) return { status: "failed" as const, message: failure.message };
+    if (busy === "search" && tagRows === null && view.current.active.tag) return { status: "failed" as const, message: "As tags não puderam ser lidas." };
+    if (listResult) setLists(listResult.lists);
     setTransactions(result.data);
     setTotal(result.total);
+    setSearchFailed("");
     if (settlementRows) setSettlements(settlementRows);
     if (sides) setTransferSides(sides);
     return { status: "done" as const };
   }
 
-  async function filterByTag(tag: string) {
-    const previous = tagFilter;
-    setTagFilter(tag);
-    setError("");
+  /** The rows that the filters of now show, of the ones just read: the ones on the screen are still the old ones. */
+  function shownOf(rows: Transaction[], { partners }: Lists, tagsOf: Map<string, string[]>, upTo: number) {
+    const { active: now, filtering: some } = view.current;
+    const names = new Map(partners.map(({ id, name }) => [id, name]));
+    return (some ? rows.filter(matcherOf(now, { today, partnerNames: names, tagsOf })) : rows).slice(0, upTo);
+  }
 
-    const result = await updateList("tag", PAGE_SIZE, tag);
-    if (result.status === "failed") {
-      setTagFilter(previous);
-      setError(result.message);
-    }
+  function changeFilters(change: Partial<EntryFilters>) {
+    const next = { ...active, ...change };
+    setFilters(next);
+    setLimit(PAGE_SIZE);
+    setHiddenNote("");
+    setListError("");
+    if (!filtering || !isFiltering(next) || next.tag !== active.tag) setSearchFailed("");
+  }
+
+  /** For the buttons that leave the screen with what they do: the focus stays in the page. */
+  function pressAndLeave(act: () => void) {
+    innermostPlace()?.focus({ preventScroll: true });
+    act();
+  }
+  const showAll = () => pressAndLeave(() => changeFilters(NO_FILTERS));
+
+  async function searchAll() {
+    const result = await updateList("search", Infinity);
+    if (result.status === "failed") setSearchFailed(result.message || "Erro ao carregar dados.");
   }
 
   async function showMore(all: boolean) {
-    const upTo = all ? Infinity : transactions.length + PAGE_SIZE;
-    const result = await updateList(all ? "all" : "more", upTo, tagFilter);
+    const upTo = all ? Infinity : limit + PAGE_SIZE;
+    // With the filters on, all of them are here already.
+    const result = filtering
+      ? { status: "done" as const }
+      : await updateList(all ? "all" : "more", upTo);
     if (result.status === "failed") setListError(result.message);
+    if (result.status === "done") setLimit(upTo);
     // The buttons leave with the last entries: keep the keyboard where the person was, unless something else has the
     // focus by then. The page around the list does not count.
-    if (result.status === "done" && upTo >= total) {
+    if (result.status === "done" && upTo >= foundTotal) {
       requestAnimationFrame(() => {
         if (document.activeElement?.contains(listEnd.current)) listEnd.current?.focus({ preventScroll: true });
       });
@@ -371,9 +429,19 @@ export function TransactionsPage() {
   useEffect(() => {
     setTransactions([]);
     setTotal(0);
-    setTagFilter("");
+    // The ones of another company are never kept, not even by an answer still on its way.
+    latestExtras.current += 1;
+    setExtrasReady(null);
+    setTransactionTags([]);
+    setTagLinks([]);
+    setAttachmentSummaries([]);
+    setFilters(NO_FILTERS);
+    setLimit(PAGE_SIZE);
+    setSearchFailed("");
+    setHiddenNote("");
     setListBusy(null);
-    void load({ tag: "" });
+    view.current = { ...view.current, active: NO_FILTERS, filtering: false };
+    void load();
   }, [activeCompany?.id]);
   useAfterRecurringSync(() => void load({ quiet: loaded }));
 
@@ -413,15 +481,7 @@ export function TransactionsPage() {
     [transactionTags],
   );
 
-  const tagIdsByTransaction = useMemo(() => {
-    const result = new Map<string, string[]>();
-    for (const link of tagLinks) {
-      const current = result.get(link.transaction_id) ?? [];
-      current.push(link.tag_id);
-      result.set(link.transaction_id, current);
-    }
-    return result;
-  }, [tagLinks]);
+  const tagIdsByTransaction = useMemo(() => tagsByEntry(tagLinks), [tagLinks]);
 
   const { paidWith, paidParts } = useMemo(
     () => settlementsByEntry(settlements, new Map(transactions.map((item) => [item.id, Number(item.amount)]))),
@@ -441,15 +501,20 @@ export function TransactionsPage() {
     return result;
   }, [attachmentSummaries]);
 
-  const displayedTransactions = useMemo(
-    () =>
-      tagFilter
-        ? transactions.filter((item) =>
-            (tagIdsByTransaction.get(item.id) ?? []).includes(tagFilter),
-          )
-        : transactions,
-    [transactions, tagFilter, tagIdsByTransaction],
+  // Until the whole list is here, what the filters find in a part of it does not pass for all there is.
+  const whole = transactions.length >= total;
+  const searching = filtering && !whole && !searchFailed && !loading;
+  useEffect(() => {
+    if (searching) void searchAll();
+  }, [searching]);
+
+  const activeKey = JSON.stringify(active);
+  const found = useMemo(
+    () => !filtering ? transactions : whole ? transactions.filter(matcherOf(active, { today, partnerNames, tagsOf: tagIdsByTransaction })) : [],
+    [transactions, activeKey, whole, today, partnerNames, tagIdsByTransaction],
   );
+  const totals = useMemo(() => totalsOf(found), [found]);
+  const displayedTransactions = useMemo(() => found.slice(0, limit), [found, limit]);
 
   // What the form shows of a transfer. With only two accounts, the other one is where it goes.
   const origin = form.account_id ?? firstAccount;
@@ -498,6 +563,7 @@ export function TransactionsPage() {
     setEditing(null);
     setForm(newForm());
     setError("");
+    setHiddenNote("");
     setFormError("");
     setShowForm(true);
     goToForm();
@@ -729,9 +795,10 @@ export function TransactionsPage() {
       }
     }
 
+    const { id: savedId } = transferTry.current;
     setSaving(false);
     resetForm();
-    await load({ quiet: true, saved: true, added: editedTransfer ? 0 : 2 });
+    await load({ quiet: true, saved: true, added: editedTransfer ? 0 : 2, made: (row) => row.transfer_id === savedId });
   }
 
   async function submit(event: FormEvent) {
@@ -761,6 +828,7 @@ export function TransactionsPage() {
     setSaving(true);
     setFormError("");
     let shownToo = 0;
+    let made: (row: Transaction) => boolean = (row) => row.id === editing?.id;
 
     const more = form.status === "pending" || amount !== Number(editing?.amount);
     if (editing?.status === "paid" && (more || form.paid_on !== formOf(editing).paid_on)) {
@@ -819,7 +887,7 @@ export function TransactionsPage() {
       if (shown.due_date === editing.due_date) setTransactions(rows.map((row) => (row.id === editing.id ? shown : row)));
       else place(shown, rows.filter((row) => row.id !== editing.id));
     } else if (installments > 1) {
-      const { error: installmentError } = await supabase.rpc("create_installment_series", {
+      const { data: series, error: installmentError } = await supabase.rpc("create_installment_series", {
         p_company_id: activeCompany.id,
         p_type: form.type,
         p_description: form.description.trim(),
@@ -837,6 +905,7 @@ export function TransactionsPage() {
         setSaving(false);
         return;
       }
+      made = (row) => Boolean(series) && row.installment_group_id === series;
     } else {
       const { data: added, error: insertError } = await supabase.from("transactions").insert({
         company_id: activeCompany.id,
@@ -860,10 +929,12 @@ export function TransactionsPage() {
         return;
       }
 
-      // A list by tag does not have it, and one that was not read would seem to have only it.
-      if (added[0] && !view.current.tagFilter && view.current.loaded) {
+      made = (row) => row.id === added[0]?.id;
+      // A list that was not read would seem to have only it.
+      if (added[0] && view.current.loaded) {
         place(added[0], view.current.transactions);
         setTotal((count) => count + 1);
+        setLimit((count) => count + 1);
         shownToo = 1;
       }
     }
@@ -871,7 +942,7 @@ export function TransactionsPage() {
     // It is saved: the form closes while the list is read again.
     setSaving(false);
     resetForm();
-    await load({ quiet: true, saved: true, added: shownToo });
+    await load({ quiet: true, saved: true, added: shownToo, made });
   }
 
   /** Where the next reading puts it, so that no row moves then: the last one created comes first in its day. */
@@ -884,11 +955,16 @@ export function TransactionsPage() {
     setTransactions([...others.slice(0, at), entry, ...others.slice(at)]);
   }
 
-  const loadFailed = !loaded && !loading && !tagFilter && transactions.length === 0;
-  const remaining = total - transactions.length;
-  const totalLabel = tagFilter
-    ? plural(total, "lançamento com esta tag", "lançamentos com esta tag")
+  const loadFailed = !loaded && !loading && transactions.length === 0;
+  const foundTotal = filtering ? found.length : total;
+  const remaining = foundTotal - displayedTransactions.length;
+  const totalLabel = filtering
+    ? plural(foundTotal, "lançamento encontrado", "lançamentos encontrados")
     : plural(total, "lançamento", "lançamentos");
+  const leftOut = [
+    totals.transfers > 0 && `${totals.transfers.toLocaleString("pt-BR")} de transferência`,
+    totals.cancelled > 0 && plural(totals.cancelled, "cancelado", "cancelados"),
+  ].filter(Boolean).join(" e ");
   const installmentCount = Number(form.installments);
 
   return (
@@ -1136,27 +1212,47 @@ export function TransactionsPage() {
 
       {!loadFailed && error && <Notice tone="error" onClose={() => setError("")}>{error}</Notice>}
 
+      {hiddenNote && (
+        <Notice
+          tone="success"
+          action={<button type="button" className="ghost" onClick={showAll}>Mostrar todos</button>}
+          onClose={() => setHiddenNote("")}
+        >
+          {hiddenNote}
+        </Notice>
+      )}
+
       <section className="panel table-panel">
-        {!loading && (transactions.length > 0 || tagFilter) && (
-          <div className="toolbar">
-            {extrasReady === true && (
-              <label>
-                Tag
-                <select value={tagFilter} onChange={(event) => void filterByTag(event.target.value)}>
-                  <option value="">Todas as tags</option>
-                  {transactionTags.map((tag) => (
-                    <option key={tag.id} value={tag.id}>{tag.name}</option>
-                  ))}
-                </select>
-              </label>
-            )}
-            <span className="toolbar-count" role="status">
-              {listBusy === "tag"
-                ? "Procurando em todos os lançamentos…"
-                : remaining > 0
-                  ? `${displayedTransactions.length.toLocaleString("pt-BR")} de ${totalLabel}`
-                  : totalLabel}
-            </span>
+        {!loading && transactions.length > 0 && (
+          <div className="toolbar" role="group" aria-label="Busca e filtros dos lançamentos">
+            <TransactionFilters
+              // Another company starts with them closed.
+              key={activeCompany?.id}
+              filters={active}
+              lists={lists}
+              tags={extrasReady === true ? transactionTags : null}
+              today={today}
+              onChange={changeFilters}
+            />
+            <div className="toolbar-result" data-filtering={filtering || undefined}>
+              <span role="status">
+                {searching
+                  ? "Procurando em todos os lançamentos…"
+                  : filtering && !whole
+                    ? ""
+                    : remaining > 0
+                      ? `${displayedTransactions.length.toLocaleString("pt-BR")} de ${totalLabel}`
+                      : totalLabel}
+              </span>
+              {filtering && whole && found.length > 0 && (
+                <dl>
+                  <div><dt>Receitas</dt><dd>{money.format(totals.income)}</dd></div>
+                  <div><dt>Despesas</dt><dd>{money.format(totals.expense)}</dd></div>
+                  {leftOut && <div><dt>Fora da soma</dt><dd>{leftOut}</dd></div>}
+                </dl>
+              )}
+              {filtering && <button type="button" className="text-button" onClick={showAll}>Limpar filtros</button>}
+            </div>
           </div>
         )}
 
@@ -1164,7 +1260,7 @@ export function TransactionsPage() {
           <LoadingState label="Carregando lançamentos" rows={9} />
         ) : loadFailed ? (
           <LoadErrorState title="Não foi possível carregar os lançamentos" message={error} onRetry={() => void load()} />
-        ) : transactions.length === 0 && !tagFilter ? (
+        ) : transactions.length === 0 ? (
           <EmptyState
             title="Nenhum lançamento ainda"
             action={!showForm && (
@@ -1175,14 +1271,18 @@ export function TransactionsPage() {
           >
             Lançamentos são as receitas e despesas da empresa. Cadastre um a um ou importe o extrato do banco.
           </EmptyState>
-        ) : displayedTransactions.length === 0 && listBusy === "tag" ? (
-          <LoadingState label="Procurando lançamentos com esta tag" rows={5} />
+        ) : searching ? (
+          <LoadingState label="Procurando em todos os lançamentos" rows={5} />
+        ) : filtering && !whole ? (
+          <LoadErrorState title="Não foi possível procurar em todos os lançamentos" message={searchFailed} onRetry={() => pressAndLeave(() => setSearchFailed(""))} />
         ) : displayedTransactions.length === 0 ? (
           <EmptyState
-            title="Nenhum lançamento com esta tag"
-            action={<button type="button" className="ghost" onClick={() => void filterByTag("")}>Mostrar todos</button>}
+            title="Nenhum lançamento com estes filtros"
+            action={<button type="button" className="ghost" onClick={showAll}>Mostrar todos</button>}
           >
-            Para aplicar uma tag, abra “Mais opções” (os três pontos) no fim da linha de um lançamento e escolha “Tags e anexos”.
+            {active.tag && !isFiltering({ ...active, tag: "" })
+              ? "Para aplicar uma tag, abra “Mais opções” (os três pontos) no fim da linha de um lançamento e escolha “Tags e anexos”."
+              : "Mude a busca, o vencimento ou outro filtro para ver outros lançamentos."}
           </EmptyState>
         ) : (
           <div className="table-scroll table-scroll--sticky">
@@ -1279,7 +1379,7 @@ export function TransactionsPage() {
           </div>
         )}
 
-        {!loading && listBusy !== "tag" && total > PAGE_SIZE && displayedTransactions.length > 0 && (
+        {!loading && foundTotal > PAGE_SIZE && displayedTransactions.length > 0 && (
           <div className="list-more">
             {listError && <Notice tone="error">{listError}</Notice>}
             {remaining > 0 ? (
@@ -1288,7 +1388,7 @@ export function TransactionsPage() {
                   type="button"
                   className="ghost"
                   onClick={() => void showMore(false)}
-                  disabled={Boolean(listBusy)}
+                  disabled={listBusy === "more" || listBusy === "all"}
                   aria-busy={listBusy === "more" || undefined}
                 >
                   {listBusy === "more" ? "Carregando…" : `Mostrar mais ${Math.min(PAGE_SIZE, remaining)}`}
@@ -1298,10 +1398,10 @@ export function TransactionsPage() {
                     type="button"
                     className="ghost"
                     onClick={() => void showMore(true)}
-                    disabled={Boolean(listBusy)}
+                    disabled={listBusy === "more" || listBusy === "all"}
                     aria-busy={listBusy === "all" || undefined}
                   >
-                    {listBusy === "all" ? "Carregando…" : `Mostrar todos os ${total.toLocaleString("pt-BR")}`}
+                    {listBusy === "all" ? "Carregando…" : `Mostrar todos os ${foundTotal.toLocaleString("pt-BR")}`}
                   </button>
                 )}
               </>
@@ -1322,7 +1422,7 @@ export function TransactionsPage() {
         partners={activeLists.partners}
         tags={transactionTags}
         onClose={() => setShowAITransaction(false)}
-        onCreated={async () => void (await load({ quiet: true, saved: true }))}
+        onCreated={async (id) => void (await load({ quiet: true, saved: true, made: (row) => row.id === id }))}
       />
       <TransactionOrganizerDialog
         // One for each entry: a late answer about the last one opened does not reach this one.
@@ -1332,7 +1432,7 @@ export function TransactionsPage() {
         transaction={organizingTransaction}
         canManage={canManage}
         onClose={() => setOrganizingTransaction(null)}
-        onChanged={async () => void (await (tagFilter ? load({ quiet: true, saved: true }) : loadExtras()))}
+        onChanged={async () => void (await loadExtras())}
       />
       <StatementImportDialog
         open={showImport}

@@ -1151,10 +1151,12 @@ try {
   await becomes(() => held.length, 1);
   broken = () => undefined;
   await retry.click();
-  await field('Tag', page).waitFor();
+  const tag = page.getByRole('combobox', {name: 'Tag', exact: true});
+  await page.getByRole('button', {name: 'Mais filtros'}).click();
+  await tag.waitFor();
   release(refused);
   await settled();
-  assert(await field('Tag', page).isVisible());
+  assert(await tag.isVisible());
 
   await outdated();
   await open('Clientes');

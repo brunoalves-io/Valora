@@ -262,6 +262,15 @@ details.disclosure[open] > summary::before { transform: rotate(45deg) translate(
 .toolbar label:has(> .date-input) { display: flex; align-items: center; gap: var(--valora-space-2); color: var(--valora-muted); }
 .toolbar .date-input { width: 9.5rem; }
 .toolbar-count { margin-inline-start: auto; color: var(--valora-muted); font-size: var(--valora-text-small); font-variant-numeric: tabular-nums; }
+/* How many there are, at the end of the last line of filters. What the filters found has a line of its own under them. */
+.toolbar-more, .toolbar-result[data-filtering] { flex-basis: 100%; }
+.toolbar-result:not([data-filtering]) { margin-inline-start: auto; }
+.toolbar-more[hidden] { display: none; }
+.toolbar-result { display: flex; flex-wrap: wrap; align-items: center; gap: var(--valora-space-1) var(--valora-space-5); min-height: var(--valora-control-height); color: var(--valora-muted); font-size: var(--valora-text-small); font-variant-numeric: tabular-nums; }
+.toolbar-result dl { display: flex; flex-wrap: wrap; gap: var(--valora-space-1) var(--valora-space-5); margin: 0; }
+.toolbar-result dl > div { display: flex; flex-wrap: wrap; gap: var(--valora-space-1); }
+.toolbar-result dd { margin: 0; color: var(--valora-text); font-weight: 600; }
+.toolbar-result > .text-button { margin-inline-start: auto; }
 .list-more { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--valora-space-3); margin-inline-start: var(--valora-space-6); padding: var(--valora-space-5) var(--valora-space-6) var(--valora-space-5) 0; border-block-start: 1px solid var(--valora-border-subtle); }
 .list-more > .notice { flex: 1 0 100%; }
 .list-more > p { margin: 0; color: var(--valora-muted); font-size: var(--valora-text-small); }

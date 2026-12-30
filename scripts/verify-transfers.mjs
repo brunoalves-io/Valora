@@ -325,9 +325,9 @@ try {
   await act(`insert into transaction_tags (company_id, name) values ($1, 'Obra')`, [company_id]);
   await open('Contas e caixas');
   await open('Lançamentos');
-  const filtered = ({name, url}) => name === 'transactions' && url.includes('transaction_tag_links') ? {json: [], headers: {'access-control-expose-headers': 'content-range', 'content-range': '*/0'}} : undefined;
-  broken = async asked => filtered(asked);
-  await page.getByRole('combobox', {name: /^Tag/}).selectOption({label: 'Obra'});
+  broken = () => undefined;
+  await page.getByRole('button', {name: 'Mais filtros'}).click();
+  await page.getByRole('combobox', {name: 'Tag', exact: true}).selectOption({label: 'Obra'});
   await row('Sem internet').first().waitFor({state: 'detached'});
   await page.getByRole('button', {name: /Novo lançamento/}).first().click();
   await form.getByRole('button', {name: 'Transferência'}).click();
@@ -335,10 +335,10 @@ try {
   await form.getByLabel('Conta de destino').selectOption({label: 'Caixa'});
   await form.getByLabel('Valor').fill('7');
   await form.getByLabel('Descrição').fill('Fora do filtro');
-  broken = async (asked, reply) => { if (asked.name === 'create_transfer') { await reply(); return 'lost'; } return filtered(asked); };
+  broken = async (asked, reply) => { if (asked.name === 'create_transfer') { await reply(); return 'lost'; } };
   await save();
   await form.getByText(/Verifique sua internet/).waitFor();
-  broken = async asked => filtered(asked);
+  broken = () => undefined;
   await form.getByRole('button', {name: 'Cancelar'}).click();
   await page.getByText('A última transferência já foi registrada, embora não apareça').waitFor();
   broken = () => undefined;

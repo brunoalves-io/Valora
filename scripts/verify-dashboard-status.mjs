@@ -2765,7 +2765,7 @@ const scenarios = {
     await page.getByRole('button', { name: 'Novo lançamento' }).first().click();
     await app.field('Descrição').fill('Antiga');
     await app.field('Valor').fill('50');
-    await page.getByLabel('Vencimento').fill(day(-300).split('-').reverse().join('/'));
+    await form.getByLabel('Vencimento').fill(day(-300).split('-').reverse().join('/'));
     await form.getByRole('button', { name: /^Salvar/ }).click();
     await form.waitFor({ state: 'detached' });
     await app.answered();
@@ -2773,7 +2773,7 @@ const scenarios = {
     assert.deepEqual([await rows.count(), /Antiga/.test(await rows.last().innerText())], [102, true]);
 
     await rows.last().getByRole('button', { name: /^Editar/ }).click();
-    await page.getByLabel('Vencimento').fill(day(5).split('-').reverse().join('/'));
+    await form.getByLabel('Vencimento').fill(day(5).split('-').reverse().join('/'));
     const reading = app.hold('GET transactions');
     await form.getByRole('button', { name: /^Salvar/ }).click();
     await reading.asked();

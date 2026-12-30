@@ -42,7 +42,7 @@ type Props = {
   partners: Partner[];
   tags: TransactionTag[];
   onClose: () => void;
-  onCreated: () => void | Promise<void>;
+  onCreated: (id: string) => void | Promise<void>;
 };
 
 const examples = [
@@ -274,7 +274,7 @@ export function AITransactionDialog({
     setSaving(true);
     setError("");
 
-    const { error: createError } = await supabase.rpc(
+    const { data: createdId, error: createError } = await supabase.rpc(
       "create_transaction_with_tags",
       {
         p_company_id: companyId,
@@ -298,7 +298,7 @@ export function AITransactionDialog({
     }
 
     // Until the window closes, there is nothing to press again: it would be created twice.
-    await onCreated();
+    await onCreated(createdId as string);
     setSaving(false);
     onClose();
   }
