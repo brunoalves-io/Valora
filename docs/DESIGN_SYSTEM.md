@@ -480,6 +480,26 @@ e `verify-transaction-filters.mjs`.
 - Um filtro de algo excluído deixa de valer: nada fica escondido sem um campo que diga. Se as tags não puderem ser lidas de
   novo, ficam as últimas conhecidas e o filtro; uma busca nova por tag diz que falhou.
 
+## Criar uma vez só
+
+`src/lib/createOnce.ts` salva o que é novo; `installments.ts` divide parcelas e compras no cartão. Teste:
+`verify-create-once.mjs`.
+
+- Todo cadastro novo leva um `id` escolhido no aplicativo, que dura enquanto durar o que foi digitado. Nunca um `insert`
+  sem `id` numa tela: se a resposta se perde, salvar de novo criaria outro.
+- Erro sem código é falta de resposta: o registro é procurado pelo `id`. Se está lá, foi salvo; se não dá para saber,
+  a tela diz `NO_ANSWER`, e tentar de novo não repete.
+- Se o que foi digitado mudou entre as duas tentativas, vale o que já estava salvo, e a tela diz isso. Uma proposta
+  incompleta é refeita, e o orçamento ou a meta do mesmo destino é trocado pelo valor novo. De outro destino, ficam os
+  dois.
+- Uma recusa com outro motivo não diz o que houve com a tentativa anterior: a dúvida continua.
+- Fechar o formulário sem saber faz o registro ser procurado, e o resultado é dito acima da lista. Contas e compras no
+  cartão guardam o que foi digitado: o formulário só se esvazia se nada mudou desde que foi salvo.
+- As parcelas entram todas de uma vez ou nenhuma. O `id` da primeira é o do grupo, e o total também é comparado.
+- As tags de "Criar com IA" vão depois do lançamento: a tentativa que valeu leva as que tinha.
+- O `id` de uma empresa é escolhido pelo banco. Ela é reconhecida por ser da pessoa, não estar na lista que o formulário
+  viu e ter um nome pedido ali. Quem lembra disso é o formulário, e esquece ao fechar: nenhuma outra muda de nome.
+
 ## Datas e leitura de listas
 
 O servidor conta os dias em UTC e, em São Paulo, o dia dele vira às 21h. No aplicativo:

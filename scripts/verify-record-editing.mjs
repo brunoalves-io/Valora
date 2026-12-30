@@ -63,8 +63,8 @@ function answer(request) {
   if (name === 'company_members') return {json: [{role: 'owner', created_at, company: {id: company_id, name: 'Oficina de teste', slug: 'oficina', created_by: uid, created_at, logo_url: null}}]};
   if (!tables[name]) return {json: []};
   const method = request.method();
-  const {select = '*', order = '', limit, offset, ...filters} = Object.fromEntries(url.searchParams);
-  const sent = request.postDataJSON() ?? {};
+  const {select = '*', order = '', limit, offset, columns: _, ...filters} = Object.fromEntries(url.searchParams);
+  const [sent] = [request.postDataJSON() ?? {}].flat();
   const used = [...select.split(','), ...order.split(',').map(item => item.split('.')[0]), ...Object.keys(filters), ...Object.keys(sent)];
   const unknown = used.find(column => column && column !== '*' && !columns[name].includes(column));
   if (unknown) return refuse(400, 'PGRST204', `Could not find the '${unknown}' column of '${name}' in the schema cache`);
@@ -72,10 +72,10 @@ function answer(request) {
   const rows = tables[name].filter(row => Object.entries(filters).every(([column, value]) => String(row[column]) === value.slice(3)));
   if (method === 'GET') return {json: rows};
   if (method === 'POST' && name === 'categories') {
-    const created = {id: `new-${sent.name}`, active: true, created_at, ...sent};
+    const created = {active: true, created_at, ...sent, id: `new-${sent.name}`};
     const problem = categoryProblem(created, tables.categories);
     if (!problem) tables.categories.push(created);
-    return problem ?? {status: 201};
+    return problem ?? {status: 201, json: [created]};
   }
   if (method === 'DELETE' && name === 'categories') {
     tables.categories = tables.categories.filter(row => !rows.includes(row));

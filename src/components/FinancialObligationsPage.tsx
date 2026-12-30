@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useCompany } from "../contexts/CompanyContext";
 import { classification, readLists, useFirstAccount, type Lists } from "../lib/classification";
+import { ALREADY_SAVED, useCreateOnce } from "../lib/createOnce";
 import { localDate, settledNow, settledOn } from "../lib/dates";
 import { parseMoney } from "../lib/money";
 import { readRows } from "../lib/readRows";
@@ -46,6 +47,17 @@ type Transaction = {
   credit_card_id: string | null;
 };
 
+const newBill = () => ({
+  description: "",
+  amount: "",
+  due_date: localDate(),
+  status: "pending" as "pending" | "paid",
+  paid_on: localDate(),
+  account_id: null as string | null,
+  category_id: "",
+  cost_center_id: "",
+  partner_id: "",
+});
 
 export function FinancialObligationsPage({ type }: { type: ObligationType }) {
   const { activeCompany } = useCompany();
@@ -63,16 +75,13 @@ export function FinancialObligationsPage({ type }: { type: ObligationType }) {
   // What the form refuses is said in it. The rest is said above the list, with the form open too.
   const [formError, setFormError] = useState("");
   useFormFocus(showForm && "new");
-  const [form, setForm] = useState({
-    description: "",
-    amount: "",
-    due_date: localDate(),
-    status: "pending" as "pending" | "paid",
-    paid_on: localDate(),
-    account_id: null as string | null,
-    category_id: "",
-    cost_center_id: "",
-    partner_id: "",
+  const [form, setForm] = useState(newBill);
+  const shown = useRef(showForm);
+  shown.current = showForm;
+  const sent = useRef("");
+  const creating = useCreateOnce(() => load({ quiet: true }), setError, () => {
+    if (!shown.current) setForm((current) => (JSON.stringify(current) === sent.current ? newBill() : current));
+    return !shown.current;
   });
 
   const isExpense = type === "expense";
@@ -180,6 +189,7 @@ export function FinancialObligationsPage({ type }: { type: ObligationType }) {
     setFormError("");
     setShowForm(!showForm);
     if (!showForm) goToForm();
+    else creating.left();
   }
 
   async function submit(event: FormEvent) {
@@ -197,7 +207,8 @@ export function FinancialObligationsPage({ type }: { type: ObligationType }) {
     setError("");
     setFormError("");
 
-    const { error: insertError } = await supabase.from("transactions").insert({
+    sent.current = JSON.stringify(form);
+    const made = await creating.create("transactions", {
       company_id: activeCompany.id,
       type,
       description: form.description.trim(),
@@ -211,28 +222,19 @@ export function FinancialObligationsPage({ type }: { type: ObligationType }) {
       partner_id: links.partner.id || null,
     });
 
-    if (insertError) {
-      setFormError(insertError.message);
+    if (!made.saved) {
+      setFormError(made.refused);
       setSaving(false);
       return;
     }
 
-    setForm({
-      description: "",
-      amount: "",
-      due_date: localDate(),
-      status: "pending",
-      paid_on: localDate(),
-      account_id: null,
-      category_id: "",
-      cost_center_id: "",
-      partner_id: "",
-    });
+    setForm(newBill());
     saved.current = true;
     setShowForm(false);
     setSaving(false);
     // It is not in the list yet: on the screen, it would seem not to have been saved.
     await load();
+    if (made.as === "other") setError(ALREADY_SAVED);
   }
 
   /** It is settled, or opened again: the list says so when it is read. */

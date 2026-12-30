@@ -22,6 +22,7 @@ import {
 } from "./ui";
 import { innermostPlace } from "./ui/rowFocus";
 import { useCompany } from "../contexts/CompanyContext";
+import { ALREADY_SAVED, useCreateOnce } from "../lib/createOnce";
 import { activeFirst } from "../lib/listOrder";
 import { parseMoney } from "../lib/money";
 import { readRows } from "../lib/readRows";
@@ -70,6 +71,7 @@ export function AccountsPage() {
   const [selectedAccountId, setSelectedAccountId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const creating = useCreateOnce(() => load({ quiet: true }), setError);
   // What the form refuses is said in it. The rest is said above the list, with the form open too.
   const [formError, setFormError] = useState("");
   const [form, setForm] = useState({
@@ -149,6 +151,7 @@ export function AccountsPage() {
     : null;
 
   function resetForm() {
+    creating.restart();
     setForm({ name: "", kind: "checking", opening_balance: "" });
     setEditingId(null);
     setShowForm(false);
@@ -204,18 +207,25 @@ export function AccountsPage() {
     setFormError("");
 
     const payload = { name: form.name.trim(), kind: form.kind, opening_balance: openingBalance };
-    const mutation = editingId
-      ? supabase
-          .from("financial_accounts")
-          .update(payload)
-          .eq("id", editingId)
-          .eq("company_id", activeCompany.id)
-          .select("id")
-      : supabase.from("financial_accounts").insert({ company_id: activeCompany.id, ...payload });
+    if (!editingId) {
+      const made = await creating.create("financial_accounts", { company_id: activeCompany.id, ...payload });
+      setSaving(false);
+      if (!made.saved) return setFormError(made.refused);
+      resetForm();
+      // It is not in the list yet: on the screen, it would seem not to have been saved.
+      await load({ saved: true });
+      if (made.as === "other") setError(ALREADY_SAVED);
+      return;
+    }
 
-    const { data: updated, error: mutationError } = await mutation;
+    const { data: updated, error: mutationError } = await supabase
+      .from("financial_accounts")
+      .update(payload)
+      .eq("id", editingId)
+      .eq("company_id", activeCompany.id)
+      .select("id");
 
-    if (editingId && updated?.length === 0) {
+    if (updated?.length === 0) {
       setFormError(await whyUnsaved(activeCompany.id, "financial_accounts", editingId));
       setSaving(false);
       await load({ quiet: true });
@@ -223,11 +233,7 @@ export function AccountsPage() {
     }
 
     if (mutationError) {
-      setFormError(
-        editingId
-          ? describeError(mutationError.message, "Não foi possível atualizar esta conta ou caixa.")
-          : mutationError.message,
-      );
+      setFormError(describeError(mutationError.message, "Não foi possível atualizar esta conta ou caixa."));
       setSaving(false);
       return;
     }
@@ -236,8 +242,7 @@ export function AccountsPage() {
     setAccounts((current) => activeFirst(current.map((row) => (row.id === editingId ? { ...row, ...payload } : row))));
     setSaving(false);
     resetForm();
-    // One just created is not in the list yet: on the screen, it would seem not to have been saved.
-    await load({ quiet: Boolean(editingId), saved: true });
+    await load({ quiet: true, saved: true });
   }
 
   function requestDeleteAccount(account: Account) {

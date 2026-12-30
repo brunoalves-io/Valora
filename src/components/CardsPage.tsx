@@ -25,7 +25,9 @@ import {
 } from "./ui";
 import { useCompany } from "../contexts/CompanyContext";
 import { classification, readLists, useFirstAccount, type Lists } from "../lib/classification";
+import { ALREADY_SAVED, useCreateOnce } from "../lib/createOnce";
 import { localDate } from "../lib/dates";
+import { firstCardDueDate, installmentRows } from "../lib/installments";
 import { activeFirst } from "../lib/listOrder";
 import { parseMoney } from "../lib/money";
 import { readRows } from "../lib/readRows";
@@ -64,6 +66,16 @@ type Statement = {
   items: CardTransaction[];
 };
 
+const newPurchase = () => ({
+  card_id: "",
+  description: "",
+  total_amount: "",
+  purchase_date: localDate(),
+  installments: "1",
+  category_id: "",
+  cost_center_id: "",
+  partner_id: "",
+});
 
 export function CardsPage() {
   const { activeCompany } = useCompany();
@@ -81,6 +93,14 @@ export function CardsPage() {
   const [pendingPayment, setPendingPayment] = useState<Statement | null>(null);
   const [paying, setPaying] = useState(false);
   const [error, setError] = useState("");
+  const creatingCard = useCreateOnce(() => load({ quiet: true }), setError);
+  const shownPurchase = useRef(showPurchaseForm);
+  shownPurchase.current = showPurchaseForm;
+  const sentPurchase = useRef("");
+  const creatingPurchase = useCreateOnce(() => load({ quiet: true }), setError, () => {
+    if (!shownPurchase.current) setPurchaseForm((current) => (JSON.stringify(current) === sentPurchase.current ? newPurchase() : current));
+    return !shownPurchase.current;
+  });
   // What a form refuses is said in it. The rest is said above the lists, with a form open too.
   const [cardError, setCardError] = useState("");
   const [purchaseError, setPurchaseError] = useState("");
@@ -94,16 +114,7 @@ export function CardsPage() {
     due_day: "5",
     default_payment_account_id: null as string | null,
   });
-  const [purchaseForm, setPurchaseForm] = useState({
-    card_id: "",
-    description: "",
-    total_amount: "",
-    purchase_date: localDate(),
-    installments: "1",
-    category_id: "",
-    cost_center_id: "",
-    partner_id: "",
-  });
+  const [purchaseForm, setPurchaseForm] = useState(newPurchase);
 
   // An older read that answers after a newer one is dropped.
   const latestRead = useRef(0);
@@ -220,6 +231,7 @@ export function CardsPage() {
   );
 
   function resetCardForm() {
+    creatingCard.restart();
     setCardForm({
       name: "",
       brand: "",
@@ -246,7 +258,7 @@ export function CardsPage() {
       due_day: "5",
       default_payment_account_id: null,
     });
-    setShowPurchaseForm(false);
+    closePurchase();
     setError("");
     setCardError("");
     setShowCardForm(true);
@@ -264,11 +276,16 @@ export function CardsPage() {
       due_day: String(card.due_day),
       default_payment_account_id: card.default_payment_account_id ?? "",
     });
-    setShowPurchaseForm(false);
+    closePurchase();
     setError("");
     setCardError("");
     setShowCardForm(true);
     goToForm();
+  }
+
+  function closePurchase() {
+    creatingPurchase.left();
+    setShowPurchaseForm(false);
   }
 
   function openNewPurchase() {
@@ -318,21 +335,25 @@ export function CardsPage() {
       default_payment_account_id: cardAccountId || null,
     };
 
-    const mutation = editingCardId
-      ? supabase
-          .from("credit_cards")
-          .update({ ...payload, updated_at: new Date().toISOString() })
-          .eq("id", editingCardId)
-          .eq("company_id", activeCompany.id)
-          .select("id")
-      : supabase.from("credit_cards").insert({
-          company_id: activeCompany.id,
-          ...payload,
-        });
+    if (!editingCardId) {
+      const made = await creatingCard.create("credit_cards", { company_id: activeCompany.id, ...payload });
+      setSaving(false);
+      if (!made.saved) return setCardError(made.refused);
+      resetCardForm();
+      // It is not in the list yet: on the screen, it would seem not to have been saved.
+      await load({ saved: true });
+      if (made.as === "other") setError(ALREADY_SAVED);
+      return;
+    }
 
-    const { data: updated, error: mutationError } = await mutation;
+    const { data: updated, error: mutationError } = await supabase
+      .from("credit_cards")
+      .update({ ...payload, updated_at: new Date().toISOString() })
+      .eq("id", editingCardId)
+      .eq("company_id", activeCompany.id)
+      .select("id");
 
-    if (editingCardId && updated?.length === 0) {
+    if (updated?.length === 0) {
       setCardError(await whyUnsaved(activeCompany.id, "credit_cards", editingCardId));
       setSaving(false);
       await load({ quiet: true });
@@ -340,11 +361,7 @@ export function CardsPage() {
     }
 
     if (mutationError) {
-      setCardError(
-        editingCardId
-          ? describeError(mutationError.message, "Não foi possível atualizar este cartão.")
-          : mutationError.message,
-      );
+      setCardError(describeError(mutationError.message, "Não foi possível atualizar este cartão."));
       setSaving(false);
       return;
     }
@@ -353,8 +370,7 @@ export function CardsPage() {
     setCards((current) => activeFirst(current.map((row) => (row.id === editingCardId ? { ...row, ...payload } : row))));
     setSaving(false);
     resetCardForm();
-    // One just created is not in the list yet: on the screen, it would seem not to have been saved.
-    await load({ quiet: Boolean(editingCardId), saved: true });
+    await load({ quiet: true, saved: true });
   }
 
   async function createPurchase(event: FormEvent) {
@@ -381,39 +397,42 @@ export function CardsPage() {
     setSaving(true);
     setPurchaseError("");
 
-    const { error: rpcError } = await supabase.rpc("create_card_purchase", {
-      p_company_id: activeCompany.id,
-      p_card_id: purchaseCardId,
-      p_description: purchaseForm.description.trim(),
-      p_total_amount: total,
-      p_purchase_date: purchaseForm.purchase_date,
-      p_installments: installments,
-      p_category_id: links.category.id || null,
-      p_cost_center_id: links.costCenter.id || null,
-      p_partner_id: links.partner.id || null,
-    });
-
-    if (rpcError) {
-      setPurchaseError(rpcError.message);
+    const refuse = (reason: string) => {
+      setPurchaseError(reason);
       setSaving(false);
-      return;
-    }
+    };
+    // Its days as they are now: the ones on the screen may be from before someone changed them.
+    const { data: found, error: cardError } = await supabase
+      .from("credit_cards")
+      .select("closing_day, due_day, active")
+      .eq("id", purchaseCardId)
+      .eq("company_id", activeCompany.id)
+      .retry(false); // offline, it says so at once
+    if (cardError) return refuse(describeError(cardError.message));
+    const card = found[0];
+    if (!card?.active) return refuse("Este cartão está inativo ou foi excluído. Escolha outro ou reative o cartão.");
 
-    setPurchaseForm({
-      card_id: "",
-      description: "",
-      total_amount: "",
-      purchase_date: localDate(),
-      installments: "1",
-      category_id: "",
-      cost_center_id: "",
-      partner_id: "",
-    });
+    const purchase = {
+      company_id: activeCompany.id,
+      type: "expense" as const,
+      description: purchaseForm.description.trim(),
+      credit_card_id: purchaseCardId,
+      category_id: links.category.id || null,
+      cost_center_id: links.costCenter.id || null,
+      partner_id: links.partner.id || null,
+    };
+    const firstDue = firstCardDueDate(purchaseForm.purchase_date, card);
+    sentPurchase.current = JSON.stringify(purchaseForm);
+    const made = await creatingPurchase.create("transactions", (id) => installmentRows(id, purchase, total, installments, firstDue));
+    if (!made.saved) return refuse(made.refused);
+
+    setPurchaseForm(newPurchase());
     setShowPurchaseForm(false);
     setSaving(false);
     setError("");
     // Until they are read again, the statements on the screen are the ones from before this purchase.
     await load({ saved: true });
+    if (made.as === "other") setError(ALREADY_SAVED);
   }
 
   /** The account a statement is paid from: the one picked on its row, the card's default, or the first one still active. */
@@ -564,7 +583,7 @@ export function CardsPage() {
               type="button"
               className={showPurchaseForm ? "ghost write-action" : "primary"}
               onClick={() => {
-                if (showPurchaseForm) setShowPurchaseForm(false);
+                if (showPurchaseForm) closePurchase();
                 else openNewPurchase();
               }}
               disabled={saving || activeCards.length === 0}
@@ -706,7 +725,7 @@ export function CardsPage() {
 
           {purchaseError && <Notice tone="error">{purchaseError}</Notice>}
           <div className="form-actions">
-            <button type="button" className="ghost" onClick={() => setShowPurchaseForm(false)} disabled={saving}>
+            <button type="button" className="ghost" onClick={closePurchase} disabled={saving}>
               Cancelar
             </button>
             <button className="primary" disabled={saving} aria-busy={saving || undefined}>

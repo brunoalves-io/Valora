@@ -3023,6 +3023,7 @@ export function BankReconciliationPage() {
           setCategorizationRules(change);
           return loadCategorizationData();
         }}
+        onNotice={setError}
       />
 
       {(!parsed || parsed.rows.length === 0) && (

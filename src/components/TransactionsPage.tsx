@@ -1,5 +1,7 @@
 // TSX · TransactionsPage.tsx · every income and expense in one list · React
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { ALREADY_SAVED, useCreateOnce } from "../lib/createOnce";
+import { installmentRows } from "../lib/installments";
 import { AITransactionDialog } from "./AITransactionDialog";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { DateInput } from "./DateInput";
@@ -204,6 +206,7 @@ export function TransactionsPage() {
   // Until the form closes, a transfer sent again is the same one, at the same instant.
   const transferTry = useRef({ id: "", day: "", paidAt: "" });
   /** A transfer was sent and no answer came: it may be there, and the list does not show it. */
+  const creating = useCreateOnce(() => load({ quiet: true }), setError);
   const transferUnsure = useRef<{ id: string; created: boolean } | null>(null);
   const opening = useRef(0);
   const editedRow = useRef<{ id: string; beside: string; top: number } | null>(null);
@@ -541,6 +544,7 @@ export function TransactionsPage() {
 
   /** The form leaves the transfer it had. Entered again because it is not on the list, it would be there twice. */
   function leaveTransfer() {
+    creating.restart();
     if (transferUnsure.current) void load({ quiet: true });
   }
 
@@ -828,6 +832,7 @@ export function TransactionsPage() {
     setSaving(true);
     setFormError("");
     let shownToo = 0;
+    let already = false;
     let made: (row: Transaction) => boolean = (row) => row.id === editing?.id;
 
     const more = form.status === "pending" || amount !== Number(editing?.amount);
@@ -886,53 +891,36 @@ export function TransactionsPage() {
       const { transactions: rows } = view.current;
       if (shown.due_date === editing.due_date) setTransactions(rows.map((row) => (row.id === editing.id ? shown : row)));
       else place(shown, rows.filter((row) => row.id !== editing.id));
-    } else if (installments > 1) {
-      const { data: series, error: installmentError } = await supabase.rpc("create_installment_series", {
-        p_company_id: activeCompany.id,
-        p_type: form.type,
-        p_description: form.description.trim(),
-        p_total_amount: amount,
-        p_first_due_date: form.due_date,
-        p_installments: installments,
-        p_account_id: links.account.id || null,
-        p_category_id: links.category.id || null,
-        p_cost_center_id: links.costCenter.id || null,
-        p_partner_id: links.partner.id || null,
-      });
-
-      if (installmentError) {
-        setFormError(installmentError.message);
-        setSaving(false);
-        return;
-      }
-      made = (row) => Boolean(series) && row.installment_group_id === series;
     } else {
-      const { data: added, error: insertError } = await supabase.from("transactions").insert({
+      const entry = {
         company_id: activeCompany.id,
         type: form.type,
         description: form.description.trim(),
-        amount,
-        due_date: form.due_date,
-        status: form.status,
-        paid_at: paidAtOf(form),
         account_id: links.account.id || null,
         category_id: links.category.id || null,
         cost_center_id: links.costCenter.id || null,
         partner_id: links.partner.id || null,
-      })
-        .select(TRANSACTION_COLUMNS)
-        .overrideTypes<Transaction[], { merge: false }>();
+      };
+      const saved = installments > 1
+        ? await creating.create("transactions", (id) => installmentRows(id, entry, amount, installments, form.due_date))
+        : await creating.create(
+            "transactions",
+            { ...entry, amount, due_date: form.due_date, status: form.status, paid_at: paidAtOf(form) },
+            TRANSACTION_COLUMNS,
+          );
 
-      if (insertError) {
-        setFormError(insertError.message);
+      if (!saved.saved) {
+        setFormError(saved.refused);
         setSaving(false);
         return;
       }
 
-      made = (row) => row.id === added[0]?.id;
+      const added = saved.row as unknown as Transaction;
+      already = saved.as === "other";
+      made = (row) => row.id === added.id || (installments > 1 && row.installment_group_id === added.id);
       // A list that was not read would seem to have only it.
-      if (added[0] && view.current.loaded) {
-        place(added[0], view.current.transactions);
+      if (installments === 1 && saved.as === "new" && view.current.loaded && !view.current.transactions.some(({ id }) => id === added.id)) {
+        place(added, view.current.transactions);
         setTotal((count) => count + 1);
         setLimit((count) => count + 1);
         shownToo = 1;
@@ -943,6 +931,7 @@ export function TransactionsPage() {
     setSaving(false);
     resetForm();
     await load({ quiet: true, saved: true, added: shownToo, made });
+    if (already) setError(ALREADY_SAVED);
   }
 
   /** Where the next reading puts it, so that no row moves then: the last one created comes first in its day. */
@@ -1422,7 +1411,8 @@ export function TransactionsPage() {
         partners={activeLists.partners}
         tags={transactionTags}
         onClose={() => setShowAITransaction(false)}
-        onCreated={async (id) => void (await load({ quiet: true, saved: true, made: (row) => row.id === id }))}
+        onCreated={async (id) => void (await load({ quiet: true, saved: Boolean(id), made: (row) => row.id === id }))}
+        onNotice={setError}
       />
       <TransactionOrganizerDialog
         // One for each entry: a late answer about the last one opened does not reach this one.

@@ -179,12 +179,15 @@ async function createWindow(browser) {
     const stored = url.pathname.startsWith('/storage/');
     const name = url.pathname.split('/').at(stored ? 4 : -1);
     const body = stored ? {} : request.postDataJSON() ?? {};
-    const fails = () => failing.has(name) || failing.has(`${method} ${name}`);
+    // With a "?" at the end, it fails without an answer.
+    const silent = () => failing.has(`${method} ${name}?`);
+    const fails = () => failing.has(name) || failing.has(`${method} ${name}`) || silent();
     const reply = (data, { status = 200, ...headers } = {}) => route.fulfill({
       status, contentType: 'application/json', body: JSON.stringify(data),
       headers: { 'access-control-allow-origin': '*', 'access-control-expose-headers': 'content-range', ...headers },
     });
-    const failure = () => reply({ message: 'Falha simulada' }, { status: 500 });
+    // The code says that the server answered: without one, nobody knows whether it was saved.
+    const failure = () => reply({ ...(!silent() && { code: 'XX000' }), message: 'Falha simulada' }, { status: 500 });
 
     if (url.pathname.includes('/rpc/')) {
       // Asked for by the id of something else, it is of the first company.
@@ -1907,7 +1910,7 @@ const scenarios = {
     await draft.getByRole('textbox').fill('Luz de 100 reais');
     await draft.getByRole('button', { name: 'Preparar lançamento' }).click();
     await draft.getByRole('combobox').last().scrollIntoViewIfNeeded();
-    app.failing.add('create_transaction_with_tags');
+    app.failing.add('POST transactions');
     await refused(draft.getByRole('button', { name: 'Criar lançamento' }), 'Falha simulada');
     await draft.getByRole('button', { name: 'Cancelar' }).click();
 
@@ -2972,16 +2975,14 @@ const scenarios = {
 
   'an amount and a date are saved as they were typed': async app => {
     const { page, form } = app;
-    const saved = {};
     await app.open({ tables: { categories: [category('Contas')], credit_cards: [card('Azul')], recurring_rules: [], financial_budgets: [], financial_goals: [] } });
     const company = app.companies[0];
-    company.create_card_purchase = body => { saved['Nova compra'] = body.p_total_amount; };
     const last = list => () => list().at(-1);
     const forms = [
       ['Lançamentos', 'Novo lançamento', { 'Descrição': 'Luz' }, 'Valor', last(() => company.entries), 'amount'],
       ['Contas e caixas', 'Nova conta', { 'Nome': 'Reserva' }, 'Saldo inicial', last(() => company.accounts), 'opening_balance'],
       ['Cartões', 'Novo cartão', { 'Nome': 'Verde' }, 'Limite', last(() => company.tables.credit_cards), 'credit_limit'],
-      ['Cartões', 'Nova compra', { 'Descrição': 'Luz' }, 'Valor total', () => saved, 'Nova compra'],
+      ['Cartões', 'Nova compra', { 'Descrição': 'Luz' }, 'Valor total', last(() => company.entries.filter(({ credit_card_id }) => credit_card_id)), 'amount'],
       ['Recorrências', 'Nova recorrência', { 'Descrição': 'Luz' }, 'Valor', last(() => company.tables.recurring_rules), 'amount'],
       ['Planejamento', 'Novo orçamento', {}, 'Limite do mês', last(() => company.tables.financial_budgets), 'amount'],
       ['Planejamento', 'Nova meta', {}, 'Valor', last(() => company.tables.financial_goals), 'amount'],
@@ -3523,8 +3524,6 @@ const scenarios = {
     assert.deepEqual([account_id, category_id, cost_center_id, partner_id], ['Caixa', null, null, null]);
 
     turn(true);
-    const sent = [];
-    company.create_card_purchase = body => { sent.push([body.p_card_id, body.p_category_id, body.p_cost_center_id, body.p_partner_id]); };
     await app.go('Cartões');
     await page.getByRole('button', { name: 'Nova compra' }).click();
     await field('Cartão').selectOption('Verde');
@@ -3542,7 +3541,8 @@ const scenarios = {
     await app.reloaded();
     await form.getByRole('button', { name: 'Registrar compra' }).click();
     await form.waitFor({ state: 'detached' });
-    assert.deepEqual(sent, [['Azul', null, null, null]]);
+    const sent = company.entries.filter(({ credit_card_id }) => credit_card_id);
+    assert.deepEqual(sent.map(row => [row.credit_card_id, row.category_id, row.cost_center_id, row.partner_id, row.amount, row.description]), [['Azul', null, null, null, 60, 'Papel']]);
     assert.ok(await app.reloaded(), 'The statements from before the purchase do not stay on the screen');
   },
 
@@ -3875,7 +3875,7 @@ const scenarios = {
     await does('PIX DOIS').selectOption('news');
     assert.deepEqual([await does('PIX UM').inputValue(), await does('PIX DOIS').inputValue()], ['__review__', 'news']);
     await does('PIX UM').selectOption('__new__');
-    app.failing.add('PATCH transactions');
+    app.failing.add('PATCH transactions?');
     await start('Importar 2 lançamentos').click();
     await said('A importação foi interrompida e nenhum lançamento entrou. Tente novamente.');
     app.failing.clear();
@@ -3933,7 +3933,7 @@ const scenarios = {
     await start('Importar 1 lançamento').click();
     await dialog.getByText('1 lançamento importado, com baixa em 1 conta em aberto.').waitFor();
     await does('PIX UM').selectOption('news');
-    app.failing.add('PATCH transactions');
+    app.failing.add('PATCH transactions?');
     for (const _ of [1, 2]) {
       await start('Importar 1 lançamento').click();
       await said(`${nothing} Tente novamente.`);
@@ -4163,8 +4163,6 @@ const scenarios = {
       type: 'expense', description: 'Internet', amount: 100 / 3, due_date: '0202-01-05', status: 'pending', account_id: 'Banco', category_id: 'Internet',
       cost_center_id: 'Obras', partner_id: 'Provedor', tag_ids: ['viagem', 'trip'], confidence: 'high', summary: '', warnings: [],
     } });
-    const created = [];
-    company.create_transaction_with_tags = body => { created.push([body.p_type, body.p_amount, body.p_account_id, body.p_category_id, body.p_cost_center_id, body.p_partner_id, body.p_tag_ids]); };
     await app.go('Lançamentos');
     await page.getByRole('button', { name: 'Criar com IA' }).click();
     const dialog = page.getByRole('dialog', { name: 'Criar lançamento com IA' });
@@ -4189,7 +4187,9 @@ const scenarios = {
     assert.equal(await create.isDisabled(), true);
     reading.release();
     await dialog.waitFor({ state: 'detached' });
-    assert.deepEqual(created, [['expense', 33.33, 'Banco', 'Internet', null, null, ['viagem']]]);
+    const [created, ...more] = company.entries.filter(({ description }) => description === 'Internet');
+    assert.deepEqual([created.type, created.amount, created.account_id, created.category_id, created.cost_center_id, created.partner_id, more], ['expense', 33.33, 'Banco', 'Internet', null, null, []]);
+    assert.deepEqual(company.tables.transaction_tag_links.map(link => [link.transaction_id, link.tag_id]), [[created.id, 'viagem']]);
   },
 
   'what the AI answers to a request that was cancelled is not for the next one': async app => {
@@ -4989,7 +4989,7 @@ const scenarios = {
     await app.statement(['PIX ENVIADO', -900], ['PAGTO ALUGUEL', -900]);
     await does('PAGTO ALUGUEL').waitFor();
     assert.deepEqual(await both('PIX ENVIADO', 'PAGTO ALUGUEL'), ['__review__', 'rent']);
-    app.failing.add('PATCH transactions');
+    app.failing.add('PATCH transactions?');
     Object.assign(company.entries[0], { status: 'paid', paid_at: `${TODAY}T12:00:00Z`, account_id: 'Banco' });
     await confirm.click();
     await stopped.waitFor();

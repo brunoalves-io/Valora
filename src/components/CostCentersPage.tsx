@@ -16,6 +16,7 @@ import {
   goToForm,
 } from "./ui";
 import { useCompany } from "../contexts/CompanyContext";
+import { ALREADY_SAVED, useCreateOnce } from "../lib/createOnce";
 import { activeFirst } from "../lib/listOrder";
 import { supabase } from "../lib/supabase";
 import { getDeleteErrorMessage } from "../lib/deleteErrors";
@@ -39,6 +40,7 @@ export function CostCentersPage() {
   const [pendingDelete, setPendingDelete] = useState<CostCenter | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const creating = useCreateOnce(() => load({ quiet: true }), setError);
   // What the form refuses is said in it. The rest is said above the list, with the form open too.
   const [formError, setFormError] = useState("");
   const [form, setForm] = useState({ name: "", description: "" });
@@ -77,6 +79,7 @@ export function CostCentersPage() {
   }, [activeCompany?.id]);
 
   function resetForm() {
+    creating.restart();
     setForm({ name: "", description: "" });
     setEditingId(null);
     setShowForm(false);
@@ -113,18 +116,25 @@ export function CostCentersPage() {
     setFormError("");
 
     const payload = { name: form.name.trim(), description: form.description.trim() || null };
-    const mutation = editingId
-      ? supabase
-          .from("cost_centers")
-          .update({ ...payload, updated_at: new Date().toISOString() })
-          .eq("id", editingId)
-          .eq("company_id", activeCompany.id)
-          .select("id")
-      : supabase.from("cost_centers").insert({ company_id: activeCompany.id, ...payload });
+    if (!editingId) {
+      const made = await creating.create("cost_centers", { company_id: activeCompany.id, ...payload });
+      setSaving(false);
+      if (!made.saved) return setFormError(made.code === "23505" ? "Já existe um centro de custo com este nome." : made.refused);
+      resetForm();
+      // It is not in the list yet: on the screen, it would seem not to have been saved.
+      await load({ saved: true });
+      if (made.as === "other") setError(ALREADY_SAVED);
+      return;
+    }
 
-    const { data: updated, error: mutationError } = await mutation;
+    const { data: updated, error: mutationError } = await supabase
+      .from("cost_centers")
+      .update({ ...payload, updated_at: new Date().toISOString() })
+      .eq("id", editingId)
+      .eq("company_id", activeCompany.id)
+      .select("id");
 
-    if (editingId && updated?.length === 0) {
+    if (updated?.length === 0) {
       setFormError(await whyUnsaved(activeCompany.id, "cost_centers", editingId));
       setSaving(false);
       await load({ quiet: true });
@@ -132,11 +142,7 @@ export function CostCentersPage() {
     }
 
     if (mutationError) {
-      setFormError(
-        editingId
-          ? describeError(mutationError.message, "Não foi possível atualizar este centro de custo.")
-          : mutationError.message,
-      );
+      setFormError(describeError(mutationError.message, "Não foi possível atualizar este centro de custo."));
       setSaving(false);
       return;
     }
@@ -145,8 +151,7 @@ export function CostCentersPage() {
     setItems((current) => activeFirst(current.map((row) => (row.id === editingId ? { ...row, ...payload } : row))));
     setSaving(false);
     resetForm();
-    // One just created is not in the list yet: on the screen, it would seem not to have been saved.
-    await load({ quiet: Boolean(editingId), saved: true });
+    await load({ quiet: true, saved: true });
   }
 
   function requestDeleteCostCenter(item: CostCenter) {

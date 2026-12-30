@@ -168,7 +168,7 @@ export function CompanyGate({ children }: { children: ReactNode }) {
       const created = companiesBefore && ids.find((id) => !companiesBefore.includes(id));
       if (!companiesBefore) setCompaniesBefore(ids);
 
-      const companyId = created || (await createCompany(companyForm.name));
+      const companyId = created || (await createCompany(companyForm.name, { current: { seen: ids, names: [] } }));
 
       const { error: companyError } = await supabase
         .from("companies")

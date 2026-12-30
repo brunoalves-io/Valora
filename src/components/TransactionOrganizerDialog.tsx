@@ -11,6 +11,7 @@ import { ConfirmDialog } from "./ConfirmDialog";
 import { InterfaceIcon } from "./InterfaceIcon";
 import { describeError, Dialog, LoadErrorState, LoadingState, Notice, plural, RowActions, RowMenu } from "./ui";
 import { dropSecondClick } from "./ui/dropSecondClick";
+import { createOnce } from "../lib/createOnce";
 import { supabase } from "../lib/supabase";
 
 export type OrganizerTransaction = {
@@ -315,6 +316,9 @@ export function TransactionOrganizerDialog({
     await onChanged();
   }
 
+  /** What was chosen here and not confirmed: chosen again, the same file goes to the same place, with the same id. */
+  const tries = useRef(new Map<string, { id: string; path: string }>());
+
   /** The file goes to the list as soon as it is saved. Answers what went wrong, if anything did. */
   async function sendFile(file: File) {
     if (!supabase || !transaction) return "";
@@ -330,7 +334,11 @@ export function TransactionOrganizerDialog({
     }
 
     const mimeType = file.type || fallbackMimeByExtension[extension] || "application/pdf";
-    const filePath = `${companyId}/${transaction.id}/${crypto.randomUUID()}-${safeFileName(file.name)}`;
+    const chosen = `${file.name}/${file.size}/${file.lastModified}`;
+    const id = crypto.randomUUID() as string;
+    const attempt = tries.current.get(chosen) ?? { id, path: `${companyId}/${transaction.id}/${id}-${safeFileName(file.name)}` };
+    tries.current.set(chosen, attempt);
+    const filePath = attempt.path;
 
     const { error: uploadError } = await supabase.storage
       .from("transaction-attachments")
@@ -339,29 +347,33 @@ export function TransactionOrganizerDialog({
         upsert: false,
       });
 
-    if (uploadError) {
+    // It arrived in an earlier try, and only the answer was lost.
+    if (uploadError && !/already exists/i.test(uploadError.message)) {
       return `O arquivo “${file.name}” não foi enviado. ${describeError(uploadError.message)}`;
     }
 
-    const { data, error: metadataError } = await supabase
-      .from("transaction_attachments")
-      .insert({
-        company_id: companyId,
-        transaction_id: transaction.id,
-        file_name: file.name,
-        file_path: filePath,
-        mime_type: mimeType,
-        file_size: file.size,
-      })
-      .select(ATTACHMENT_COLUMNS)
-      .single();
+    const row = {
+      id: attempt.id,
+      company_id: companyId,
+      transaction_id: transaction.id,
+      file_name: file.name,
+      file_path: filePath,
+      mime_type: mimeType,
+      file_size: file.size,
+    };
+    const made = await createOnce("transaction_attachments", [row], ATTACHMENT_COLUMNS);
 
-    if (metadataError) {
-      await supabase.storage.from("transaction-attachments").remove([filePath]);
-      return `O arquivo “${file.name}” não foi enviado. ${describeError(metadataError.message)}`;
+    if (!made.saved) {
+      // The file stays: the list may already have it.
+      if (made.unsure) return `Não foi possível confirmar o envio de “${file.name}”. Verifique sua internet e escolha o mesmo arquivo de novo: ele não é anexado duas vezes.`;
+      // One that had arrived in an earlier try may be the one of the list.
+      if (!uploadError) await supabase.storage.from("transaction-attachments").remove([filePath]);
+      return `O arquivo “${file.name}” não foi enviado. ${made.refused}`;
     }
 
-    setAttachments((current) => [data as TransactionAttachment, ...current]);
+    tries.current.delete(chosen);
+    const saved = made.row as unknown as TransactionAttachment;
+    setAttachments((current) => [saved, ...current.filter((item) => item.id !== saved.id)]);
     return "";
   }
 

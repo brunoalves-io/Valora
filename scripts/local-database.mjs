@@ -24,7 +24,7 @@ create function public.rls_auto_enable() returns void language sql as $$ select 
 
 const operators = {eq: '=', neq: '<>', gte: '>=', lt: '<', lte: '<='};
 const statuses = {'23505': 409, '23503': 409, '42501': 403};
-const paging = ['order', 'limit', 'offset'], controls = ['select', ...paging];
+const paging = ['order', 'limit', 'offset'], controls = ['select', 'columns', ...paging];
 const orders = {asc: 'asc', desc: 'desc', nullsfirst: 'nulls first', nullslast: 'nulls last'};
 
 /** `qaRequire` finds PGlite among the test tools, installed as docs/DESIGN_SYSTEM_PHASE1.md says. */
@@ -124,6 +124,7 @@ export async function createApi({db, as}, unknown) {
           if (filter === 'is.null') return `${column(key)} is null`;
           if (filter === 'not.is.null') return `${column(key)} is not null`;
           const [, operator, value] = filter.match(/^(\w+)\.([\s\S]*)$/);
+          if (operator === 'in') return `${column(key)} in (${value.slice(1, -1).split(',').map(item => bind(item, known[key]))})`;
           if (!operators[operator]) throw new Error(`Unexpected filter: ${filter}`);
           return `${column(key)} ${operators[operator]} ${bind(value, known[key])}`;
         }).join(' and ') || 'true';
@@ -144,9 +145,10 @@ export async function createApi({db, as}, unknown) {
           return {json: rows, headers: {'access-control-expose-headers': 'content-range', 'content-range': `${rows.length ? `${offset}-${Number(offset) + rows.length - 1}` : '*'}/${total}`}};
         }
 
-        const written = Object.keys(sent);
+        const sentRows = [sent].flat();
+        const written = [...new Set(sentRows.flatMap(Object.keys))];
         written.forEach(column);
-        const record = method !== 'DELETE' && bind([sent], 'json');
+        const record = method !== 'DELETE' && bind(sentRows, 'json');
         const source = `json_populate_recordset(null::public.${quote(name)}, ${record}) s`;
         const write = {
           POST: `insert into public.${quote(name)} as t (${written.map(quote)}) select ${written.map(key => `s.${quote(key)}`)} from ${source}`,

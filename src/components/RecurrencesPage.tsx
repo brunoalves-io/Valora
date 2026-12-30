@@ -29,6 +29,7 @@ import {
 } from "./ui";
 import { useCompany } from "../contexts/CompanyContext";
 import { classification, readLists, type Lists } from "../lib/classification";
+import { ALREADY_SAVED, useCreateOnce } from "../lib/createOnce";
 import { localDate, writtenDate } from "../lib/dates";
 import { parseMoney } from "../lib/money";
 import { readRows } from "../lib/readRows";
@@ -137,6 +138,8 @@ export function RecurrencesPage() {
   const [pendingDelete, setPendingDelete] = useState<RecurringRule | null>(null);
   const [syncing, setSyncing] = useState(false);
   const [error, setError] = useState("");
+  // Found, its entries are created as after any other.
+  const creating = useCreateOnce(() => syncForecast(), setError);
   // What the form refuses is said in it. The rest is said above the list, with the form open too.
   const [formError, setFormError] = useState("");
   // It changed elsewhere under the open form. Said until it is saved, whatever else is done or said meanwhile.
@@ -209,7 +212,8 @@ export function RecurrencesPage() {
       setStoppedAlerts((stoppedResult.data ?? []) as StoppedAlert[]);
     }
 
-    setLoaded(!firstError);
+    // Behind a refusal, what was there is still on the screen.
+    if (!firstError || !refused) setLoaded(!firstError);
     setLoading(false);
   }
 
@@ -305,6 +309,7 @@ export function RecurrencesPage() {
   }, [rules]);
 
   function resetForm() {
+    creating.restart();
     setForm({
       type: "expense",
       description: "",
@@ -438,26 +443,37 @@ export function RecurrencesPage() {
       partner_id: links.partner.id || null,
     };
 
-    const { data: rows, error: mutationError } = editing
-      ? await supabase
-          .from("recurring_rules")
-          .update({ ...payload, updated_at: new Date().toISOString() })
-          // Only while it is as the list shows it: what another computer changed since then is not undone.
-          .match({ id: editing.id, company_id: activeCompany.id, updated_at: editing.updated_at })
-          .select(RULE_COLUMNS)
-      : await supabase.from("recurring_rules").insert({ company_id: activeCompany.id, ...payload }).select(RULE_COLUMNS);
+    if (!editing) {
+      const made = await creating.create("recurring_rules", { company_id: activeCompany.id, ...payload }, RULE_COLUMNS);
+      if (!made.saved) {
+        refuse(made.refused);
+        // It may name something that is no longer there.
+        void load({ quiet: true, refused: true });
+        return;
+      }
+      saved.current = true;
+      showSaved(made.row as unknown as RecurringRule);
+      setSaving(false);
+      resetForm();
+      await syncForecast();
+      if (made.as === "other") setError(ALREADY_SAVED);
+      return;
+    }
+
+    const { data: rows, error: mutationError } = await supabase
+      .from("recurring_rules")
+      .update({ ...payload, updated_at: new Date().toISOString() })
+      // Only while it is as the list shows it: what another computer changed since then is not undone.
+      .match({ id: editing.id, company_id: activeCompany.id, updated_at: editing.updated_at })
+      .select(RULE_COLUMNS);
 
     if (mutationError) {
-      refuse(
-        editing
-          ? describeError(mutationError.message, "Não foi possível atualizar esta recorrência.")
-          : mutationError.message,
-      );
+      refuse(describeError(mutationError.message, "Não foi possível atualizar esta recorrência."));
       // It may be saved all the same, with only the answer lost, or name something that is no longer there.
       void load({ quiet: true, refused: true });
       return;
     }
-    if (editing && !rows?.length) {
+    if (!rows?.length) {
       const asItWas = { id: editing.id, updated_at: editing.updated_at };
       const unchanged = await findUse(activeCompany.id, [{ label: "rule", table: "recurring_rules", where: asItWas }]);
       if (unchanged || (await isOutside(activeCompany.id))) return refuse(NO_ACCESS);
@@ -469,7 +485,7 @@ export function RecurrencesPage() {
     }
 
     saved.current = true;
-    if (rows?.length) showSaved(rows[0] as RecurringRule);
+    showSaved(rows[0] as RecurringRule);
     setSaving(false);
     resetForm();
     await syncForecast();

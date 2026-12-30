@@ -16,6 +16,7 @@ import {
   SAVED_UNREAD,
 } from "./ui";
 import { useCompany } from "../contexts/CompanyContext";
+import { ALREADY_SAVED, useCreateOnce } from "../lib/createOnce";
 import { supabase } from "../lib/supabase";
 import {
   isSafeRulePattern,
@@ -44,6 +45,8 @@ type Props = {
   onClose: () => void;
   /** Something was saved: shows it in the list at once and reads the list again. Answers whether it could be read. */
   onChanged: (change: Change) => Promise<boolean>;
+  /** Said out of the window, which closed in the meantime. */
+  onNotice: (message: string) => void;
 };
 
 const modeLabels: Record<CategorizationRule["match_mode"], string> = {
@@ -62,6 +65,7 @@ export function CategorizationRulesDialog({
   initialDraft,
   onClose,
   onChanged,
+  onNotice,
 }: Props) {
   const { activeCompany } = useCompany();
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -74,6 +78,11 @@ export function CategorizationRulesDialog({
   /** Rules being paused or reactivated: the window waits for their answers. */
   const [toggling, setToggling] = useState(0);
   const [error, setError] = useState("");
+  const shown = useRef(open);
+  shown.current = open;
+  /** Closed, the window has nowhere to say it. */
+  const say = (message: string) => (shown.current ? setError : onNotice)(message);
+  const creating = useCreateOnce(() => onChanged((current) => current), say);
 
   const [form, setForm] = useState({
     pattern: "",
@@ -96,6 +105,7 @@ export function CategorizationRulesDialog({
   const categoryId = availableCategories.some((category) => category.id === form.category_id) ? form.category_id : "";
 
   useEffect(() => {
+    creating.restart();
     if (!open) return;
 
     const nextType = initialDraft?.transactionType ?? "expense";
@@ -133,6 +143,7 @@ export function CategorizationRulesDialog({
         (category.type === "expense" || category.type === "both"),
     );
 
+    creating.restart();
     setEditingId(null);
     setError("");
     clearRefused(patternField.current?.form);
@@ -194,31 +205,35 @@ export function CategorizationRulesDialog({
       updated_at: new Date().toISOString(),
     };
 
-    const mutation = editingId
-      ? supabase
+    const made = editingId
+      ? null
+      : await creating.create("bank_categorization_rules", { company_id: activeCompany.id, ...payload, priority: 100, active: true });
+    const { error: mutationError } = made
+      ? { error: made.saved ? null : { message: made.refused, code: made.unsure ? "unsure" : made.code } }
+      : await supabase
           .from("bank_categorization_rules")
           .update(payload)
           .eq("id", editingId)
-          .eq("company_id", activeCompany.id)
-      : supabase
-          .from("bank_categorization_rules")
-          .insert({ company_id: activeCompany.id, ...payload, priority: 100, active: true });
-
-    const { error: mutationError } = await mutation;
+          .eq("company_id", activeCompany.id);
 
     if (mutationError) {
       setError(
         mutationError.code === "23505"
           ? "Já existe uma regra com este padrão, tipo e forma de comparação."
-          : describeError(mutationError.message, "Não foi possível salvar esta regra."),
+          : mutationError.code === "unsure"
+            ? mutationError.message
+            : describeError(mutationError.message, "Não foi possível salvar esta regra."),
       );
       setSaving(false);
+      // It may be missing from the list, created since that was read.
+      if (made && mutationError.code === "23505") await onChanged((current) => current);
       return;
     }
 
     setSaving(false);
     if (openRuleId.current === editingId) resetForm();
     await showChange((current) => current.map((row) => (row.id === editingId ? { ...row, ...payload } : row)));
+    if (made?.saved && made.as === "other") say(ALREADY_SAVED);
   }
 
   async function toggleRule(rule: CategorizationRule) {

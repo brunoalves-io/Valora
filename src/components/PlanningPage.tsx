@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { useAfterRecurringSync } from "./RecurringSyncGate";
 import { useCompany } from "../contexts/CompanyContext";
+import { LEFT_SAVED, useCreateOnce } from "../lib/createOnce";
 import { startOfLocalDay } from "../lib/dates";
 import { getDeleteErrorMessage } from "../lib/deleteErrors";
 import { parseMoney } from "../lib/money";
@@ -161,6 +162,7 @@ export function PlanningPage() {
   const [openForm, setOpenForm] = useState<"budget" | "goal" | null>(null);
   const [editing, setEditing] = useState<{ id: string; label: string } | null>(null);
   useFormFocus(openForm && `${openForm} ${editing?.id ?? "new"}`);
+  const creating = useCreateOnce(() => load({ quiet: true }), setError);
   const [saved, setSaved] = useState("");
 
   const canConfigure = activeRole !== "viewer";
@@ -456,11 +458,38 @@ export function PlanningPage() {
     };
   }, [budgetRows]);
 
+  /** Saves over the one there is, or creates it: over it too when an earlier try had done that, with only the answer lost. */
+  async function saveOver(table: "financial_budgets" | "financial_goals", existing: string | undefined, payload: { company_id: string; [column: string]: unknown }) {
+    const update = (id: string) => supabase!.from(table).update(payload).eq("id", id).eq("company_id", payload.company_id).select("id");
+    if (existing) {
+      const result = await update(existing);
+      // The form stays open for the next one, which is not the one of a try without an answer.
+      if (result.data?.length) creating.restart(existing);
+      return result;
+    }
+    let made = await creating.create(table, payload);
+    if (made.saved && made.as === "other") {
+      const { row } = made;
+      const target = ["period_start", "scope", "category_id", "cost_center_id", "kind"];
+      if (target.every((column) => (row[column] ?? null) === (payload[column] ?? null))) return update(row.id);
+      // The earlier try was for something else, and it was saved: it stays, and this one is created beside it.
+      setError(LEFT_SAVED);
+      await load({ quiet: true });
+      made = await creating.create(table, payload);
+    }
+    if (made.saved) return { data: [{ id: made.row.id }], error: null };
+    if (made.code !== "23505") return { data: null, error: { message: made.refused } };
+    // Someone else created it since the page was read. In the list, the next press saves over it.
+    await load({ quiet: true });
+    return { data: null, error: { message: "Isto já tinha sido criado em outro lugar. A lista foi atualizada: confira o valor e, se quiser mesmo trocar, salve de novo." } };
+  }
+
   function budgetLabel(scope: BudgetScope, targetId: string) {
     return (scope === "category" ? categoryMap : costCenterMap).get(targetId) ?? "destino selecionado";
   }
 
   function closeForm() {
+    creating.restart();
     setOpenForm(null);
     setEditing(null);
     setError("");
@@ -533,14 +562,7 @@ export function PlanningPage() {
       updated_at: new Date().toISOString(),
     };
 
-    const result = existing
-      ? await supabase
-          .from("financial_budgets")
-          .update(payload)
-          .eq("id", existing.id)
-          .eq("company_id", activeCompany.id)
-          .select("id")
-      : await supabase.from("financial_budgets").insert(payload).select("id");
+    const result = await saveOver("financial_budgets", existing?.id, payload);
 
     if (result.error) {
       setFormError(result.error.message);
@@ -567,7 +589,7 @@ export function PlanningPage() {
       const created = existing ? undefined : result.data?.[0];
       setBudgets((current) =>
         created
-          ? [...current, { ...payload, id: created.id }]
+          ? [...current.filter(({ id }) => id !== created.id), { ...payload, id: created.id }]
           : current.map((row) => (row.id === existing?.id ? { ...row, ...payload } : row)),
       );
       setBudgetForm({
@@ -614,14 +636,7 @@ export function PlanningPage() {
       updated_at: new Date().toISOString(),
     };
 
-    const result = existing
-      ? await supabase
-          .from("financial_goals")
-          .update(payload)
-          .eq("id", existing.id)
-          .eq("company_id", activeCompany.id)
-          .select("id")
-      : await supabase.from("financial_goals").insert(payload).select("id");
+    const result = await saveOver("financial_goals", existing?.id, payload);
 
     if (result.error) {
       setFormError(result.error.message);
@@ -641,7 +656,7 @@ export function PlanningPage() {
       setGoals((current) =>
         created
           ? // Where the next reading puts it, so that no row moves then.
-            [...current, { ...payload, id: created.id }].sort((a, b) => a.kind.localeCompare(b.kind))
+            [...current.filter(({ id }) => id !== created.id), { ...payload, id: created.id }].sort((a, b) => a.kind.localeCompare(b.kind))
           : current.map((row) => (row.id === existing?.id ? { ...row, ...payload } : row)),
       );
       setGoalForm({ kind: goalForm.kind, amount: "" });

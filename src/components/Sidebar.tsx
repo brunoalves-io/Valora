@@ -1,6 +1,7 @@
 // TSX · Sidebar.tsx · company, module search, navigation and account · React
 import { useEffect, useRef, useState } from "react";
 import valoraLogo from "../assets/valora-logo.svg";
+import type { CompanyTries } from "../contexts/CompanyContext";
 import { InterfaceIcon, type InterfaceIconName } from "./InterfaceIcon";
 import { StatusIcon } from "./StatusIcon";
 import { plural } from "./ui/text";
@@ -98,7 +99,8 @@ type SidebarProps<Page extends string> = {
   onHelp: () => void;
   onSignOut: () => void;
   onSelectCompany: (companyId: string) => void;
-  onCreateCompany: (name: string) => Promise<void>;
+  onCreateCompany: (name: string, tries: { current: CompanyTries | null }) => Promise<void>;
+  onRereadCompanies: () => void;
 };
 
 export function Sidebar<Page extends string>({
@@ -121,6 +123,7 @@ export function Sidebar<Page extends string>({
   onSignOut,
   onSelectCompany,
   onCreateCompany,
+  onRereadCompanies,
 }: SidebarProps<Page>) {
   const [closedGroups, setClosedGroups] = useState<string[]>(() => readPreference(CLOSED_GROUPS_KEY, []));
   const activeGroup = sections.find((section) => section.items.some((item) => item.page === page))?.label;
@@ -188,6 +191,7 @@ export function Sidebar<Page extends string>({
         activeRole={activeRole}
         onSelect={onSelectCompany}
         onCreate={onCreateCompany}
+        onReread={onRereadCompanies}
         onSettings={() => onNavigate(settingsPage)}
       />
 
@@ -285,13 +289,15 @@ function CompanySwitcher({
   activeRole,
   onSelect,
   onCreate,
+  onReread,
   onSettings,
 }: {
   companies: Array<{ company: SidebarCompany; role: CompanyRole }>;
   activeCompany: SidebarCompany | null;
   activeRole: CompanyRole | null;
   onSelect: (companyId: string) => void;
-  onCreate: (name: string) => Promise<void>;
+  onCreate: (name: string, tries: { current: CompanyTries | null }) => Promise<void>;
+  onReread: () => void;
   onSettings: () => void;
 }) {
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -305,7 +311,19 @@ function CompanySwitcher({
   const [saving, setSaving] = useState(false);
   const asked = useRef(false);
 
+  const tries = useRef<CompanyTries | null>(null);
+
+  /** Left without an answer, it may have been created: the list says so, and the next one is another. */
+  function forget() {
+    const tried = tries.current?.names.length;
+    tries.current = null;
+    if (!tried) return;
+    setName("");
+    onReread();
+  }
+
   function close() {
+    forget();
     setOpen(false);
     setCreating(false);
     setError("");
@@ -329,6 +347,7 @@ function CompanySwitcher({
   /** Giving up on a new company returns the focus to the trigger: left nowhere, nothing else closes the menu. */
   function stopCreating() {
     if (asked.current) return;
+    forget();
     triggerRef.current?.focus();
     setCreating(false);
     setError("");
@@ -347,7 +366,7 @@ function CompanySwitcher({
     setSaving(true);
 
     try {
-      await onCreate(cleanName);
+      await onCreate(cleanName, tries);
       setName("");
       close();
     } catch (createError) {
@@ -369,6 +388,8 @@ function CompanySwitcher({
         // What is being created is still on its way: the menu stays, to show how it ended.
         if (asked.current) return;
         const next = event.relatedTarget as Node | null;
+        // The window lost the focus, not the field: someone who went to check the internet comes back to what was typed.
+        if (!next && event.currentTarget.contains(document.activeElement)) return;
         if (!next || !event.currentTarget.contains(next)) close();
       }}
       onKeyDown={(event) => {

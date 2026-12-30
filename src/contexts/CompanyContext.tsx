@@ -7,6 +7,8 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { describeError } from "../components/ui/text";
+import { NO_ANSWER } from "../lib/settlements";
 import { supabase } from "../lib/supabase";
 import { useAuth } from "./AuthContext";
 
@@ -23,6 +25,9 @@ export type CompanyMembership = {
   company: Company;
 };
 
+/** What a form that creates companies remembers while it is open: the ones there were, and the names it already tried. */
+export type CompanyTries = { seen: string[]; names: string[] };
+
 type CompanyContextValue = {
   /** `null` until they are read: still loading or, once `loading` is over, the reading failed. */
   companies: CompanyMembership[] | null;
@@ -30,7 +35,8 @@ type CompanyContextValue = {
   activeRole: CompanyMembership["role"] | null;
   loading: boolean;
   refreshCompanies: () => Promise<void>;
-  createCompany: (name: string) => Promise<string>;
+  /** `tries` belongs to the form: it is emptied when the form closes. */
+  createCompany: (name: string, tries?: { current: CompanyTries | null }) => Promise<string>;
   selectCompany: (companyId: string) => void;
 };
 
@@ -101,7 +107,8 @@ export function CompanyProvider({ children }: { children: ReactNode }) {
   }, [activeCompanyId, user?.id]);
 
   useEffect(() => {
-    void refreshCompanies();
+    // Without an answer, `companies` stays as it was, and the opening screen offers to try again.
+    void refreshCompanies().catch(() => undefined);
   }, [refreshCompanies]);
 
   const activeMembership =
@@ -114,22 +121,53 @@ export function CompanyProvider({ children }: { children: ReactNode }) {
       activeRole: activeMembership?.role ?? null,
       loading,
       refreshCompanies,
-      async createCompany(name) {
+      async createCompany(name, tries = { current: null }) {
         if (!supabase) throw new Error("Supabase não configurado.");
         const cleanName = name.trim();
         if (cleanName.length < 2) throw new Error("Informe um nome válido para a empresa.");
 
-        const { data, error } = await supabase.rpc("create_company_with_owner", {
-          company_name: cleanName,
-        });
-        if (error) throw error;
+        const client = supabase;
+        const known = (tries.current ??= { seen: (companies ?? []).map(({ company }) => company.id), names: [] });
+        /** The one that an earlier try created without an answer: out of the list, with a name that was asked for here. */
+        const findCreated = async () => {
+          const { data: owned, error: ownedError } = await client
+            .from("companies")
+            .select("id, name, slug, created_at, logo_url")
+            .eq("created_by", user?.id ?? "")
+            .retry(false) // offline, it says so at once
+            .overrideTypes<Company[], { merge: false }>();
+          if (ownedError) throw new Error(known.names.length ? NO_ANSWER : describeError(ownedError.message));
+          const others = owned.filter(({ id }) => !known.seen.includes(id));
+          const found = others.find((company) => company.name === cleanName) ?? others.find((company) => known.names.includes(company.name));
+          if (!found || found.name === cleanName) return found;
+          const { error: nameError } = await client.from("companies").update({ name: cleanName }).eq("id", found.id);
+          if (nameError) throw new Error(nameError.code ? nameError.message : NO_ANSWER);
+          return { ...found, name: cleanName };
+        };
 
-        const companyId = String(data);
-        // Not in the list until it is read again: without this the company choice shows up for an instant.
+        let created = await findCreated();
+        if (!created) {
+          known.names.push(cleanName);
+          const { data, error } = await client.rpc("create_company_with_owner", { company_name: cleanName });
+          if (error?.code) {
+            // Not created by this try. An earlier one with this name is still there.
+            known.names.pop();
+            throw error;
+          }
+          created = error
+            ? await findCreated()
+            : { id: String(data), name: cleanName, slug: "", created_at: new Date().toISOString(), logo_url: null };
+          if (!created) throw new Error(NO_ANSWER);
+        }
+        const { id: companyId } = created;
+        tries.current = null;
+        // It exists, even if the list cannot be read now: out of it, it would be created again.
+        const membership: CompanyMembership = { role: "owner", company: created };
+        setCompanies((current) => [...(current ?? []).filter(({ company }) => company.id !== companyId), membership]);
         setLoading(true);
         setActiveCompanyId(companyId);
         localStorage.setItem(STORAGE_KEY, companyId);
-        await refreshCompanies();
+        await refreshCompanies().catch(() => undefined);
         return companyId;
       },
       selectCompany(companyId) {
@@ -137,7 +175,7 @@ export function CompanyProvider({ children }: { children: ReactNode }) {
         localStorage.setItem(STORAGE_KEY, companyId);
       },
     }),
-    [activeMembership, companies, loading, refreshCompanies],
+    [activeMembership, companies, loading, refreshCompanies, user?.id],
   );
 
   return <CompanyContext.Provider value={value}>{children}</CompanyContext.Provider>;

@@ -226,7 +226,7 @@ function Workspace() {
   const helpShown = useRef(false);
   helpShown.current = helpOpen;
   const [online, setOnline] = useState(() => navigator.onLine);
-  const { companies, activeCompany, activeRole, selectCompany, createCompany } = useCompany();
+  const { companies, activeCompany, activeRole, selectCompany, createCompany, refreshCompanies } = useCompany();
   const { user, signOut } = useAuth();
 
   const companyId = activeCompany?.id;
@@ -385,8 +385,9 @@ function Workspace() {
           selectCompany(companyId);
           navigate("dashboard");
         }}
-        onCreateCompany={async (name) => {
-          await createCompany(name);
+        onRereadCompanies={() => void refreshCompanies().catch(() => undefined)}
+        onCreateCompany={async (name, tries) => {
+          await createCompany(name, tries);
           navigate("settings");
         }}
       />

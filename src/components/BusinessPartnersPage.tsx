@@ -22,6 +22,7 @@ import {
   goToForm,
 } from "./ui";
 import { useCompany } from "../contexts/CompanyContext";
+import { ALREADY_SAVED, useCreateOnce } from "../lib/createOnce";
 import { activeFirst } from "../lib/listOrder";
 import { readRows } from "../lib/readRows";
 import { findUse, whyUnsaved } from "../lib/recordUses";
@@ -70,6 +71,7 @@ export function BusinessPartnersPage({ view }: { view: ViewKind }) {
   const [pendingDelete, setPendingDelete] = useState<Partner | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const creating = useCreateOnce(() => load({ quiet: true }), setError);
   // What the form refuses is said in it. The rest is said above the list, with the form open too.
   const [formError, setFormError] = useState("");
   const [form, setForm] = useState({
@@ -202,6 +204,7 @@ export function BusinessPartnersPage({ view }: { view: ViewKind }) {
   }, [transactions]);
 
   function resetForm() {
+    creating.restart();
     setForm({
       name: "",
       kind: view,
@@ -298,21 +301,28 @@ export function BusinessPartnersPage({ view }: { view: ViewKind }) {
       notes: form.notes.trim() || null,
     };
 
-    const mutation = editingId
-      ? supabase
-          .from("business_partners")
-          .update({ ...payload, updated_at: new Date().toISOString() })
-          .eq("id", editingId)
-          .eq("company_id", activeCompany.id)
-          .select("id")
-      : supabase.from("business_partners").insert({
-          company_id: activeCompany.id,
-          ...payload,
-        });
+    if (!editingId) {
+      const made = await creating.create("business_partners", { company_id: activeCompany.id, ...payload });
+      setSaving(false);
+      if (!made.saved) {
+        return setFormError(made.code === "23505" ? "Já existe um cadastro com este CPF ou CNPJ, em Clientes ou em Fornecedores." : made.refused);
+      }
+      saved.current = true;
+      resetForm();
+      // It is not in the list yet: on the screen, it would seem not to have been saved.
+      await load();
+      if (made.as === "other") setError(ALREADY_SAVED);
+      return;
+    }
 
-    const { data: updated, error: mutationError } = await mutation;
+    const { data: updated, error: mutationError } = await supabase
+      .from("business_partners")
+      .update({ ...payload, updated_at: new Date().toISOString() })
+      .eq("id", editingId)
+      .eq("company_id", activeCompany.id)
+      .select("id");
 
-    if (editingId && updated?.length === 0) {
+    if (updated?.length === 0) {
       setFormError(await whyUnsaved(activeCompany.id, "business_partners", editingId));
       setSaving(false);
       await load({ quiet: true });
@@ -320,11 +330,7 @@ export function BusinessPartnersPage({ view }: { view: ViewKind }) {
     }
 
     if (mutationError) {
-      setFormError(
-        editingId
-          ? describeError(mutationError.message, `Não foi possível atualizar este ${singular}.`)
-          : mutationError.message,
-      );
+      setFormError(describeError(mutationError.message, `Não foi possível atualizar este ${singular}.`));
       setSaving(false);
       return;
     }
@@ -335,9 +341,8 @@ export function BusinessPartnersPage({ view }: { view: ViewKind }) {
     setSaving(false);
     resetForm();
     // The recurrences that this relation was holding back go on from here.
-    if (editingId && relationChanged && form.kind === "both") void syncRecurrences();
-    // One just created is not in the list yet: on the screen, it would seem not to have been saved.
-    await load({ quiet: Boolean(editingId) });
+    if (relationChanged && form.kind === "both") void syncRecurrences();
+    await load({ quiet: true });
   }
 
   function requestDeletePartner(partner: Partner) {

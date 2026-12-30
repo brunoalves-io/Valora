@@ -763,7 +763,8 @@ try {
   await save.click();
   await said('já ficou com a baixa; falta só conciliar');
   broken = () => undefined;
-  assert.match(await does('ALUGUEL NOVO LOJA').locator('option:checked').textContent(), /^Vincular a Aluguel novo \(pagamento parcial\)/);
+  // Its name comes with the list, which is read again behind the message.
+  await does('ALUGUEL NOVO LOJA').locator('option:checked', {hasText: /^Vincular a Aluguel novo \(pagamento parcial\)/}).waitFor({state: 'attached'});
   await save.click();
   await said('1 movimentação conciliada.');
   assert.deepEqual((await entries('Aluguel novo'))[0].slice(1, 3), [450, 'pending']);

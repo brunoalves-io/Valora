@@ -18,6 +18,7 @@ import {
   goToForm,
 } from "./ui";
 import { useCompany } from "../contexts/CompanyContext";
+import { ALREADY_SAVED, useCreateOnce } from "../lib/createOnce";
 import { findUse, whyUnsaved } from "../lib/recordUses";
 import { supabase } from "../lib/supabase";
 import { getDeleteErrorMessage } from "../lib/deleteErrors";
@@ -98,6 +99,7 @@ export function CategoriesPage() {
   const [pendingDelete, setPendingDelete] = useState<Category | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const creating = useCreateOnce(() => load({ quiet: true }), setError);
   // What the form refuses is said in it. The rest is said above the list, with the form open too.
   const [formError, setFormError] = useState("");
   const [form, setForm] = useState({
@@ -166,6 +168,7 @@ export function CategoriesPage() {
   );
 
   function resetForm() {
+    creating.restart();
     setForm({ name: "", type: "expense", parent_id: "", dre_group: "operating_expense" });
     setEditingId(null);
     setShowForm(false);
@@ -249,18 +252,32 @@ export function CategoriesPage() {
       parent_id: parentId || null,
       dre_group: form.dre_group,
     };
-    const mutation = editingId
-      ? supabase
-          .from("categories")
-          .update(payload)
-          .eq("id", editingId)
-          .eq("company_id", activeCompany.id)
-          .select("id")
-      : supabase.from("categories").insert({ company_id: activeCompany.id, ...payload });
+    const why = ({ message, code }: { message: string; code: string }, unknown: string) =>
+      message.toLowerCase().includes("dre_group")
+        ? "Aplique a migration 20261029_014_professional_dre.sql no Supabase antes de salvar a classificação DRE."
+        : code === "23505"
+          ? "Já existe uma categoria com este nome e tipo."
+          : describeError(message, unknown);
 
-    const { data: updated, error: mutationError } = await mutation;
+    if (!editingId) {
+      const made = await creating.create("categories", { company_id: activeCompany.id, ...payload });
+      setSaving(false);
+      if (!made.saved) return setFormError(why({ message: made.refused, code: made.code }, made.refused));
+      resetForm();
+      // It is not in the list yet: on the screen, it would seem not to have been saved.
+      await load({ saved: true });
+      if (made.as === "other") setError(ALREADY_SAVED);
+      return;
+    }
 
-    if (editingId && updated?.length === 0) {
+    const { data: updated, error: mutationError } = await supabase
+      .from("categories")
+      .update(payload)
+      .eq("id", editingId)
+      .eq("company_id", activeCompany.id)
+      .select("id");
+
+    if (updated?.length === 0) {
       setFormError(await whyUnsaved(activeCompany.id, "categories", editingId));
       setSaving(false);
       await load({ quiet: true });
@@ -268,17 +285,7 @@ export function CategoriesPage() {
     }
 
     if (mutationError) {
-      const missingDreField =
-        mutationError.message.toLowerCase().includes("dre_group");
-      setFormError(
-        missingDreField
-          ? "Aplique a migration 20261029_014_professional_dre.sql no Supabase antes de salvar a classificação DRE."
-          : mutationError.code === "23505"
-            ? "Já existe uma categoria com este nome e tipo."
-            : editingId
-              ? describeError(mutationError.message, "Não foi possível atualizar esta categoria.")
-              : mutationError.message,
-      );
+      setFormError(why(mutationError, "Não foi possível atualizar esta categoria."));
       setSaving(false);
       return;
     }
@@ -287,8 +294,7 @@ export function CategoriesPage() {
     setCategories((current) => current.map((row) => (row.id === editingId ? { ...row, ...payload } : row)));
     setSaving(false);
     resetForm();
-    // One just created is not in the list yet: on the screen, it would seem not to have been saved.
-    await load({ quiet: Boolean(editingId), saved: true });
+    await load({ quiet: true, saved: true });
   }
 
   function requestDeleteCategory(category: Category) {

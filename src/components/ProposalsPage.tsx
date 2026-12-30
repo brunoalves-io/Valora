@@ -27,6 +27,7 @@ import {
 } from "./ui";
 import { dropSecondClick, NOTICED } from "./ui/dropSecondClick";
 import { useCompany } from "../contexts/CompanyContext";
+import { createOnce, NO_ANSWER } from "../lib/createOnce";
 import { localDate, localDateIn } from "../lib/dates";
 import { inCents, itemsInCents, parseMoney } from "../lib/money";
 import { readRows } from "../lib/readRows";
@@ -194,8 +195,9 @@ export function ProposalsPage() {
   const knownItems = useRef(new Map<string, string>());
   // Its items are read first. By the time they arrive the form may have been opened or closed again.
   const openings = useRef(0);
-  // The new one of this form, when it was saved only in part and could not be removed: saving again starts by that.
-  const leftover = useRef("");
+  // The new one of this form, when it was saved only in part and could not be removed: saving again starts by that. Not
+  // `sure`, there was no answer to something: it may not be there, or be there complete.
+  const leftover = useRef<{ id: string; sure: boolean } | null>(null);
 
   /**
    * `quiet` keeps what is on the screen, messages included, while it is read again; `saved` when that follows a change, and
@@ -359,7 +361,32 @@ export function ProposalsPage() {
     });
   }
 
+  /** Left in part, or without knowing whether it was saved: the person has to know that it is in the list. */
+  function leaveLeftover(opening?: string) {
+    if (opened.current?.inPart) {
+      // Its items are saved one by one, and the total follows them: the list on the screen may be from before that.
+      const again = opened.current.proposal.id === opening;
+      void load({ quiet: true }).then(() => {
+        if (!again) setError("Parte da alteração da proposta pode já ter sido salva. Confira como ela está na lista.");
+      });
+    }
+    const left = leftover.current;
+    leftover.current = null;
+    if (!supabase || !activeCompany || !left || left.id === opening) return;
+    const look = supabase.from("proposals").select("id").match({ id: left.id, company_id: activeCompany.id }).retry(false);
+    void Promise.all([look, load({ quiet: true })]).then(([{ data, error: lookError }]) => {
+      if (left.sure && (data?.length || lookError)) {
+        setError("A proposta que você tentou salvar ficou incompleta na lista. Edite para terminar, ou exclua.");
+      } else if (data?.length) {
+        setError("A proposta que você tentou salvar já está na lista, mas pode estar incompleta. Confira os itens, o desconto e o total dela antes de fazer outra.");
+      } else if (lookError) {
+        setError("A proposta que você tentou salvar pode ter ficado incompleta na lista. Confira antes de fazer outra.");
+      }
+    });
+  }
+
   function resetProposalForm() {
+    leaveLeftover();
     openings.current += 1;
     setForm({
       customer_id: activeCustomers[0]?.id ?? "",
@@ -377,9 +404,16 @@ export function ProposalsPage() {
     setFormError("");
   }
 
+  /** It was deleted, or became a bill: nothing of it is left to save. */
+  function closeFormOf(proposal: Proposal) {
+    if (opened.current?.proposal.id !== proposal.id) return;
+    opened.current = null;
+    resetProposalForm();
+  }
+
   function openNewProposal() {
     openings.current += 1;
-    leftover.current = "";
+    leaveLeftover();
     setEditingId(null);
     opened.current = null;
     setForm({
@@ -433,6 +467,7 @@ export function ProposalsPage() {
         }))
       : [{ description: "", quantity: "1", unit_price: "" }];
 
+    leaveLeftover(proposal.id);
     setEditingId(proposal.id);
     knownItems.current = new Map(loadedItems.map((item) => [item.id, contentOf(item)]));
     opened.current = { proposal, as: JSON.stringify([savedForm, savedItems]) };
@@ -566,27 +601,24 @@ export function ProposalsPage() {
       }
 
       if (newItems.length > 0) {
-        const { data: added, error: newItemsError } = await supabase
-          .from("proposal_items")
-          .insert(
-            newItems.map((item, index) => ({
-              company_id: activeCompany.id,
-              proposal_id: editingId,
-              description: item.description,
-              quantity: item.quantity,
-              unit_price: item.unit_price,
-              sort_order: existingItems.length + index,
-            })),
-          )
-          .select("id");
+        const addedIds = newItems.map(() => crypto.randomUUID() as string);
+        const made = await createOnce(
+          "proposal_items",
+          newItems.map((item, index) => ({
+            id: addedIds[index],
+            company_id: activeCompany.id,
+            proposal_id: editingId,
+            description: item.description,
+            quantity: item.quantity,
+            unit_price: item.unit_price,
+            sort_order: existingItems.length + index,
+          })),
+        );
 
-        if (newItemsError) {
-          return refuse(describeError(newItemsError.message, "Não foi possível adicionar os novos itens à proposta."));
-        }
-
-        // They are saved: with a refusal from here on, saving again does not add them twice.
-        const addedIds = added.map(({ id }) => id as string);
-        addedIds.forEach((id, index) => knownItems.current.set(id, contentOf(newItems[index])));
+        // They are saved, or may be: with a refusal from here on, saving again does not add them twice. The ones that nobody
+        // knows about are known by their ids, and give way to the new ones.
+        if (made.saved || made.unsure) addedIds.forEach((id, index) => knownItems.current.set(id, contentOf(newItems[index])));
+        if (!made.saved) return refuse(made.refused);
         const newOnes = items.filter((item) => !item.id);
         setItems(items.map((item) => (item.id ? item : { ...item, id: addedIds[newOnes.indexOf(item)] })));
       }
@@ -621,14 +653,16 @@ export function ProposalsPage() {
       setProposals((current) => current.map((row) => (row.id === editingId ? { ...row, ...change } : row)));
     } else {
       /** Takes out one that was saved only in part, while nobody made anything of it: from the list it can be sent. */
-      const removePart = async (id: string, message = "") => {
+      const removePart = async ({ id, sure }: { id: string; sure: boolean }, message = "") => {
         const { error: removeError } = await supabase!
           .from("proposals")
           .delete()
           .match({ id, company_id: activeCompany.id, status: "draft" });
 
-        leftover.current = removeError ? id : "";
-        if (removeError) {
+        leftover.current = removeError ? { id, sure } : null;
+        if (removeError && !sure) {
+          refuse(removeError.code ? describeError(removeError.message) : NO_ANSWER);
+        } else if (removeError) {
           refuse(
             `${describeError(message || removeError.message)} A proposta ficou incompleta na lista: salve de novo para terminar, ou exclua a que ficou.`,
           );
@@ -638,24 +672,18 @@ export function ProposalsPage() {
 
       if (leftover.current && !(await removePart(leftover.current))) return;
 
-      const { data: proposalData, error: proposalError } = await supabase
-        .from("proposals")
-        .insert({
-          ...saved,
-          company_id: activeCompany.id,
-          proposal_number: null,
-          discount: 0,
-          subtotal: 0,
-          total: 0,
-        })
-        .select("id")
-        .single();
+      const proposalId = crypto.randomUUID() as string;
+      const made = await createOnce("proposals", [
+        { ...saved, id: proposalId, company_id: activeCompany.id, discount: 0, subtotal: 0, total: 0 },
+      ]);
 
-      if (proposalError || !proposalData) {
-        return refuse(proposalError?.message || NOT_CREATED);
+      if (!made.saved) {
+        // It may be there, without its items.
+        if (made.unsure) leftover.current = { id: proposalId, sure: false };
+        // Its number is the next one: another computer can have taken it at the same moment.
+        return refuse(made.code === "23505" ? "Outra proposta foi criada no mesmo instante, e esta não foi salva. Salve de novo." : made.refused);
       }
 
-      const proposalId = proposalData.id as string;
       const { error: itemsError } = await supabase.from("proposal_items").insert(
         normalizedItems.map((item, index) => ({
           company_id: activeCompany.id,
@@ -667,7 +695,7 @@ export function ProposalsPage() {
         })),
       );
 
-      if (itemsError) return void removePart(proposalId, itemsError.message || NOT_CREATED);
+      if (itemsError) return void removePart({ id: proposalId, sure: Boolean(itemsError.code) }, itemsError.message || NOT_CREATED);
 
       if (discount > 0) {
         const { error: discountError } = await supabase
@@ -675,11 +703,12 @@ export function ProposalsPage() {
           .update({ ...amounts, updated_at: new Date().toISOString() })
           .eq("id", proposalId);
 
-        if (discountError) return void removePart(proposalId, discountError.message || NOT_CREATED);
+        if (discountError) return void removePart({ id: proposalId, sure: Boolean(discountError.code) }, discountError.message || NOT_CREATED);
       }
     }
 
     setSaving(false);
+    opened.current = null;
     resetProposalForm();
     await load({ quiet: Boolean(editingId), saved: true });
   }
@@ -745,7 +774,7 @@ export function ProposalsPage() {
     setProposals((current) => current.filter((row) => row.id !== proposal.id));
     setDeletingId(null);
     setPendingDelete(null);
-    if (opened.current?.proposal.id === proposal.id) resetProposalForm();
+    closeFormOf(proposal);
     await load({ quiet: true, saved: true });
   }
 
@@ -769,7 +798,7 @@ export function ProposalsPage() {
 
     showAnswer(rpcError);
     if (rpcError) return;
-    if (opened.current?.proposal.id === proposal.id) resetProposalForm();
+    closeFormOf(proposal);
     showSaved(proposal, { converted_transaction_id: transactionId });
   }
 

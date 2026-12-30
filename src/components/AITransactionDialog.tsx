@@ -3,6 +3,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { DateInput } from "./DateInput";
 import { Badge, Dialog, Flow, Notice, refuseField, Segmented, type BadgeTone } from "./ui";
 import { inCents, parseMoney } from "../lib/money";
+import { ALREADY_SAVED, isSame, LEFT_UNSURE, useCreateOnce, type NewRow, type Row } from "../lib/createOnce";
+import { settledNow } from "../lib/dates";
 import { supabase } from "../lib/supabase";
 
 type Account = { id: string; name: string };
@@ -42,7 +44,10 @@ type Props = {
   partners: Partner[];
   tags: TransactionTag[];
   onClose: () => void;
-  onCreated: (id: string) => void | Promise<void>;
+  /** With an empty id, only reads the list again. */
+  onCreated: (id: string) => Promise<void>;
+  /** Something to say above the list, with this window already closed. */
+  onNotice: (message: string) => void;
 };
 
 const examples = [
@@ -99,6 +104,8 @@ function friendlyError(message: string) {
   return message;
 }
 
+const UNTAGGED = "O lançamento foi criado, mas nem todas as tags foram salvas. Confira em “Tags e anexos”, no menu do lançamento.";
+
 export function AITransactionDialog({
   open,
   companyId,
@@ -110,6 +117,7 @@ export function AITransactionDialog({
   tags,
   onClose,
   onCreated,
+  onNotice,
 }: Props) {
   const [text, setText] = useState("");
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -122,9 +130,33 @@ export function AITransactionDialog({
   // The answer to what was asked before the window was closed is not for what is in it now.
   const latestAsk = useRef(0);
   const working = analyzing || saving;
+  /** The tags go after the entry, which can turn out to be the one of an earlier try: each one with the tags it had. */
+  const tries = useRef<Array<{ sent: NewRow; tagIds: string[] }>>([]);
+  const earlierTags = (row: Row) => tries.current.find(({ sent }) => sent.id === row.id && isSame(sent, row))?.tagIds ?? [];
+  const leftUntagged = useRef(false);
+  const creating = useCreateOnce(
+    async (row) => {
+      leftUntagged.current = !(await addTags(row, earlierTags(row)));
+      await onCreated("");
+    },
+    (message) => {
+      const tagged = tries.current.some(({ tagIds }) => tagIds.length > 0);
+      const about = message === LEFT_UNSURE ? (tagged ? " Se ele estiver lá, confira também as tags." : "") : leftUntagged.current ? ` ${UNTAGGED}` : "";
+      onNotice(message + about);
+    },
+  );
+
+  /** Whether all of them were saved. One that is there already came with an earlier try. */
+  async function addTags(row: Row, tagIds: string[]) {
+    const links = await Promise.all(
+      tagIds.map((tag_id) => supabase!.from("transaction_tag_links").insert({ company_id: companyId, transaction_id: row.id, tag_id })),
+    );
+    return links.every(({ error: linkError }) => !linkError || linkError.code === "23505");
+  }
 
   useEffect(() => {
     latestAsk.current += 1;
+    creating.restart();
     if (!open) return;
     setText("");
     setDraft(null);
@@ -274,33 +306,40 @@ export function AITransactionDialog({
     setSaving(true);
     setError("");
 
-    const { data: createdId, error: createError } = await supabase.rpc(
-      "create_transaction_with_tags",
-      {
-        p_company_id: companyId,
-        p_type: draft.type,
-        p_description: draft.description.trim(),
-        p_amount: amount,
-        p_due_date: draft.due_date,
-        p_status: draft.status,
-        p_account_id: accountId || null,
-        p_category_id: categoryId || null,
-        p_cost_center_id: costCenterId || null,
-        p_partner_id: partnerId || null,
-        p_tag_ids: draft.tag_ids.filter((id) => offered(tags, id)),
-      },
-    );
+    const tagIds = [...new Set(draft.tag_ids.filter((id) => offered(tags, id)))];
+    const entry = {
+      company_id: companyId,
+      type: draft.type,
+      description: draft.description.trim(),
+      amount,
+      due_date: draft.due_date,
+      status: draft.status,
+      paid_at: draft.status === "paid" ? settledNow() : null,
+      account_id: accountId || null,
+      category_id: categoryId || null,
+      cost_center_id: costCenterId || null,
+      partner_id: partnerId || null,
+    };
+    const made = await creating.create("transactions", (id) => {
+      tries.current.push({ sent: { ...entry, id }, tagIds });
+      return [{ ...entry, id }];
+    });
 
-    if (createError) {
-      setError(friendlyError(createError.message));
+    if (!made.saved) {
+      setError(friendlyError(made.refused));
       setSaving(false);
       return;
     }
 
-    // Until the window closes, there is nothing to press again: it would be created twice.
-    await onCreated(createdId as string);
+    const tagged = await addTags(made.row, made.as === "other" ? earlierTags(made.row) : tagIds);
+    tries.current = [];
+
+    // Until the window closes, there is nothing to press again.
+    await onCreated(made.row.id);
     setSaving(false);
     onClose();
+    const notices = [made.as === "other" && ALREADY_SAVED, !tagged && UNTAGGED].filter(Boolean);
+    if (notices.length) onNotice(notices.join(" "));
   }
 
   const confidence = draft ? confidenceCopy[draft.confidence] ?? confidenceCopy.medium : null;
