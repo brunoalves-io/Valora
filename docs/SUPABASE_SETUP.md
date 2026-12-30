@@ -116,6 +116,10 @@ Everyone in the company reads the first two lines; invitations and the audit are
 one of its line, and so does the screen. The `open-finance` Edge Function asks `can_admin_company` too, and is published
 apart from the migrations.
 
+Among those who manage the team, only `owner` gives, changes or takes the role `admin`. This includes an invitation that is
+waiting: an administrator does not change or cancel the one of another administrator, nor invites that e-mail again with a
+lower role.
+
 `node scripts/verify-permissions.mjs` tries changes of each line as each role, on the real migrations.
 
 ## Not included in this phase

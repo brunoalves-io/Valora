@@ -204,6 +204,62 @@ try {
   assert.deepEqual(await query('select 1 from transaction_attachments'), []);
   passed('Membro: a parte de uma conta leva as tags, e excluir uma conta ou um lançamento desfaz os vínculos');
 
+  // The invitations. Before the file, an administrator invites again who the leader wants as administrator, and cancels it.
+  const invitations = '20261230210000_admin_invitations.sql', guest = 'convite@example.invalid';
+  const invite = async (role, as, email = guest) => (await act(role, 'select invite_company_member($1, $2, $3) as id', [company, email, as]))[0].id;
+  const cancel = (role, id) => act(role, 'select cancel_company_invitation($1)', [id]);
+  const waiting = () => query('select id, role, status, invited_by from team_invitations where lower(trim(email)) = $1 order by created_at', [guest]);
+  // In the order they were written: two of them can have the same time.
+  const told = async () => (await query(`select action, changes ->> 'role' as role from audit_logs where entity_type = 'team_invitation' order by ctid`)).map(({action, role}) => `${action} ${role}`);
+  let one = await invite('owner', 'admin');
+  assert.equal(await invite('admin', 'member', ' Convite@Example.invalid '), one);
+  await cancel('admin', one);
+  assert.deepEqual(await waiting(), [{id: one, role: 'member', status: 'cancelled', invited_by: people.admin}], 'o defeito, antes do arquivo');
+  await query('delete from team_invitations'); await query(`delete from audit_logs where entity_type = 'team_invitation'`);
+
+  const untouched = `${sources.replace('where', `where proname not in ('invite_company_member', 'cancel_company_invitation') and`)}`;
+  const others = await query(untouched), access = `select proname, proacl::text as acl, prosecdef, proconfig from pg_proc where proname in ('invite_company_member', 'cancel_company_invitation') order by 1`;
+  const allowed = await query(access), routine = await open();
+  for (let time = 0; time < 2; time++) assert.deepEqual(await migrate([invitations]), [{resultado: 'Pronto: só o líder muda o convite de um administrador, e um convite já aceito não é cancelado.'}]);
+  assert.deepEqual([await query(untouched), await query(access)], [others, allowed]);
+  assert.deepEqual(await open(), routine);
+
+  one = await invite('owner', 'admin');
+  const chosen = [{id: one, role: 'admin', status: 'pending', invited_by: people.owner}];
+  const reserve = /Only the owner can manage administrator invitations/;
+  for (const as of ['member', 'viewer']) for (const email of [guest, ' Convite@Example.invalid ']) await assert.rejects(invite('admin', as, email), reserve);
+  await assert.rejects(invite('admin', 'admin'), /Only the owner can invite administrators/);
+  await assert.rejects(cancel('admin', one), reserve);
+  for (const role of ['member', 'viewer', 'outsider']) { await assert.rejects(invite(role, 'viewer'), /Not authorized/); await assert.rejects(cancel(role, one), /Not authorized/); }
+  assert.deepEqual([await waiting(), await told()], [chosen, ['invited admin']], 'recusado, nada muda nem fica na auditoria');
+  passed('convite de Administrador: só o Líder muda ou cancela, também quando o Administrador convida o mesmo e-mail de novo');
+
+  // The leader changes it as before; one that is not of an administrator is of both.
+  assert.equal(await invite('owner', 'viewer'), one);
+  assert.equal(await invite('admin', 'member'), one);
+  assert.deepEqual(await waiting(), [{id: one, role: 'member', status: 'pending', invited_by: people.admin}]);
+  assert.equal(await invite('owner', 'admin'), one);
+  await cancel('owner', one); await cancel('owner', one);
+  assert.deepEqual(await told(), ['invited admin', 'invited viewer', 'invited member', 'invited admin', 'invitation_cancelled admin']);
+  // Cancelled, it holds nobody: the administrator invites, and cancels it.
+  const two = await invite('admin', 'viewer');
+  assert.notEqual(two, one);
+  await cancel('admin', two);
+  // The same e-mail waits in each company by itself.
+  await act('outsider', `select invite_company_member($1, $2, 'admin')`, [elsewhere, guest]);
+  const three = await invite('admin', 'member');
+
+  // Accepted, it is not cancelled: the person is in the team, and goes on there.
+  const arrived = '66666666-6666-4666-8666-666666666666';
+  await query('insert into auth.users (id, email) values ($1, $2)', [arrived, guest]);
+  await as(arrived, tx => tx.query('select accept_my_company_invitations()'));
+  const trail = await told();
+  for (const role of ['owner', 'admin']) await assert.rejects(cancel(role, three), /Invitation was already accepted/);
+  await assert.rejects(invite('admin', 'viewer'), /already a member of the company/);
+  assert.deepEqual([await query('select role from company_members where company_id = $1 and user_id = $2', [company, arrived]), (await waiting()).find(({id}) => id === three).status, await told()], [[{role: 'member'}], 'accepted', trail]);
+  await query('delete from company_members where user_id = $1', [arrived]);
+  passed('convites: o Líder muda como antes, o cancelado não prende o e-mail, e o já aceito não é dito como cancelado');
+
   // The function that talks to the bank, on the same database, with the provider and its keys made up.
   const answer = await createApi(database, unknown), asked = [];
   let serve;

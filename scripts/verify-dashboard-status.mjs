@@ -2305,6 +2305,135 @@ const scenarios = {
     await inTheList(() => remove('Caio'));
   },
 
+  'an invitation that the database refuses to change says why, and the list is read again': async app => {
+    const { page } = app;
+    const person = (name, role) => ({ user_id: name, full_name: name, email: null, role, joined_at: `${TODAY}T12:00:00Z` });
+    const waits = (id, role) => ({ id, email: `${id}@example.invalid`, role, status: 'pending', created_at: TODAY });
+    await app.open({ role: 'admin', tables: { team_invitations: [waits('ana', 'member'), waits('bia', 'member'), waits('eva', 'viewer')] } });
+    const company = app.companies[0], team = [person('Dora', 'owner'), person('Caio', 'member'), person('Davi', 'member'), person('Eli', 'member')];
+    company.list_company_team = () => team;
+    await app.go('Equipe');
+    const row = name => page.getByRole('row').filter({ hasText: name });
+    const cancel = name => row(name).getByRole('button', { name: 'Cancelar convite' });
+    const refuse = message => () => { throw new Error(message); };
+
+    // Accepted since the list was read: it leaves the invitations, and the person is among the members.
+    await cancel('ana@').waitFor();
+    company.cancel_company_invitation = refuse('Invitation was already accepted');
+    // Until its row has left, the same press does not go to the one that takes its place. A message is already there, so
+    // that the one of this refusal does not move the rows.
+    await cancel('eva@').click();
+    await page.getByRole('alert').waitFor();
+    await app.answered();
+    const reading = app.hold('list_company_team');
+    company.tables.team_invitations[0].status = 'accepted';
+    team.push(person('Ana', 'member'));
+    const { x, y, height } = await cancel('ana@').boundingBox();
+    await page.mouse.click(x + 20, y + height / 2);
+    await reading.asked();
+    await page.waitForTimeout(900);
+    app.writes();
+    assert.equal((await cancel('ana@').boundingBox()).y, y);
+    await page.mouse.click(x + 20, y + height / 2);
+    await page.waitForTimeout(100);
+    assert.deepEqual(app.writes(), []);
+    reading.release();
+    await page.getByRole('alert').getByText('Este convite já foi aceito, e a pessoa está na equipe.').waitFor();
+    await page.getByRole('combobox', { name: 'Papel de Ana' }).waitFor();
+    assert.deepEqual([await row('ana@').count(), await page.getByText('Convite cancelado.').count()], [0, 0]);
+
+    // The leader made it of an administrator since then: from the row, and by inviting the same e-mail again.
+    company.cancel_company_invitation = company.invite_company_member = refuse('Only the owner can manage administrator invitations');
+    company.tables.team_invitations[1].role = 'admin';
+    const reserved = 'Esta pessoa foi convidada como Administrador, e só o Líder pode mudar ou cancelar esse convite.';
+    await cancel('bia@').click();
+    await page.getByRole('alert').getByText(reserved).waitFor();
+    await cancel('bia@').waitFor({ state: 'detached' });
+    await row('bia@').getByText('Administrador').waitFor();
+    await page.getByRole('button', { name: 'Fechar aviso' }).click();
+    await page.getByRole('button', { name: 'Convidar pessoa' }).click();
+    const form = page.locator('form.form-panel');
+    company.tables.team_invitations.push(waits('gil', 'admin'));
+    await app.field('E-mail').fill('gil@example.invalid');
+    await form.getByRole('button', { name: 'Criar convite' }).click();
+    await form.getByText(reserved).waitFor();
+    await row('gil@').getByText('Administrador').waitFor();
+    assert.equal(await app.field('E-mail').inputValue(), 'gil@example.invalid');
+
+    // When it cannot be read again, the refusal is what stays said.
+    app.failing.add('list_company_team');
+    company.invite_company_member = refuse('Invalid email address');
+    const unread = page.waitForRequest(/list_company_team/);
+    await form.getByRole('button', { name: 'Criar convite' }).click();
+    await form.getByText('Confira o e-mail.').waitFor();
+    await unread;
+    await app.answered();
+    assert.deepEqual([await page.getByText('Falha simulada').count(), await row('Ana').count(), await row('bia@').count()], [0, 1, 1]);
+    app.failing.clear();
+    await form.getByRole('button', { name: 'Cancelar' }).click();
+
+    // The members too: who left the team leaves the list, and is still named; who is an administrator now has no actions.
+    const role = name => page.getByRole('combobox', { name: `Papel de ${name}` });
+    const leave = name => team.splice(team.findIndex(({ user_id }) => user_id === name), 1);
+    const notice = text => page.getByRole('alert').getByText(text);
+    company.update_company_member_role = refuse('Member not found');
+    leave('Caio');
+    await role('Caio').selectOption('viewer');
+    await notice('O papel de Caio não mudou. Esta pessoa não está mais na equipe.').waitFor();
+    await role('Caio').waitFor({ state: 'detached' });
+    await notice('O papel de Caio não mudou.').waitFor();
+    await page.getByRole('button', { name: 'Fechar aviso' }).click();
+    const remove = async name => {
+      await row(name).getByRole('button', { name: 'Remover' }).click();
+      await page.getByRole('alertdialog').getByRole('button').last().click();
+    };
+    company.remove_company_member = refuse('Member not found');
+    leave('Davi');
+    await remove('Davi');
+    await notice('Esta pessoa não está mais na equipe.').waitFor();
+    await row('Davi').waitFor({ state: 'detached' });
+    company.remove_company_member = refuse('Only the owner can remove administrators');
+    team.find(({ user_id }) => user_id === 'Eli').role = 'admin';
+    await remove('Eli');
+    await notice('Só o Líder pode convidar, mudar ou remover um Administrador.').waitFor();
+    await role('Eli').waitFor({ state: 'detached' });
+    assert.equal(await row('Eli').getByRole('button').count(), 0);
+
+    await page.getByRole('button', { name: 'Fechar aviso' }).click();
+
+    // Saved with the answer lost on the way, the list shows it and nothing says that it did not change.
+    company.update_company_member_role = () => { team.find(({ user_id }) => user_id === 'Ana').role = 'viewer'; throw new Error('TypeError: Failed to fetch'); };
+    await role('Ana').selectOption('viewer');
+    await app.answered();
+    assert.deepEqual([await role('Ana').inputValue(), await page.getByRole('alert').count()], ['viewer', 0]);
+    // Nor is it said of who was removed after that.
+    company.update_company_member_role = refuse('TypeError: Failed to fetch');
+    await role('Ana').selectOption('member');
+    await notice('O papel de Ana não mudou.').waitFor();
+    company.remove_company_member = () => leave('Ana');
+    await remove('Ana');
+    await page.getByText('Acesso removido.').waitFor();
+    await app.answered();
+    assert.equal(await page.getByRole('alert').count(), 0);
+
+    // A refusal does not hide that what was saved just before could not be read.
+    team.push(person('Ivo', 'member'));
+    await app.go('Início');
+    await app.go('Equipe');
+    company.update_company_member_role = () => null;
+    company.cancel_company_invitation = refuse('Invitation not found');
+    const slow = app.hold('list_company_team');
+    await role('Ivo').selectOption('viewer');
+    await slow.asked();
+    slow.spare();
+    app.failing.add('list_company_team');
+    await cancel('eva@').click();
+    await notice(UNREAD).waitFor();
+    slow.release();
+    await app.answered();
+    assert.equal(await notice(UNREAD).count(), 1);
+  },
+
   'every role chosen in the team is saved, even while another is still being saved': async app => {
     const { page } = app;
     const people = ['Ana', 'Bia'].map(name => ({ user_id: name, full_name: name, email: null, role: 'member', joined_at: `${TODAY}T12:00:00Z` }));

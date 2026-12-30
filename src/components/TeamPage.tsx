@@ -74,6 +74,8 @@ export function TeamPage() {
   // What the form refuses is said in it. The rest is said above the list, with the form open too.
   const [formError, setFormError] = useState("");
   const [success, setSuccess] = useState("");
+  /** Who had the role changed here: a refusal is said with the name also when the person is no longer in the list. */
+  const [changed, setChanged] = useState<Record<string, { name: string; role: TeamRole }>>({});
   /** A role that was saved, for who does not see the row. */
   const [spoken, setSpoken] = useState("");
 
@@ -84,12 +86,18 @@ export function TeamPage() {
   const latestRead = useRef(0);
   // Whether the last read worked. After one that did not, nothing in the list does not mean that there is nothing.
   const [loaded, setLoaded] = useState(false);
+  // What a read has to say if it fails is still to be said by the one that takes its place.
+  const unsaid = useRef({ saved: false, refused: true });
 
-  /** `quiet` keeps what is on the screen while it is read again; `saved` when that follows a change. */
-  async function load({ quiet = false, saved = false } = {}) {
+  /**
+   * `quiet` keeps what is on the screen while it is read again; `saved` when that follows a change, and `refused` when it
+   * follows a refusal, which is already said: the list may be older than what refused it.
+   */
+  async function load({ quiet = false, saved = false, refused = false } = {}) {
     if (!supabase || !activeCompany || !canManageTeam) return;
 
     const read = ++latestRead.current;
+    unsaid.current = { saved: unsaid.current.saved || saved, refused: unsaid.current.refused && refused };
     if (!quiet) {
       setLoading(true);
       setError("");
@@ -109,19 +117,17 @@ export function TeamPage() {
 
     if (read !== latestRead.current) return;
 
-    if (teamResult.error || invitationResult.error) {
-      setError(
-        (saved && SAVED_UNREAD) ||
-          teamResult.error?.message ||
-          invitationResult.error?.message ||
-          "Não foi possível carregar a equipe.",
-      );
+    const readError = teamResult.error ?? invitationResult.error;
+    const failure = unsaid.current;
+    unsaid.current = { saved: false, refused: true };
+    if (readError) {
+      if (!failure.refused) setError((failure.saved && SAVED_UNREAD) || readError.message || "Não foi possível carregar a equipe.");
     } else {
       setMembers((teamResult.data ?? []) as TeamMember[]);
       setInvitations((invitationResult.data ?? []) as Invitation[]);
     }
 
-    setLoaded(!teamResult.error && !invitationResult.error);
+    setLoaded(!readError);
     setLoading(false);
   }
 
@@ -158,6 +164,7 @@ export function TeamPage() {
     if (rpcError) {
       setFormError(rpcError.message);
       setBusy(false);
+      void load({ quiet: true, refused: true });
       return;
     }
 
@@ -180,6 +187,7 @@ export function TeamPage() {
     setError("");
     setSuccess("");
     setSpoken("");
+    setChanged((current) => ({ ...current, [member.user_id]: { name: nameOf(member), role: nextRole } }));
 
     const { accepted, last } = await roles.choose(
       member.user_id,
@@ -192,7 +200,7 @@ export function TeamPage() {
         }),
       () => setMembers((current) => current.map((row) => (row.user_id === member.user_id ? { ...row, role: nextRole } : row))),
     );
-    if (!accepted) return;
+    if (!accepted) return last ? load({ quiet: true, refused: true }) : undefined;
 
     // The row already shows it, and a notice would move the next one from under the pointer. One's own role can change the screen.
     if (last && member.user_id === user?.id) setSuccess("Papel atualizado.");
@@ -229,10 +237,13 @@ export function TeamPage() {
       setError(rpcError.message);
       setRemovingMemberId(null);
       setPendingMemberRemoval(null);
+      await load({ quiet: true, refused: true });
       return;
     }
 
     setMembers((current) => current.filter((row) => row.user_id !== member.user_id));
+    // Removed here, there is nothing more to say of the role.
+    setChanged((current) => Object.fromEntries(Object.entries(current).filter(([id]) => id !== member.user_id)));
     setRemovingMemberId(null);
     setPendingMemberRemoval(null);
     setSuccess("Acesso removido.");
@@ -251,6 +262,7 @@ export function TeamPage() {
 
     if (rpcError) {
       setError(rpcError.message);
+      await load({ quiet: true, refused: true });
       return;
     }
 
@@ -276,9 +288,11 @@ export function TeamPage() {
   }
 
   const loadFailed = !loaded && !loading && members.length === 0;
-  const refused = members.flatMap((member) => {
-    const reason = roles.refusal(member.user_id);
-    return reason === undefined ? [] : [{ id: member.user_id, name: nameOf(member), reason: describeError(reason || "Tente de novo em instantes.") }];
+  const refused = Object.entries(changed).flatMap(([id, { name, role: chosen }]) => {
+    const reason = roles.refusal(id);
+    // With the answer lost on the way, the list can show that it was saved.
+    const saved = members.some((member) => member.user_id === id && member.role === chosen);
+    return reason === undefined || saved ? [] : [{ id, name, reason: describeError(reason || "Tente de novo em instantes.") }];
   });
 
   return (

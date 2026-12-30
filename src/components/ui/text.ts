@@ -63,6 +63,18 @@ export function describeError(message: string, unknown = message) {
   if (/already a member of the company/i.test(message)) {
     return "Esta pessoa já faz parte da empresa. Para mudar o acesso dela, altere o papel na lista de membros.";
   }
+  if (/^only the owner can manage administrator invitations$/i.test(message)) {
+    return "Esta pessoa foi convidada como Administrador, e só o Líder pode mudar ou cancelar esse convite.";
+  }
+  if (/^only the owner can (invite|manage|remove) administrators$/i.test(message)) {
+    return "Só o Líder pode convidar, mudar ou remover um Administrador.";
+  }
+  if (/^invitation was already accepted$/i.test(message)) {
+    return "Este convite já foi aceito, e a pessoa está na equipe. Para tirar o acesso dela, use Remover na lista de membros.";
+  }
+  if (/^invitation not found$/i.test(message)) return "Este convite não existe mais.";
+  if (/^member not found$/i.test(message)) return "Esta pessoa não está mais na equipe.";
+  if (/^invalid email address$/i.test(message)) return "Confira o e-mail. Ele precisa estar completo, como nome@empresa.com.br.";
   // From the database, when an entry or a recurrence no longer matches a register that it uses.
   if (/(partner|customer) must belong/i.test(message)) {
     return "Um cliente ou fornecedor usado aqui mudou de relação ou foi excluído. Veja o nome no lançamento, na recorrência ou na proposta e, em Clientes ou em Fornecedores, mude a relação para “Cliente e fornecedor”. Se ele foi excluído, escolha outro.";
