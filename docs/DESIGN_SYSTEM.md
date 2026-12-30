@@ -503,7 +503,8 @@ e `verify-transaction-filters.mjs`.
 
 ## Cobrança por Pix
 
-`src/lib/pix.ts` confere a chave e monta o "copia e cola"; `qrCode.ts` desenha o QR Code; `PixChargeDialog` cobra uma conta a
+`src/lib/pix.ts` confere a chave e monta o "copia e cola"; `qrCode.ts` desenha o QR Code; `whatsapp.ts` lê o telefone do
+cliente e escreve a mensagem; `PixChargeDialog` cobra uma conta a
 receber. Testes: `test-pix.mjs`, `test-proposal-pdf.mjs` e `verify-pix.mjs`; `scripts/qr-reader.mjs` lê o desenho pronto, sem
 usar o código que o fez.
 
@@ -518,6 +519,14 @@ usar o código que o fez.
   cadastrar, e diz aos outros a quem pedir.
 - No PDF da proposta, só se a empresa marcar em Configurações, e nunca na vencida, na rejeitada ou na que já virou conta a
   receber: o cliente poderia pagar duas vezes. O código vai em uma linha só, porque copiado de duas teria uma quebra no meio.
+- "Enviar pelo WhatsApp" abre no navegador a conversa (`wa.me`) com a mensagem escrita: quem envia é a pessoa. O código não vai
+  nela, e sim copiado, para uma segunda mensagem: há celulares que só copiam a mensagem inteira, e o banco recusa o código com
+  qualquer coisa em volta. A janela continua aberta e diz os dois passos.
+- O telefone do cliente é um campo livre. Só abre a conversa o que tem a forma de um número com DDD, ou com o país depois do "+",
+  e mais nenhum algarismo: ramal, segundo número ou número faltando juntos formariam o telefone de outra pessoa. Na dúvida, o
+  WhatsApp pergunta o contato, e a janela diz isso. O número aparece na janela antes do clique, junto do nome
+  lido na mesma hora.
+- A descrição da conta vai para o cliente. Se ela já venceu, a mensagem é um lembrete, e pede para desconsiderar se já foi paga.
 - A empresa é lida inteira (`select("*")`) onde a chave importa: um banco sem as colunas recusaria a leitura pelo nome.
 
 ## Criar uma vez só

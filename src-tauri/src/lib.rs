@@ -234,10 +234,10 @@ async fn save_attachment_file(
 #[tauri::command]
 fn open_external_url(url: String) -> Result<(), String> {
     let parsed = Url::parse(&url)
-        .map_err(|_| "O endereço de autorização bancária é inválido.".to_string())?;
+        .map_err(|_| "O endereço que o Valora tentou abrir é inválido.".to_string())?;
 
     if parsed.scheme() != "https" {
-        return Err("A autorização bancária só pode abrir endereços HTTPS.".to_string());
+        return Err("O Valora só abre endereços HTTPS no navegador.".to_string());
     }
 
     #[cfg(target_os = "windows")]

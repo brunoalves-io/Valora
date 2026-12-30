@@ -307,6 +307,75 @@ try {
   await dialog.locator('.qr-code').waitFor();
   assert.equal(readPix(await seen()).amount, '1000.00');
   await page.keyboard.press('Escape');
+
+  // The message of WhatsApp: to the number that is in the record now, and the code goes alone, copied for the next one.
+  await page.evaluate(() => {
+    window.opened = []; window.copies = [];
+    window.__TAURI_INTERNALS__ = {invoke: async (command, {url}) => { if (window.refuse) throw 'no'; window.opened.push([command, url]); }};
+    navigator.clipboard.writeText = async text => { if (window.refuseCopy) throw new Error('no'); window.copies.push(text); };
+  });
+  const toWhatsApp = dialog.getByRole('button', {name: 'Enviar pelo WhatsApp'});
+  const link = async () => { const all = await page.evaluate(() => window.opened.splice(0)); assert.equal(all.length, 1); assert.equal(all[0][0], 'open_external_url'); return new URL(all[0][1]); };
+  const inSight = async () => assert.ok(await dialog.locator('.notice').evaluate(notice => notice.getBoundingClientRect().bottom <= notice.closest('[role="dialog"]').querySelector('footer').getBoundingClientRect().top + 1), 'out of sight');
+  await charge('Mensalidade de dezembro').click();
+  await dialog.getByText('Sem telefone no cadastro').waitFor();
+  await toWhatsApp.click();
+  await dialog.getByText('Escolha o contato e envie a mensagem que já está escrita.').waitFor();
+  assert.equal((await link()).pathname, '/');
+  await page.keyboard.press('Escape');
+  // Changed in another computer after the list was read: the name and the number are of the same customer.
+  const [{id: other}] = await act(`insert into business_partners (company_id, name, kind, phone) values ($1, 'Maria Souza', 'customer', '(21) 99888-7766') returning id`, [(await company()).id], 'admin');
+  for (const [partner, name, seen] of [[other, 'Maria Souza', '(21) 99888-7766'], [null, null, 'Conta sem cliente']]) {
+    await act('update transactions set partner_id = $1 where id = $2', [partner, monthly], 'admin');
+    await charge('Mensalidade de dezembro').click();
+    await dialog.getByText(seen, {exact: true}).waitFor();
+    assert.deepEqual([(await dialog.innerText()).includes('João'), name === null || (await dialog.innerText()).includes(name)], [false, true]);
+    await page.keyboard.press('Escape');
+  }
+  await act('update transactions set partner_id = $1 where id = $2', [customer_id, monthly], 'admin');
+  await act(`update business_partners set phone = '(11) 3222-1111 ramal 23' where id = $1`, [customer_id], 'admin');
+  await charge('Mensalidade de dezembro').click();
+  await dialog.getByText('Telefone do cadastro não reconhecido: você escolhe o contato').waitFor();
+  await page.keyboard.press('Escape');
+  await act(`update business_partners set phone = '(11) 98765-4321' where id = $1`, [customer_id], 'admin');
+  await charge('Mensalidade de dezembro').click();
+  await dialog.getByText('(11) 98765-4321').waitFor();
+  await toWhatsApp.dblclick();
+  await dialog.getByText('Na mesma conversa, cole o código (Ctrl+V) e envie.').waitFor();
+  const {origin, pathname, searchParams} = await link(), text = searchParams.get('text');
+  assert.deepEqual([origin, pathname], ['https://wa.me', '/5511987654321']);
+  assert.match(text, /^Olá! Esta é uma mensagem de Oficina São João\.\n\nLembramos que “Mensalidade de dezembro” venceu em 10\/12\/2026[\s\S]*Valor: \*R\$ 1\.000,00\*\n/);
+  assert.ok(!text.includes('br.gov.bcb.pix'));
+  assert.equal(readPix((await page.evaluate(() => window.copies)).at(-1)).amount, '1000.00');
+  await inSight();
+  await shot('whatsapp');
+  for (const [name, size] of [['minima', [1000, 680]], ['estreita', [360, 640]]]) {
+    await page.setViewportSize({width: size[0], height: size[1]});
+    await page.waitForTimeout(800);
+    await toWhatsApp.click();
+    await dialog.getByText('Agora, no WhatsApp').waitFor();
+    await page.waitForFunction(() => window.opened.length);
+    await link();
+    await page.waitForTimeout(100);
+    await inSight();
+    assert.ok(await dialog.evaluate(box => box.scrollWidth <= box.clientWidth), `${name}: cut`);
+    await shot(`whatsapp-${name}`);
+  }
+  await page.setViewportSize({width: 1280, height: 800});
+  await page.evaluate(() => { window.refuseCopy = true; });
+  await page.waitForTimeout(800);
+  await toWhatsApp.click();
+  await dialog.getByText('Volte aqui, clique em “Copiar código”, cole na mesma conversa e envie.').waitFor();
+  await link();
+  await page.evaluate(() => { window.refuse = true; });
+  await page.waitForTimeout(800);
+  await toWhatsApp.click();
+  await dialog.getByText('Não foi possível abrir o WhatsApp no navegador.').waitFor();
+  await inSight();
+  await page.keyboard.press('Escape');
+  await page.evaluate(() => { window.refuse = window.refuseCopy = false; });
+  passed('Enviar pelo WhatsApp: abre uma vez a conversa com o número salvo na hora e a mensagem escrita, deixa o código copiado, e sem telefone, cópia ou navegador diz o que fazer');
+
   await act(`update transactions set status = 'paid', paid_at = now() where id = $1`, [visit], 'admin');
   await charge('Visita técnica').click();
   await page.getByRole('alert').filter({hasText: '“Visita técnica” não está mais em aberto'}).waitFor();

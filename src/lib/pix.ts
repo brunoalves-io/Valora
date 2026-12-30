@@ -29,8 +29,10 @@ function closes(value: string, longest: number) {
   return value.endsWith(`${first}${digit(`${body}${first}`)}`) && !/^(.)\1+$/.test(value);
 }
 
+/** The areas that exist (DDD). */
+export const AREAS = "1[1-9]|2[12478]|3[1-578]|4[1-9]|5[1345]|6[1-9]|7[134579]|8[1-9]|9[1-9]";
 /** An area that exists and a number of cell phone: a CPF rarely passes for one. */
-const CELL_PHONE = /^(1[1-9]|2[12478]|3[1-578]|4[1-9]|5[1345]|6[1-9]|7[134579]|8[1-9]|9[1-9])9\d{8}$/;
+const CELL_PHONE = new RegExp(`^(${AREAS})9\\d{8}$`);
 
 /** What the bank knows the key by, or `null` when this is not a key of that kind. */
 export function pixKeyFrom(kind: PixKind, typed: string): string | null {
