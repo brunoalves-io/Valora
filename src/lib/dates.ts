@@ -40,6 +40,11 @@ export function settledNow(now: Date = new Date()) {
   return instant > today ? `${today}T23:59:59.999Z` : `${today}T00:00:00.000Z`;
 }
 
+/** The instant to record for an entry settled on another day, by the bank or by the person: noon is the same day everywhere here. */
+export function settledOn(day: string) {
+  return `${day}T12:00:00Z`;
+}
+
 /** The instant a local day begins, to compare with instants stored in the database. */
 export function startOfLocalDay(day: string) {
   return new Date(`${day}T00:00:00`).toISOString();

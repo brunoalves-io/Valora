@@ -1259,7 +1259,7 @@ const scenarios = {
     await app.go('Lançamentos');
     await page.getByRole('button', { name: /^Mais opções de Aluguel/ }).click();
     await option('Tags e anexos').click();
-    await app.offers(['Aluguel: Editar ⋯ Tags e anexos, Excluir', 'contrato.pdf: Baixar ⋯ Remover anexo', 'recibo.pdf: Baixar ⋯ Remover anexo']);
+    await app.offers(['Aluguel: Editar ⋯ Tags e anexos, Marcar como pago, Excluir', 'contrato.pdf: Baixar ⋯ Remover anexo', 'recibo.pdf: Baixar ⋯ Remover anexo']);
     await closes('contrato.pdf, 2 KB');
     await erases('contrato.pdf, 2 KB', 'Remover anexo', 'recibo.pdf');
     await erases('recibo.pdf, 2 KB', 'Remover anexo');
@@ -2065,7 +2065,7 @@ const scenarios = {
     await app.go('Contas a pagar');
     const paid = page.getByRole('button', { name: 'Marcar como pago' });
     await paid.click();
-    await app.savedUnread('PATCH transactions', 'GET transactions', () => page.getByRole('alertdialog').getByRole('button').last().click());
+    await app.savedUnread('PATCH transactions', 'GET transactions', () => page.getByRole('dialog').getByRole('button').last().click());
     assert.equal(await paid.count(), 0);
   },
 
@@ -3349,7 +3349,7 @@ const scenarios = {
     // Nor is this one, paid in the other list of this computer, by a form that was opened before.
     await app.go('Contas a pagar');
     await page.getByRole('row').filter({ hasText: 'Gás' }).getByRole('button', { name: 'Marcar como pago' }).click();
-    await page.getByRole('alertdialog').getByRole('button').last().click();
+    await page.getByRole('dialog').getByRole('button').last().click();
     await page.getByRole('row').filter({ hasText: 'Gás' }).waitFor({ state: 'detached' });
     assert.deepEqual([gas.status, gas.updated_at > at('09')], ['paid', true]);
 
@@ -3456,7 +3456,7 @@ const scenarios = {
       },
       'Contas a pagar': async () => {
         await page.getByRole('row').filter({ hasText: 'Gás' }).getByRole('button', { name: 'Marcar como pago' }).click();
-        await answer();
+        await page.getByRole('dialog').getByRole('button').last().click();
       },
       'Cartões': async () => {
         await more('Verde, final 1234').click();
@@ -3504,14 +3504,17 @@ const scenarios = {
     await field('Conta / caixa').locator('option:checked', { hasText: 'Banco' }).waitFor({ state: 'attached' });
     await choose();
     const gas = page.getByRole('row').filter({ hasText: 'Gás' });
-    await gas.getByRole('combobox').selectOption('Banco');
     turn(false);
     company.accounts.find(({ name }) => name === 'Banco').active = false;
     // Paying another one reads the lists again.
     await page.getByRole('row').filter({ hasText: 'Água' }).getByRole('button', { name: 'Marcar como pago' }).click();
-    await page.getByRole('alertdialog').getByRole('button').last().click();
+    await page.getByRole('dialog').getByRole('button').last().click();
     await page.getByText(off[0]).waitFor();
-    assert.deepEqual([await gas.getByRole('combobox').inputValue(), await gas.getByRole('button', { name: 'Marcar como pago' }).isDisabled()], ['', true]);
+    // A bill without an account takes the only active one, and an inactive one is not offered.
+    await gas.getByRole('button', { name: 'Marcar como pago' }).click();
+    const account = page.getByRole('dialog').getByLabel('Conta / caixa');
+    assert.deepEqual([await account.inputValue(), await account.locator('option:not(:disabled)').allTextContents()], ['Caixa', ['Caixa']]);
+    await page.getByRole('dialog').getByRole('button', { name: 'Cancelar' }).click();
     assert.deepEqual(await Promise.all(chosen.map(([, label]) => note(label))), off);
     assert.equal(await shown('Conta / caixa'), 'Caixa');
     await form.getByRole('button', { name: /^Salvar/ }).click();
@@ -3806,7 +3809,7 @@ const scenarios = {
       ['power', true], ['__review__', false], ['__review__', false], [null, true], ['same', true], ['__new__', true], [null, true], ['__review__', false],
     ]);
     await app.metric('Selecionados', '2 com baixa · 3 para revisar');
-    await dialog.getByText('“Padaria” já está pago nesta conta, neste dia e com este valor. Pode ser o mesmo.').waitFor();
+    await dialog.getByText('“Padaria” já está pago nesta conta, neste dia e com este valor. Se for o mesmo, deixe assim: a linha não entra.').waitFor();
     assert.match(await does('OPERADORA').locator('option[value="web"]').textContent(), /Dar baixa em Internet · vencimento 24\/12\/2026 · prevista em Caixa/);
     // What waits for the person is not selected along with the others.
     await dialog.getByLabel('Selecionar todos').uncheck();
@@ -4941,7 +4944,7 @@ const scenarios = {
     await confirm.click();
     await said('“Energia” mudou ou não está mais em aberto. Confira a linha de novo.');
     await app.answered();
-    assert.deepEqual([of('power').status, await does('ENERGIA').inputValue(), app.writes()], ['pending', '__new__', ['PATCH transactions']]);
+    assert.deepEqual([of('power').status, await does('ENERGIA').inputValue(), app.writes()], ['pending', '__review__', ['PATCH transactions']]);
 
     // Settled and then refused: the line keeps the bill that is already paid, also beside another one like it.
     const twin = pay(80, -1, { id: 'twin', company_id: company.id, description: 'Outra', status: 'paid', paid_at: `${day(-1)}T12:00:00Z`, account_id: 'Banco' });
@@ -5225,8 +5228,8 @@ const scenarios = {
     await app.status(...critical(overdue, 'R$ 500,00 a pagar.'));
     await app.go('Contas a pagar');
     await app.page.getByRole('button', { name: 'Marcar como pago', exact: true }).click();
-    await app.page.getByRole('alertdialog').getByRole('button', { name: 'Marcar como pago', exact: true }).click();
-    await app.page.getByRole('alertdialog').waitFor({ state: 'detached' });
+    await app.page.getByRole('dialog').getByRole('button', { name: 'Registrar pagamento', exact: true }).click();
+    await app.page.getByRole('dialog').waitFor({ state: 'detached' });
     await app.page.getByText('Nenhuma conta pendente').waitFor();
     await app.seen();
     const slow = app.hold('refresh_company_alerts');
@@ -5246,7 +5249,7 @@ const scenarios = {
     const slow = app.hold('list_company_alerts');
     await app.go('Contas a pagar');
     await app.page.getByRole('button', { name: 'Marcar como pago', exact: true }).click();
-    await app.page.getByRole('alertdialog').getByRole('button', { name: 'Marcar como pago', exact: true }).click();
+    await app.page.getByRole('dialog').getByRole('button', { name: 'Registrar pagamento', exact: true }).click();
     await app.page.getByText('Nenhuma conta pendente').waitFor();
     slow.spare();
     await app.go('Início');

@@ -842,16 +842,20 @@ try {
   await relation(central, 'customer');
   await open('Contas a pagar');
   const pays = async name => {
-    await row(name).first().getByRole('combobox').selectOption({label: 'Conta da oficina'});
     await row(name).first().getByRole('button', {name: 'Marcar como pago'}).click();
-    await page.getByRole('alertdialog').getByRole('button', {name: 'Marcar como pago'}).click();
+    const payment = page.getByRole('dialog', {name: 'Registrar pagamento'});
+    await payment.getByLabel('Conta / caixa').selectOption({label: 'Conta da oficina'});
+    await payment.getByRole('button', {name: 'Registrar pagamento'}).click();
   };
   const typeDiffers = 'Um lançamento criado por uma recorrência precisa ter o mesmo tipo dela: receita ou despesa. Acerte o tipo em Recorrências ou em Lançamentos, ou exclua o lançamento.';
+  const leave = () => page.getByRole('dialog', {name: 'Registrar pagamento'}).getByRole('button', {name: 'Cancelar'}).click();
   await pays('Aluguel');
   await page.getByText(relationChanged).waitFor();
+  await leave();
   await act(`update recurring_rules set type = 'income' where id = $1`, [light]);
   await pays('Energia');
   await page.getByText(typeDiffers).waitFor();
+  await leave();
   await page.getByRole('button', {name: 'Nova conta a pagar'}).click();
   await open('Contas a receber');
   assert.equal(await form.count(), 0);
@@ -1036,6 +1040,7 @@ try {
       await actions[screen]();
       await page.locator('.notice--error').waitFor();
       if (await dialog.count()) await dialog.getByRole('button', {name: 'Cancelar'}).click();
+      if (screen === 'Contas a pagar') await leave();
     }
     const said = await errors();
     if (screen === 'Planejamento') assert.deepEqual(said, ['Não foi possível excluir esta meta. Tente novamente.']);

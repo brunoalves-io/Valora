@@ -5,6 +5,8 @@ import { ConfirmDialog } from "./ConfirmDialog";
 import { DateInput } from "./DateInput";
 import { InterfaceIcon } from "./InterfaceIcon";
 import { useAfterRecurringSync } from "./RecurringSyncGate";
+import { SettleDialog } from "./SettleDialog";
+import { settlementNotes } from "./settlementNotes";
 import { StatementImportDialog } from "./StatementImportDialog";
 import {
   describeError,
@@ -14,6 +16,7 @@ import {
   flowMoney,
   LoadErrorState,
   LoadingState,
+  money,
   NO_ACCESS,
   Notice,
   PageHeader,
@@ -30,11 +33,13 @@ import {
   TransactionOrganizerDialog,
   type OrganizerTransaction,
 } from "./TransactionOrganizerDialog";
+import { UndoSettlementDialog } from "./UndoSettlementDialog";
 import { useCompany } from "../contexts/CompanyContext";
 import { classification, readLists, useFirstAccount, type Lists } from "../lib/classification";
-import { localDate, settledNow } from "../lib/dates";
+import { localDate, settledDate, settledNow, settledOn } from "../lib/dates";
 import { parseMoney } from "../lib/money";
 import { readRows } from "../lib/readRows";
+import { latest, readSettlements, settledAs, settlementsByEntry, undoSettlement, whyKept, type Settlement } from "../lib/settlements";
 import { supabase } from "../lib/supabase";
 import { getDeleteErrorMessage } from "../lib/deleteErrors";
 import { isOutside } from "../lib/recordUses";
@@ -58,12 +63,13 @@ type Transaction = {
   category_id: string | null;
   cost_center_id: string | null;
   partner_id: string | null;
+  credit_card_id: string | null;
   updated_at: string;
   created_at: string;
 };
 
 const TRANSACTION_COLUMNS =
-  "id, description, amount, type, status, due_date, paid_at, account_id, category_id, cost_center_id, partner_id, updated_at, created_at";
+  "id, description, amount, type, status, due_date, paid_at, account_id, category_id, cost_center_id, partner_id, credit_card_id, updated_at, created_at";
 
 const NOT_CHANGED = "Não foi possível atualizar o lançamento. Tente novamente.";
 
@@ -78,6 +84,7 @@ const newForm = () => ({
   due_date: localDate(),
   installments: "1",
   status: "pending" as "pending" | "paid",
+  paid_on: "",
   account_id: null as string | null,
   category_id: "",
   cost_center_id: "",
@@ -92,11 +99,19 @@ const formOf = (item: Transaction): ReturnType<typeof newForm> => ({
   due_date: item.due_date,
   installments: "1",
   status: item.status,
+  // Only filled in while it is paid.
+  paid_on: item.status === "paid" ? settledDate(item.paid_at) ?? localDate() : "",
   account_id: item.account_id ?? "",
   category_id: item.category_id ?? "",
   cost_center_id: item.cost_center_id ?? "",
   partner_id: item.partner_id ?? "",
 });
+
+/** When it was paid, by its form: with the same day, the instant it already had is kept. */
+const paidAtOf = ({ status, paid_on }: ReturnType<typeof newForm>, saved: string | null = null) =>
+  status !== "paid" ? null
+    : saved && paid_on === settledDate(saved) ? saved
+      : paid_on === localDate() ? settledNow() : settledOn(paid_on);
 
 /** Where an entry of the list is in the window right now. */
 const rowTop = (id: string) => document.getElementById(`edit-${id}`)?.closest("tr")?.getBoundingClientRect().top;
@@ -125,6 +140,10 @@ export function TransactionsPage() {
   const [formError, setFormError] = useState("");
   const [showForm, setShowForm] = useState(false);
   const [showImport, setShowImport] = useState(false);
+  const [settlements, setSettlements] = useState<Settlement[]>([]);
+  const [settlingItem, setSettlingItem] = useState<Transaction | null>(null);
+  const [pendingUndo, setPendingUndo] = useState<Transaction | null>(null);
+  const [undoing, setUndoing] = useState(false);
   const [showAITransaction, setShowAITransaction] = useState(false);
   const [form, setForm] = useState(newForm);
 
@@ -237,9 +256,10 @@ export function TransactionsPage() {
     const { listBusy: busy, transactions: rows } = view.current;
     const shown = busy === "all" ? Infinity : rows.length + added + (busy === "more" ? PAGE_SIZE : 0);
 
-    const [txResult, listResult] = await Promise.all([
+    const [txResult, listResult, settlementRows] = await Promise.all([
       readTransactions(quiet ? Math.max(PAGE_SIZE, shown) : PAGE_SIZE, tag),
       readLists(supabase, activeCompany.id),
+      readSettlements(supabase, activeCompany.id),
     ]);
     if (read !== latestRead.current) return "";
 
@@ -252,6 +272,7 @@ export function TransactionsPage() {
       setTotal(txResult.total);
       setListError("");
       setLists(listResult.lists);
+      if (settlementRows) setSettlements(settlementRows);
       await loadExtras();
     }
 
@@ -268,13 +289,14 @@ export function TransactionsPage() {
     setListBusy(busy);
     setListError("");
 
-    const result = await readTransactions(upTo, tag);
+    const [result, settlementRows] = await Promise.all([readTransactions(upTo, tag), readSettlements(supabase!, activeCompany!.id)]);
     if (read !== latestRead.current) return { status: "stale" as const };
 
     setListBusy(null);
     if (result.error) return { status: "failed" as const, message: result.error.message };
     setTransactions(result.data);
     setTotal(result.total);
+    if (settlementRows) setSettlements(settlementRows);
     return { status: "done" as const };
   }
 
@@ -356,6 +378,13 @@ export function TransactionsPage() {
     }
     return result;
   }, [tagLinks]);
+
+  const { paidWith, paidParts } = useMemo(
+    () => settlementsByEntry(settlements, new Map(transactions.map((item) => [item.id, Number(item.amount)]))),
+    [settlements, transactions],
+  );
+  const editedPart = Boolean(editing && paidWith.get(editing.id)?.is_part);
+  const editedPaidParts = editing?.status === "pending" ? paidParts.get(editing.id) ?? 0 : 0;
 
   const attachmentCountByTransaction = useMemo(() => {
     const result = new Map<string, number>();
@@ -455,6 +484,17 @@ export function TransactionsPage() {
     if (files?.error) setError("O lançamento foi excluído, mas não foi possível apagar os arquivos anexados a ele. Eles não aparecem mais no Valora.");
   }
 
+  async function undo(item: Transaction, accountId: string | null) {
+    if (!supabase || !activeCompany || undoing) return;
+    setUndoing(true);
+    setError("");
+    const answer = await undoSettlement(supabase, activeCompany.id, item, accountId);
+    if (answer.done || answer.stale) await load({ quiet: true, saved: answer.done });
+    setUndoing(false);
+    setPendingUndo(null);
+    if (!answer.done) setError(answer.refused);
+  }
+
   /**
    * Why an edit was accepted and changed nothing, or "" when it is there already: the answer to an earlier try can be
    * lost. When the entry is no longer as its form had it, the form takes what is new.
@@ -515,6 +555,16 @@ export function TransactionsPage() {
     setFormError("");
     let shownToo = 0;
 
+    const more = form.status === "pending" || amount !== Number(editing?.amount);
+    if (editing?.status === "paid" && (more || form.paid_on !== formOf(editing).paid_on)) {
+      const kept = await whyKept(supabase, activeCompany.id, editing, more);
+      if (kept) {
+        setFormError(kept);
+        setSaving(false);
+        return;
+      }
+    }
+
     if (editing) {
       const change = {
         type: form.type,
@@ -522,7 +572,7 @@ export function TransactionsPage() {
         amount,
         due_date: form.due_date,
         status: form.status,
-        paid_at: form.status === "paid" ? editing.paid_at ?? settledNow() : null,
+        paid_at: paidAtOf(form, editing.paid_at),
         account_id: links.account.id || null,
         category_id: links.category.id || null,
         cost_center_id: links.costCenter.id || null,
@@ -584,7 +634,7 @@ export function TransactionsPage() {
         amount,
         due_date: form.due_date,
         status: form.status,
-        paid_at: form.status === "paid" ? settledNow() : null,
+        paid_at: paidAtOf(form),
         account_id: links.account.id || null,
         category_id: links.category.id || null,
         cost_center_id: links.costCenter.id || null,
@@ -707,9 +757,12 @@ export function TransactionsPage() {
                     onChange={(event) => setForm({ ...form, amount: event.target.value })}
                     placeholder="0,00"
                     inputMode="decimal"
+                    disabled={editedPart}
                     required
                   />
                 </span>
+                {editedPart && <small>Parte de uma conta. Para mudar o valor ou a situação, desfaça a baixa.</small>}
+                {editedPaidParts > 0 && <small>É o que falta: {money.format(editedPaidParts / 100)} já {form.type === "income" ? "recebidos" : "pagos"}.</small>}
               </label>
               <label className="col-3">
                 Vencimento
@@ -743,15 +796,27 @@ export function TransactionsPage() {
                 Situação
                 <select
                   value={form.status}
-                  disabled={installmentCount > 1}
-                  onChange={(event) =>
-                    setForm({ ...form, status: event.target.value as "pending" | "paid" })
-                  }
+                  disabled={installmentCount > 1 || editedPart}
+                  onChange={(event) => {
+                    const status = event.target.value as "pending" | "paid";
+                    setForm({ ...form, status, paid_on: status === "paid" ? form.paid_on || localDate() : editing ? formOf(editing).paid_on : "" });
+                  }}
                 >
                   <option value="pending">Pendente</option>
                   <option value="paid">Pago / recebido</option>
                 </select>
               </label>
+              {form.status === "paid" && (
+                <label className="col-3">
+                  Data da baixa
+                  <DateInput
+                    value={form.paid_on}
+                    onChange={(paid_on) => setForm({ ...form, paid_on })}
+                    max={form.paid_on > today && form.paid_on === settledDate(editing?.paid_at ?? null) ? form.paid_on : today}
+                    required
+                  />
+                </label>
+              )}
               {installmentCount > 1 && (
                 <p className="form-hint col-12">
                   O valor total é dividido em {installmentCount} parcelas, todas pendentes até a baixa de cada uma.
@@ -913,22 +978,25 @@ export function TransactionsPage() {
                 {displayedTransactions.map((item) => {
                   const itemTags = tagIdsByTransaction.get(item.id) ?? [];
                   const attachmentCount = attachmentCountByTransaction.get(item.id) ?? 0;
+                  const notes = settlementNotes({ entry: item, settlement: paidWith.get(item.id), paidParts: paidParts.get(item.id) });
+                  const hasExtras = extrasReady === true && (itemTags.length > 0 || attachmentCount > 0);
                   const dueDate = new Date(item.due_date + "T12:00:00").toLocaleDateString("pt-BR");
 
                   return (
                     <tr key={item.id}>
                       <td>
                         <strong>{item.description}</strong>
-                        {extrasReady === true && (itemTags.length > 0 || attachmentCount > 0) && (
+                        {(notes.length > 0 || hasExtras) && (
                           <div className="record-meta">
-                            {itemTags.slice(0, 3).map((tagId) => (
+                            {notes.map((note) => <span key={note}>{note}</span>)}
+                            {hasExtras && itemTags.slice(0, 3).map((tagId) => (
                               <span key={tagId}>
                                 <InterfaceIcon name="tag" />
                                 {tagNames.get(tagId) ?? "Tag"}
                               </span>
                             ))}
-                            {itemTags.length > 3 && <span>+{itemTags.length - 3}</span>}
-                            {attachmentCount > 0 && (
+                            {hasExtras && itemTags.length > 3 && <span>+{itemTags.length - 3}</span>}
+                            {hasExtras && attachmentCount > 0 && (
                               <span>
                                 <InterfaceIcon name="attach" />
                                 {plural(attachmentCount, "anexo", "anexos")}
@@ -964,6 +1032,12 @@ export function TransactionsPage() {
                                 label: "Tags e anexos",
                                 onSelect: () => setOrganizingTransaction({ id: item.id, description: item.description }),
                               },
+                              // What is in a card is paid with its statement.
+                              ...(item.credit_card_id ? [] : [
+                                item.status === "pending"
+                                  ? { label: item.type === "income" ? "Marcar como recebido" : "Marcar como pago", onSelect: () => setSettlingItem(item) }
+                                  : { label: "Desfazer baixa", onSelect: () => setPendingUndo(item) },
+                              ]),
                               { label: "Excluir", onSelect: () => requestDeleteTransaction(item), danger: true },
                             ]}
                           />
@@ -1036,15 +1110,48 @@ export function TransactionsPage() {
         open={showImport}
         companyId={activeCompany?.id ?? ""}
         accounts={activeLists.accounts}
+        partnerNames={partnerNames}
         onClose={() => setShowImport(false)}
         onImported={async () => void (await load({ quiet: true, saved: true }))}
+      />
+      {settlingItem && activeCompany && (
+        <SettleDialog
+          key={settlingItem.id}
+          companyId={activeCompany.id}
+          bill={latest(settlingItem, transactions)}
+          partner={settlingItem.partner_id ? partnerNames.get(settlingItem.partner_id) : undefined}
+          accounts={lists.accounts}
+          onClose={(tried) => {
+            setSettlingItem(null);
+            if (tried) void load({ quiet: true });
+          }}
+          onSettled={(payment, stampOfRest) => {
+            setSettlingItem(null);
+            setTransactions((rows) => rows.map((row) => (row.id === settlingItem.id ? { ...row, ...settledAs(row, payment, stampOfRest) } : row)));
+            setError("");
+            // The part is one more in the list: without room for it, the last one shown would leave.
+            void load({ quiet: true, saved: true, added: payment.keepRestOpen ? 1 : 0 });
+          }}
+          onStale={(reason) => {
+            setSettlingItem(null);
+            void load({ quiet: true }).then(() => setError(reason));
+          }}
+        />
+      )}
+      <UndoSettlementDialog
+        entry={pendingUndo}
+        settlement={pendingUndo ? paidWith.get(pendingUndo.id) : undefined}
+        accounts={lists.accounts}
+        busy={undoing}
+        onCancel={() => { if (!undoing) setPendingUndo(null); }}
+        onConfirm={(accountId) => { if (pendingUndo) void undo(pendingUndo, accountId); }}
       />
       <ConfirmDialog
         open={Boolean(pendingDelete)}
         title="Excluir lançamento?"
         description={
           pendingDelete
-            ? `Você está prestes a excluir “${pendingDelete.description}”.`
+            ? `Você está prestes a excluir “${pendingDelete.description}”.${paidWith.get(pendingDelete.id)?.bill_id ? " Se a conta ainda estiver em aberto, este valor volta para ela." : ""}`
             : ""
         }
         warning="Essa ação é permanente e removerá o lançamento dos saldos e relatórios."

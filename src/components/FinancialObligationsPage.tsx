@@ -2,13 +2,16 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useCompany } from "../contexts/CompanyContext";
 import { classification, readLists, useFirstAccount, type Lists } from "../lib/classification";
-import { localDate, settledNow } from "../lib/dates";
+import { localDate, settledNow, settledOn } from "../lib/dates";
 import { parseMoney } from "../lib/money";
 import { readRows } from "../lib/readRows";
+import { latest, readSettlements, settledAs, settlementsByEntry, undoSettlement, type Settlement } from "../lib/settlements";
 import { supabase } from "../lib/supabase";
-import { ConfirmDialog } from "./ConfirmDialog";
 import { DateInput } from "./DateInput";
 import { useAfterRecurringSync } from "./RecurringSyncGate";
+import { SettleDialog } from "./SettleDialog";
+import { settlementNotes } from "./settlementNotes";
+import { UndoSettlementDialog } from "./UndoSettlementDialog";
 import {
   EmptyState,
   EntryStatus,
@@ -36,6 +39,8 @@ type Transaction = {
   amount: number | string;
   status: "pending" | "paid" | "cancelled";
   due_date: string;
+  paid_at: string | null;
+  updated_at: string;
   account_id: string | null;
   partner_id: string | null;
   credit_card_id: string | null;
@@ -47,9 +52,10 @@ export function FinancialObligationsPage({ type }: { type: ObligationType }) {
   const [items, setItems] = useState<Transaction[]>([]);
   const [lists, setLists] = useState<Lists>({ accounts: [], categories: [], costCenters: [], partners: [] });
   const [filter, setFilter] = useState<StatusFilter>("pending");
-  const [settlementAccounts, setSettlementAccounts] = useState<Record<string, string>>({});
-  const [pendingSettlement, setPendingSettlement] = useState<Transaction | null>(null);
-  const [settling, setSettling] = useState(false);
+  const [settlements, setSettlements] = useState<Settlement[]>([]);
+  const [settlingItem, setSettlingItem] = useState<Transaction | null>(null);
+  const [pendingUndo, setPendingUndo] = useState<Transaction | null>(null);
+  const [undoing, setUndoing] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [showForm, setShowForm] = useState(false);
@@ -62,6 +68,7 @@ export function FinancialObligationsPage({ type }: { type: ObligationType }) {
     amount: "",
     due_date: localDate(),
     status: "pending" as "pending" | "paid",
+    paid_on: localDate(),
     account_id: null as string | null,
     category_id: "",
     cost_center_id: "",
@@ -93,11 +100,11 @@ export function FinancialObligationsPage({ type }: { type: ObligationType }) {
       setError("");
     }
 
-    const [txResult, listResult] = await Promise.all([
+    const [txResult, listResult, settlementRows] = await Promise.all([
       readRows<Transaction>((from, to) =>
         client
           .from("transactions")
-          .select("id, description, amount, status, due_date, account_id, partner_id, credit_card_id", { count: "exact" })
+          .select("id, description, amount, status, due_date, paid_at, updated_at, account_id, partner_id, credit_card_id", { count: "exact" })
           .eq("company_id", companyId)
           .eq("type", type)
           .neq("status", "cancelled")
@@ -107,6 +114,7 @@ export function FinancialObligationsPage({ type }: { type: ObligationType }) {
           .range(from, to),
       ),
       readLists(client, companyId),
+      readSettlements(client, companyId),
     ]);
     if (read !== latestRead.current) return;
 
@@ -118,6 +126,7 @@ export function FinancialObligationsPage({ type }: { type: ObligationType }) {
       saved.current = false;
       setItems(txResult.data);
       setLists(listResult.lists);
+      if (settlementRows) setSettlements(settlementRows);
     }
     setLoaded(!firstError);
     setLoading(false);
@@ -151,7 +160,6 @@ export function FinancialObligationsPage({ type }: { type: ObligationType }) {
     return items.filter((item) => item.status === filter);
   }, [filter, items, today]);
 
-  const activeAccounts = lists.accounts.filter((account) => account.active);
   // The form saves what its fields show.
   const firstAccount = useFirstAccount(lists.accounts);
   const links = classification("a conta", { ...form, type, account_id: form.account_id ?? firstAccount }, null, lists);
@@ -159,6 +167,11 @@ export function FinancialObligationsPage({ type }: { type: ObligationType }) {
   const partnerNames = useMemo(
     () => new Map(lists.partners.map((partner) => [partner.id, partner.name])),
     [lists],
+  );
+
+  const { paidWith, paidParts } = useMemo(
+    () => settlementsByEntry(settlements, new Map(items.map((item) => [item.id, Number(item.amount)]))),
+    [settlements, items],
   );
 
   function toggleForm() {
@@ -189,7 +202,7 @@ export function FinancialObligationsPage({ type }: { type: ObligationType }) {
       amount,
       due_date: form.due_date,
       status: form.status,
-      paid_at: form.status === "paid" ? settledNow() : null,
+      paid_at: form.status !== "paid" ? null : form.paid_on === localDate() ? settledNow() : settledOn(form.paid_on),
       account_id: links.account.id || null,
       category_id: links.category.id || null,
       cost_center_id: links.costCenter.id || null,
@@ -207,6 +220,7 @@ export function FinancialObligationsPage({ type }: { type: ObligationType }) {
       amount: "",
       due_date: localDate(),
       status: "pending",
+      paid_on: localDate(),
       account_id: null,
       category_id: "",
       cost_center_id: "",
@@ -219,51 +233,24 @@ export function FinancialObligationsPage({ type }: { type: ObligationType }) {
     await load();
   }
 
-  /** The account that the bill has, or the one picked on its row while it is still active. */
-  function settlementAccount(item: Transaction) {
-    return item.account_id || (activeAccounts.find((account) => account.id === settlementAccounts[item.id])?.id ?? "");
-  }
-
-  async function markAsPaid(item: Transaction) {
-    if (!supabase || settling) return;
-
-    const settlementAccountId = settlementAccount(item);
-    if (!settlementAccountId) {
-      setError("Selecione uma conta ou caixa para concluir a baixa.");
-      return;
-    }
-
-    setSettling(true);
-    setError("");
-
-    const { error: updateError } = await supabase
-      .from("transactions")
-      .update({
-        status: "paid",
-        paid_at: settledNow(),
-        account_id: settlementAccountId,
-        // An edit of it that is open somewhere else then knows that it changed.
-        updated_at: new Date().toISOString(),
-      })
-      .eq("id", item.id);
-
-    setSettling(false);
-    setPendingSettlement(null);
-
-    if (updateError) {
-      setError(updateError.message);
-      return;
-    }
-
+  /** It is settled, or opened again: the list says so when it is read. */
+  function reread() {
     saved.current = true;
-    setItems((current) =>
-      current.map((row) => (row.id === item.id ? { ...row, status: "paid", account_id: settlementAccountId } : row)),
-    );
-    await load({ quiet: true });
+    return load({ quiet: true });
   }
 
-  const pendingAccountId = pendingSettlement && settlementAccount(pendingSettlement);
-  const pendingAccount = lists.accounts.find((account) => account.id === pendingAccountId);
+  async function undo(item: Transaction, accountId: string | null) {
+    if (!supabase || !activeCompany || undoing) return;
+    setUndoing(true);
+    setError("");
+    const answer = await undoSettlement(supabase, activeCompany.id, item, accountId);
+    if (answer.done) await reread();
+    else if (answer.stale) await load({ quiet: true });
+    setUndoing(false);
+    setPendingUndo(null);
+    if (!answer.done) setError(answer.refused);
+  }
+
   const loadFailed = !loaded && !loading && items.length === 0;
   const emptyCopy: Record<StatusFilter, { title: string; text: string }> = {
     pending: {
@@ -348,11 +335,17 @@ export function FinancialObligationsPage({ type }: { type: ObligationType }) {
               </label>
               <label className="col-4">
                 Situação
-                <select value={form.status} onChange={(event) => setForm({ ...form, status: event.target.value as "pending" | "paid" })}>
+                <select value={form.status} onChange={(event) => setForm({ ...form, status: event.target.value as "pending" | "paid", paid_on: localDate() })}>
                   <option value="pending">Pendente</option>
                   <option value="paid">{paidLabel}</option>
                 </select>
               </label>
+              {form.status === "paid" && (
+                <label className="col-4">
+                  {isExpense ? "Data do pagamento" : "Data do recebimento"}
+                  <DateInput value={form.paid_on} onChange={(paid_on) => setForm({ ...form, paid_on })} max={today} required />
+                </label>
+              )}
               <label className="col-4">
                 Conta / caixa
                 <select value={links.account.id} onChange={(event) => setForm({ ...form, account_id: event.target.value })} required>
@@ -459,9 +452,13 @@ export function FinancialObligationsPage({ type }: { type: ObligationType }) {
               </thead>
               <tbody>
                 {filteredItems.map((item) => {
+                  const notes = settlementNotes({ entry: { ...item, type }, settlement: paidWith.get(item.id), paidParts: paidParts.get(item.id) });
                   return (
                     <tr key={item.id}>
-                      <td><strong>{item.description}</strong></td>
+                      <td>
+                        <strong>{item.description}</strong>
+                        {notes.length > 0 && <div className="record-meta">{notes.map((note) => <span key={note}>{note}</span>)}</div>}
+                      </td>
                       <td className="cell-muted">{item.partner_id ? partnerNames.get(item.partner_id) ?? "—" : "—"}</td>
                       <td className="num-date">{new Date(item.due_date + "T12:00:00").toLocaleDateString("pt-BR")}</td>
                       <td>
@@ -474,32 +471,15 @@ export function FinancialObligationsPage({ type }: { type: ObligationType }) {
                         )}
                         {item.status === "pending" && !item.credit_card_id && (
                           <RowActions>
-                            {!item.account_id && (
-                              <select
-                                className="write-action"
-                                aria-label={`Conta usada na baixa de ${item.description}`}
-                                value={settlementAccount(item)}
-                                onChange={(event) =>
-                                  setSettlementAccounts((current) => ({
-                                    ...current,
-                                    [item.id]: event.target.value,
-                                  }))
-                                }
-                              >
-                                <option value="">Escolha a conta</option>
-                                {activeAccounts.map((account) => (
-                                  <option key={account.id} value={account.id}>{account.name}</option>
-                                ))}
-                              </select>
-                            )}
-                            <button
-                              type="button"
-                              className="table-action"
-                              disabled={!settlementAccount(item)}
-                              title={!settlementAccount(item) ? "Escolha a conta para dar baixa" : undefined}
-                              onClick={() => setPendingSettlement(item)}
-                            >
+                            <button type="button" className="table-action" onClick={() => setSettlingItem(item)}>
                               {actionLabel}
+                            </button>
+                          </RowActions>
+                        )}
+                        {item.status === "paid" && !item.credit_card_id && (
+                          <RowActions>
+                            <button type="button" className="table-action" onClick={() => setPendingUndo(item)}>
+                              Desfazer baixa
                             </button>
                           </RowActions>
                         )}
@@ -513,35 +493,37 @@ export function FinancialObligationsPage({ type }: { type: ObligationType }) {
         )}
       </section>
 
-      <ConfirmDialog
-        open={Boolean(pendingSettlement)}
-        tone="primary"
-        title={`${actionLabel}?`}
-        description={
-          pendingSettlement
-            ? `“${pendingSettlement.description}” passa a constar como ${isExpense ? "pago e o valor sai do" : "recebido e o valor entra no"} saldo da conta.`
-            : ""
-        }
-        confirmLabel={actionLabel}
-        busyLabel="Registrando…"
-        busy={settling}
-        onCancel={() => { if (!settling) setPendingSettlement(null); }}
-        onConfirm={() => { if (pendingSettlement) void markAsPaid(pendingSettlement); }}
-      >
-        {pendingSettlement && (
-          <dl className="fact-list">
-            <div><dt>Valor</dt><dd><strong>{money.format(Number(pendingSettlement.amount))}</strong></dd></div>
-            <div>
-              <dt>Conta</dt>
-              <dd>{pendingAccount ? `${pendingAccount.name}${pendingAccount.active ? "" : " · inativa"}` : "Conta removida"}</dd>
-            </div>
-            <div><dt>Vencimento</dt><dd>{new Date(pendingSettlement.due_date + "T12:00:00").toLocaleDateString("pt-BR")}</dd></div>
-            {pendingSettlement.partner_id && (
-              <div><dt>{isExpense ? "Fornecedor" : "Cliente"}</dt><dd>{partnerNames.get(pendingSettlement.partner_id) ?? "—"}</dd></div>
-            )}
-          </dl>
-        )}
-      </ConfirmDialog>
+      {settlingItem && activeCompany && (
+        <SettleDialog
+          key={settlingItem.id}
+          companyId={activeCompany.id}
+          bill={{ ...latest(settlingItem, items), type }}
+          partner={settlingItem.partner_id ? partnerNames.get(settlingItem.partner_id) : undefined}
+          accounts={lists.accounts}
+          onClose={(tried) => {
+            setSettlingItem(null);
+            if (tried) void load({ quiet: true });
+          }}
+          onSettled={(payment, stampOfRest) => {
+            setSettlingItem(null);
+            setItems((rows) => rows.map((row) => (row.id === settlingItem.id ? { ...row, ...settledAs(row, payment, stampOfRest) } : row)));
+            setError("");
+            void reread();
+          }}
+          onStale={(reason) => {
+            setSettlingItem(null);
+            void load({ quiet: true }).then(() => setError(reason));
+          }}
+        />
+      )}
+      <UndoSettlementDialog
+        entry={pendingUndo && { ...pendingUndo, type }}
+        settlement={pendingUndo ? paidWith.get(pendingUndo.id) : undefined}
+        accounts={lists.accounts}
+        busy={undoing}
+        onCancel={() => { if (!undoing) setPendingUndo(null); }}
+        onConfirm={(accountId) => { if (pendingUndo) void undo(pendingUndo, accountId); }}
+      />
     </>
   );
 }

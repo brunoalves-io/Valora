@@ -34,6 +34,9 @@ export const RECORD_GONE = "Este cadastro não existe mais. Ele pode ter sido ex
 export const NO_ACCESS =
   "Nada foi salvo: seu acesso a esta empresa mudou e não permite mais esta alteração. Fale com quem administra a empresa.";
 
+/** For when an entry that is a part of a bill would get another amount, or be open by itself. */
+export const PART_OF_BILL = "Este lançamento é parte de uma conta. Para mudar o valor ou voltar para Pendente, use “Desfazer baixa” na lista.";
+
 /** From the functions that save what the AI prepared, by what they call what they refuse. They only take what is active. */
 const REFUSED: Record<string, string> = {
   account: "A conta usada aqui está inativa ou foi excluída. Use outra ou reative o cadastro.",
@@ -77,6 +80,8 @@ export function describeError(message: string, unknown = message) {
   if (/^(transaction (is already reconciled|not found|must belong to the selected|type does|amount does)|only paid transactions)/i.test(message)) {
     return "O lançamento escolhido mudou, foi excluído ou já foi conciliado. Confira a linha e tente de novo.";
   }
+  if (/^invalid settlement date$/i.test(message)) return "A baixa não pode ter uma data que ainda não chegou.";
+  if (/^amount of a part cannot change$/i.test(message)) return PART_OF_BILL;
   if (/recurring rule must belong/i.test(message)) {
     return "Um lançamento criado por uma recorrência precisa ter o mesmo tipo dela: receita ou despesa. Acerte o tipo em Recorrências ou em Lançamentos, ou exclua o lançamento.";
   }

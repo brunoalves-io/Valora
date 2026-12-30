@@ -159,6 +159,7 @@
 .table-scroll select.import-decision { width: 100%; min-width: 14.5rem; max-width: 28rem; margin-block-start: .25rem; }
 .reconciliation-table .cell-category { width: 15rem; min-width: 12rem; }
 .reconciliation-table .cell-decision { width: 23rem; min-width: 14.5rem; }
+.reconciliation-table .cell-decision > .rest-decision { margin-block-start: .375rem; }
 .reconciliation-table .cell-decision > .cell-muted { display: block; padding-block-start: .4375rem; }
 .reconciliation-table :is(.cell-category, .cell-decision) > .cell-subtitle { margin-block-start: .25rem; text-wrap: pretty; }
 .reconciliation-table .cell-category > .cell-subtitle { display: flex; flex-wrap: wrap; gap: 0 var(--valora-space-3); overflow-wrap: anywhere; }

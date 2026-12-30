@@ -16,11 +16,12 @@ import {
   sidelessStatement,
 } from "./ui";
 import { readRows } from "../lib/readRows";
-import { settledDate, writtenDate } from "../lib/dates";
-import { openBillsFor, suggestBills } from "../lib/reconciliationAutomation";
+import { settledDate, settledOn, writtenDate } from "../lib/dates";
+import { DAYS_APART, openBillsFor, paidForOtherAmount, suggestBills } from "../lib/reconciliationAutomation";
 import { settleBill } from "../lib/settleBill";
 import { supabase } from "../lib/supabase";
 import {
+  fromOtherLines,
   parseStatementFile,
   savedSignatures,
   statementRowSignature,
@@ -44,6 +45,10 @@ type ExistingEntry = {
   account_id: string | null;
   credit_card_id: string | null;
   updated_at: string;
+  created_at: string;
+  recurrence_date: string | null;
+  installment_number: number | null;
+  partner_id: string | null;
 };
 
 type ImportRowState = StatementImportRow & {
@@ -52,7 +57,7 @@ type ImportRowState = StatementImportRow & {
   /** What the line becomes: a new entry, the settlement of an open bill (its id), or nothing until the person decides. */
   choice: string;
   bills: ExistingEntry[];
-  /** One already paid that day in the account, with the same amount and another description. */
+  /** One already paid in the account that may be this line, on that day or on another one. */
   alike: ExistingEntry | null;
   /** There was something to decide: the field stays, also after what it offered is gone. */
   asked: boolean;
@@ -63,6 +68,10 @@ const REVIEW = "__review__";
 
 /** What the import is going to write. A line to review is not, even when it was selected before. */
 const goesIn = (row: ImportRowState) => row.selected && !row.duplicate && row.choice !== REVIEW;
+
+const paidOn = (entry: ExistingEntry) => settledDate(entry.paid_at) ?? entry.due_date;
+const daysBetween = (a: string, b: string) => Math.abs(Date.parse(`${a}T12:00:00Z`) - Date.parse(`${b}T12:00:00Z`)) / 86400000;
+const sameValue = (row: StatementImportRow, { amount }: ExistingEntry) => Number(amount).toFixed(2) === row.amount.toFixed(2);
 
 /** The day some days away from another one. */
 function dayFrom(day: string, days: number) {
@@ -75,6 +84,8 @@ type Props = {
   open: boolean;
   companyId: string;
   accounts: Account[];
+  /** Of the customers and suppliers, by id: bills of the same name are told apart by them. */
+  partnerNames: Map<string, string>;
   onClose: () => void;
   onImported: () => Promise<void> | void;
 };
@@ -84,6 +95,7 @@ export function StatementImportDialog({
   open,
   companyId,
   accounts,
+  partnerNames,
   onClose,
   onImported,
 }: Props) {
@@ -124,6 +136,8 @@ export function StatementImportDialog({
     setSuccess("");
   }, [open]);
 
+  const partnerOf = ({ partner_id }: ExistingEntry) => partnerNames.get(partner_id ?? "") ?? "";
+
   /**
    * Marks the rows that are already in the account and finds the open bills that the others may have paid: without that,
    * importing could repeat them. All in one read, so that a bill settled meanwhile is not missing from the two.
@@ -143,21 +157,22 @@ export function StatementImportDialog({
       readRows<ExistingEntry>((from, to) =>
         client
           .from("transactions")
-          .select("id, description, amount, type, due_date, status, paid_at, account_id, credit_card_id, updated_at", { count: "exact" })
+          .select("id, description, amount, type, due_date, status, paid_at, account_id, credit_card_id, updated_at, created_at, recurrence_date, installment_number, partner_id", { count: "exact" })
           .eq("company_id", companyId)
           .or(
             `and(${here},due_date.gte.${first},due_date.lte.${last}),` +
-              // A day more on each side: the database counts them in another time zone.
-              `and(${here},status.eq.paid,paid_at.gte.${dayFrom(first, -1)},paid_at.lte.${dayFrom(last, 2)}),` +
+              // Written down by hand, it may have another day than the one of the bank. And a day more on each side: the
+              // database counts them in another time zone.
+              `and(${here},status.eq.paid,paid_at.gte.${dayFrom(first, -DAYS_APART - 1)},paid_at.lte.${dayFrom(last, DAYS_APART + 2)}),` +
               "and(status.eq.pending,credit_card_id.is.null)",
           )
           .order("id")
           .range(from, to),
       ),
-      readRows<{ transaction_id: string }>((from, to) =>
+      readRows<{ transaction_id: string; statement_date: string }>((from, to) =>
         client
           .from("bank_reconciliations")
-          .select("transaction_id", { count: "exact" })
+          .select("transaction_id, statement_date", { count: "exact" })
           .eq("company_id", companyId)
           .order("id")
           .range(from, to),
@@ -177,10 +192,9 @@ export function StatementImportDialog({
     }
 
     // What is on a credit card is paid with its invoice, and one that was reconciled and then opened again has its line.
-    const withLine = new Set(reconciled.data.map(({ transaction_id }) => transaction_id));
+    const withLine = new Map(reconciled.data.map(({ transaction_id, statement_date }) => [transaction_id, statement_date]));
     const openBills = data.filter(({ id, status, credit_card_id }) => status === "pending" && !credit_card_id && !withLine.has(id));
     const others = new Set(data.filter((entry) => entry.account_id === accountId && !openBills.includes(entry)));
-    const paidOn = (entry: ExistingEntry) => settledDate(entry.paid_at) ?? entry.due_date;
 
     const marked = new Set<number>();
     // The bills that this window settled, now or in a press before: they have another day and another description.
@@ -213,19 +227,25 @@ export function StatementImportDialog({
     }
     const entered = rows.filter((row, index) => goesIn(row) && marked.has(index)).length;
 
-    const alike = rows.map((row, index) =>
-      marked.has(index)
-        ? null
-        : [...others].find(
-            (entry) =>
-              entry.status === "paid" &&
-              entry.type === row.type &&
-              Number(entry.amount).toFixed(2) === row.amount.toFixed(2) &&
-              paidOn(entry) === row.date,
-          ) ?? null,
-    );
-    const offered = rows.map((row, index) => (marked.has(index) ? [] : openBillsFor(row, openBills)));
-    const suggested = suggestBills(offered.map((bills, index) => (alike[index] ? [] : bills)), accountId);
+    const paid = [...others].filter(({ status }) => status === "paid");
+    const forOtherAmount = paidForOtherAmount(paid.filter(({ id }) => !withLine.has(id)), paidOn, partnerOf);
+    const fromAnotherLine = fromOtherLines(data.filter(({ status }) => status === "paid"), paidOn);
+    const alike = rows.map((row, index) => {
+      if (marked.has(index)) return null;
+      const [nearest] = paid
+        .filter((entry) => {
+          if (entry.type !== row.type || !sameValue(row, entry)) return false;
+          const days = daysBetween(paidOn(entry), row.date);
+          // Of one that was reconciled, the day of its line is known.
+          if (!days || withLine.get(entry.id) === row.date) return true;
+          return days <= DAYS_APART && !withLine.has(entry.id) && !fromAnotherLine(row, entry);
+        })
+        .sort((a, b) => daysBetween(paidOn(a), row.date) - daysBetween(paidOn(b), row.date));
+      return nearest ?? forOtherAmount(row);
+    });
+    const offered = rows.map((row, index) => (marked.has(index) ? [] : openBillsFor(row, openBills, partnerOf)));
+    // Also of the lines that will wait: one of them may be the one that paid the bill.
+    const suggested = suggestBills(offered, accountId);
     const choices = rows.map(({ choice }, index) => {
       // What was decided stays, and what waits goes on waiting, unless the bill is no longer there to be settled.
       if (stop) {
@@ -397,7 +417,7 @@ export function StatementImportDialog({
     for (const row of selected) {
       const bill = row.bills.find(({ id }) => id === row.choice);
       if (!bill) continue;
-      const { refused, unknown } = await settleBill(supabase, { companyId, accountId, bill, paidOn: row.date, stamp: new Date().toISOString() });
+      const { refused, unknown } = await settleBill(supabase, { companyId, accountId, bill, paidAt: settledOn(row.date), stamp: new Date().toISOString() });
       // Refused, the line waits, so that the next press does not stop at it again.
       if (refused) return unknown ? stopped() : stopped(`“${row.description}” não entrou: ${describeError(refused)}`, row.id);
       settledNow.add(bill.id);
@@ -622,7 +642,7 @@ export function StatementImportDialog({
                             <option value={NEW}>Criar novo lançamento</option>
                             {row.bills.map((bill) => (
                               <option key={bill.id} value={bill.id}>
-                                Dar baixa em {bill.description} · vencimento {writtenDate(bill.due_date)}{plannedElsewhere(bill)}
+                                Dar baixa em {bill.description}{partnerOf(bill) && `, ${partnerOf(bill)}`} · vencimento {writtenDate(bill.due_date)}{plannedElsewhere(bill)}
                               </option>
                             ))}
                           </select>
@@ -632,7 +652,7 @@ export function StatementImportDialog({
                               : row.choice !== REVIEW
                                 ? `A baixa fica em ${writtenDate(row.date)}.`
                                 : row.alike
-                                  ? `“${row.alike.description}” já está ${row.type === "income" ? "recebido" : "pago"} nesta conta, neste dia e com este valor. Pode ser o mesmo.`
+                                  ? `“${row.alike.description}” já está ${row.type === "income" ? "recebido" : "pago"} nesta conta, ${paidOn(row.alike) === row.date ? "neste dia" : `em ${writtenDate(paidOn(row.alike))}`} e ${sameValue(row, row.alike) ? "com este valor" : `por ${money.format(Number(row.alike.amount))}`}. Se for o mesmo, deixe assim: a linha não entra.`
                                   : row.bills.length > 0
                                     ? "Há conta em aberto com este valor. Escolha a baixa ou crie um lançamento novo."
                                     : "A conta desta linha mudou ou já teve a baixa. Confira antes de criar um lançamento."}

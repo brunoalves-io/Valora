@@ -27,11 +27,14 @@ import {
   goToForm,
 } from "./ui";
 import { useCompany } from "../contexts/CompanyContext";
-import { settledDate } from "../lib/dates";
+import { settledDate, settledOn } from "../lib/dates";
+import { inCents } from "../lib/money";
 import { readRows } from "../lib/readRows";
 import { settleBill } from "../lib/settleBill";
+import { NO_ANSWER, paidBy, paidByTry, settle, undoSettlement, type LineTry } from "../lib/settlements";
 import { supabase } from "../lib/supabase";
 import {
+  fromOtherLines,
   NOTHING_LEFT_OUT,
   parseStatementFile,
   statementReferences,
@@ -47,10 +50,13 @@ import {
   type CategorySuggestion,
 } from "../lib/categorization";
 import {
+  CLOSE_AMOUNT,
   detectOwnAccountTransfer,
   detectPotentialDuplicate,
   evaluateSafeAutoMatch,
   openBillsFor,
+  otherAmountBills,
+  paidForOtherAmount,
   suggestBills,
   type AutomationReconciliationRecord,
   type CompanyBankMovement,
@@ -75,7 +81,11 @@ type Transaction = {
   account_id: string | null;
   category_id: string | null;
   credit_card_id: string | null;
+  partner_id: string | null;
   updated_at: string;
+  created_at: string;
+  recurrence_date: string | null;
+  installment_number: number | null;
 };
 
 type Reconciliation = AutomationReconciliationRecord;
@@ -107,6 +117,8 @@ type OpenFinanceTransaction = {
 type Candidate = {
   transaction: Transaction;
   score: number;
+  /** Of a bill: it has more than the amount in common with the line. */
+  likely?: boolean;
 };
 
 type Recommendation = {
@@ -116,7 +128,12 @@ type Recommendation = {
   candidates: Candidate[];
   defaultChoice: string;
   confidence: "strong" | "possible" | "none";
+  /** One already paid that may be this line, without enough in common for it to be suggested. */
+  alreadyPaid?: Transaction;
 };
+
+/** Of a bill paid in part: what was not paid is still owed, or was a discount. */
+type Rest = "open" | "discount";
 
 
 function normalizedWords(value: string) {
@@ -149,6 +166,11 @@ function daysApart(a: string, b: string) {
   const first = new Date(a + "T12:00:00").getTime();
   const second = new Date(b + "T12:00:00").getTime();
   return Math.round(Math.abs(first - second) / 86400000);
+}
+
+/** What the bank moved beyond the amount of the bill, in cents. Below zero, what is missing. */
+function difference(row: StatementImportRow, bill: Transaction) {
+  return inCents(row.amount) - inCents(Number(bill.amount));
 }
 
 function transactionDate(transaction: Transaction) {
@@ -238,7 +260,17 @@ export function BankReconciliationPage() {
   const [fileName, setFileName] = useState("");
   const [choices, setChoices] = useState<Record<string, string>>({});
   /** The bill of each line (by its reference) that was being settled when something went wrong. */
+  // What was already paid when a chosen bill changed: the person had seen it, and chose the bill.
+  const [seenPaid, setSeenPaid] = useState<Set<string>>(new Set());
+  // Decided with the list filtered: they stay there, with what is still to be said of them.
+  const [decided, setDecided] = useState<Set<string>>(new Set());
   const [interrupted, setInterrupted] = useState<Record<string, string>>({});
+  /** What is missing in a line for the bill chosen for it, by `restKey`. Without a choice, it is still owed. */
+  const [rests, setRests] = useState<Record<string, Rest>>({});
+  // What was sent to settle a bill for each line, until the line is reconciled: a payment whose answer was lost is not
+  // made again, for that bill or for another one.
+  const tries = useRef<Record<string, LineTry[]>>({});
+  const [partnerNames, setPartnerNames] = useState<Map<string, string>>(new Map());
   const [categoryChoices, setCategoryChoices] = useState<Record<string, string>>({});
   const [showRules, setShowRules] = useState(false);
   const [ruleDraft, setRuleDraft] = useState<{
@@ -336,6 +368,22 @@ export function BankReconciliationPage() {
     void loadCategorizationData();
   }, [activeCompany?.id]);
 
+  // The line of the bank often has the name of who was paid. Without them, only the names of the bills are compared.
+  useEffect(() => {
+    if (!supabase || !activeCompany) return;
+    const client = supabase;
+    const companyId = activeCompany.id;
+    let cancelled = false;
+    void readRows<{ id: string; name: string }>((from, to) =>
+      client.from("business_partners").select("id, name", { count: "exact" }).eq("company_id", companyId).order("id").range(from, to),
+    ).then(({ data }) => {
+      if (!cancelled) setPartnerNames(new Map(data.map(({ id, name }) => [id, name])));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeCompany?.id]);
+
   async function loadAutomationSettings() {
     if (!supabase || !activeCompany) return;
 
@@ -422,7 +470,7 @@ export function BankReconciliationPage() {
       readRows<Transaction>((from, to) =>
         client
           .from("transactions")
-          .select("id, description, amount, type, status, due_date, paid_at, account_id, category_id, credit_card_id, updated_at", { count: "exact" })
+          .select("id, description, amount, type, status, due_date, paid_at, account_id, category_id, credit_card_id, partner_id, updated_at, created_at, recurrence_date, installment_number", { count: "exact" })
           .eq("company_id", companyId)
           .or(`and(status.eq.paid,account_id.eq.${account}),and(status.eq.pending,credit_card_id.is.null)`)
           .order("due_date", { ascending: false })
@@ -552,6 +600,10 @@ export function BankReconciliationPage() {
     setSuccess("");
   }, [accountId]);
 
+  // The lines of another file may have the same ids.
+  useEffect(() => setRests({}), [parsed]);
+  useEffect(() => setDecided(new Set()), [parsed, situationFilter, exceptionsOnly]);
+
   const reconciledTransactionIds = useMemo(
     () => new Set(reconciliations.map((item) => item.transaction_id)),
     [reconciliations],
@@ -660,21 +712,45 @@ export function BankReconciliationPage() {
     });
 
     // The bills only come in after that, for all the lines at once: which line paid each one depends on the others.
-    const offered = lines.map(({ row, alreadyReconciled }) => (alreadyReconciled ? [] : openBillsFor(row, open)));
+    const partnerOf = ({ partner_id }: Transaction) => partnerNames.get(partner_id ?? "") ?? "";
+    const offered = lines.map(({ row, alreadyReconciled }) => (alreadyReconciled ? [] : openBillsFor(row, open, partnerOf)));
     const undecided = lines.map(({ defaultChoice }, index) => (defaultChoice === "__new__" ? offered[index] : []));
     const suggested = suggestBills(undecided, accountId);
+    const othersFor = otherAmountBills(open, partnerOf);
+    const isFree = ({ id }: Transaction) => !usedByAutoMatch.has(id) && !settledFor.has(id);
+    const fromAnotherLine = fromOtherLines(paid, transactionDate);
+    const paidFor = paidForOtherAmount(paid.filter((entry) => isFree(entry) && !reconciledTransactionIds.has(entry.id)), transactionDate, partnerOf);
 
-    return lines.map((line, index) => {
-      const candidates = [...line.candidates, ...offered[index]];
-      if (!undecided[index].some(({ likely }) => likely)) return { ...line, candidates };
-      const mayBePaid = line.candidates.some(
-        ({ transaction: { id } }) => !usedByAutoMatch.has(id) && !settledFor.has(id),
-      );
-      const bill = mayBePaid ? null : suggested[index];
+    const othersOf = lines.map(({ row, alreadyReconciled }) => (alreadyReconciled ? [] : othersFor(row)));
+    // A bill that ends up not chosen for a line is still one that another line may have paid.
+    const possible = suggested.map((id, index) => (lines[index].candidates.some(({ transaction }) => isFree(transaction)) ? null : id));
+    const namesOther = (index: number, chosen: Array<string | null>) =>
+      othersOf[index].some(({ likely, transaction: { id } }) => likely && !chosen.includes(id));
+    const bills = possible.map((id, index) => {
+      const pick = id && open.find((bill) => bill.id === id);
+      // One with nothing but the amount in common, when another one has the name that the bank says: the person decides.
+      return pick && (descriptionSimilarity(lines[index].row.description, pick.description) || !namesOther(index, possible)) ? pick.id : null;
+    });
+
+    const read = lines.map((line, index): Recommendation => {
+      const others = othersOf[index];
+      const candidates = [...line.candidates, ...offered[index], ...others];
+      if (!undecided[index].some(({ likely }) => likely)) {
+        const mayBeOne = line.defaultChoice === "__new__" && namesOther(index, bills);
+        return { ...line, candidates, defaultChoice: mayBeOne ? "__review__" : line.defaultChoice };
+      }
+      const bill = bills[index];
       // Created without a look, the entry would be the same bill twice.
       return { ...line, candidates, defaultChoice: bill ?? "__review__", confidence: bill ? "possible" : "none" };
     });
-  }, [parsed, reconciliationByReference, reconciledTransactionIds, transactions, accountId, interrupted]);
+    // It may be written down already, or its bill may have been settled with no answer: created without a look, the entry
+    // would be the same payment twice.
+    return read.map((line, index) => {
+      if (line.defaultChoice !== "__new__" && line.defaultChoice !== "__review__") return line;
+      const alreadyPaid = lines[index].candidates.find(({ transaction }) => isFree(transaction) && !fromAnotherLine(line.row, transaction))?.transaction ?? paidFor(line.row) ?? undefined;
+      return alreadyPaid || interrupted[line.reference] ? { ...line, alreadyPaid, defaultChoice: "__review__" } : line;
+    });
+  }, [parsed, reconciliationByReference, reconciledTransactionIds, transactions, accountId, interrupted, partnerNames]);
 
   const automationAnalysis = useMemo(() => {
     const result: Record<
@@ -792,6 +868,12 @@ export function BankReconciliationPage() {
         result[rowId] = chosen;
         continue;
       }
+      // The bill chosen has changed: the person looks at it again, unless a payment that was not there explains the line.
+      if (chosen === "__changed__" && !recommendation.alreadyReconciled) {
+        const paid = recommendation.candidates.some(({ transaction: { id, status } }) => status === "paid" && id === recommendation.defaultChoice && !seenPaid.has(id));
+        result[rowId] = paid ? recommendation.defaultChoice : "__review__";
+        continue;
+      }
 
       const analysis = automationAnalysis[rowId];
       result[rowId] =
@@ -800,7 +882,7 @@ export function BankReconciliationPage() {
           : recommendation.defaultChoice;
     }
     return result;
-  }, [choices, recommendations, automationAnalysis]);
+  }, [choices, recommendations, automationAnalysis, seenPaid]);
 
   const transactionById = useMemo(
     () => new Map(transactions.map((transaction) => [transaction.id, transaction])),
@@ -946,7 +1028,7 @@ export function BankReconciliationPage() {
 
       const analysis = automationAnalysis[row.id];
 
-      if (exceptionsOnly && !analysis?.isException) return false;
+      if (exceptionsOnly && !analysis?.isException && !decided.has(row.id)) return false;
 
       if (typeFilter !== "all" && row.type !== typeFilter) return false;
 
@@ -956,7 +1038,7 @@ export function BankReconciliationPage() {
         if (!Number.isFinite(rowDate) || now - rowDate > days * 86400000) return false;
       }
 
-      if (situationFilter !== "all") {
+      if (situationFilter !== "all" && !decided.has(row.id)) {
         const situation =
           recommendation.alreadyReconciled || choice === "__done__"
             ? "done"
@@ -996,6 +1078,7 @@ export function BankReconciliationPage() {
     situationFilter,
     exceptionsOnly,
     automationAnalysis,
+    decided,
   ]);
 
   const reconciledPercent = summary.total
@@ -1307,6 +1390,18 @@ export function BankReconciliationPage() {
     if (accountId !== currentAccount.current) return true;
 
     if (!transactionResult.error) {
+      // Chosen for the bill as it was on the screen. Changed since then, it may have been paid already with this same
+      // money: what is left of it has the same id, and the choice would pay it again.
+      const seen = new Map(transactions.map(({ id, updated_at }) => [id, updated_at]));
+      const changed = new Set(
+        transactionResult.data
+          .filter(({ id, status, updated_at }) => status === "pending" && seen.has(id) && seen.get(id) !== updated_at)
+          .map(({ id }) => id),
+      );
+      if (changed.size) {
+        setChoices((current) => Object.fromEntries(Object.entries(current).map(([id, choice]) => [id, changed.has(choice) ? "__changed__" : choice])));
+        setSeenPaid(new Set(transactions.filter(({ status }) => status === "paid").map(({ id }) => id)));
+      }
       setTransactions(transactionResult.data);
     }
 
@@ -1442,17 +1537,106 @@ export function BankReconciliationPage() {
     autoEligibleRecommendations,
   ]);
 
-  /** Opens again a bill that `settleBill` settled, unless someone changed it after that. Answers how it was left. */
-  async function giveBack(client: NonNullable<typeof supabase>, companyId: string, bill: Transaction, stamp: string) {
+  /** Opens again a bill that was just settled, unless someone changed it after that. Answers how it was left. */
+  async function giveBack(client: NonNullable<typeof supabase>, companyId: string, bill: Transaction, entryId: string, stamp: string | null) {
+    const stillOpen = `“${bill.description}” continua em aberto.`;
+    const unsure = `Confira “${bill.description}” em Lançamentos: ela pode ter ficado com a baixa.`;
+    // The bank confirmed it, for another line or on another computer.
+    const { data: lines, error: unread } = await client
+      .from("bank_reconciliations")
+      .select("id")
+      .eq("company_id", companyId)
+      .eq("transaction_id", entryId)
+      .limit(1);
+    if (unread || lines.length) return unsure;
+    let settledAt = stamp;
+    // Settled for another amount, it was the database that wrote it.
+    if (!settledAt) {
+      const { data: written } = await client.from("transactions").select("id, updated_at").eq("id", entryId).eq("company_id", companyId);
+      if (!written?.length) return unsure;
+      settledAt = String(written[0].updated_at);
+      if (entryId !== bill.id) {
+        const undone = await undoSettlement(client, companyId, { ...bill, id: entryId, updated_at: settledAt });
+        return undone.done ? stillOpen : unsure;
+      }
+    }
     const { data } = await client
       .from("transactions")
       .update({ status: "pending", paid_at: null, account_id: bill.account_id, updated_at: new Date().toISOString() })
       .eq("id", bill.id)
       .eq("company_id", companyId)
       .eq("status", "paid")
-      .eq("updated_at", stamp)
+      .eq("updated_at", settledAt)
       .select("id");
-    return data?.length ? `“${bill.description}” continua em aberto.` : `Confira “${bill.description}” em Lançamentos: ela pode ter ficado com a baixa.`;
+    return data?.length ? stillOpen : unsure;
+  }
+
+  /** The answer is of what was missing when it was given: with another difference, it is asked again. */
+  const restKey = (row: StatementImportRow, bill: Transaction) => `${row.id} ${bill.id} ${difference(row, bill)}`;
+
+  /** Some banks give the same number to more than one movement. */
+  const lineKey = ({ row, reference }: Recommendation) => [accountId, reference, row.date, row.amount].join(" ");
+
+  /** What an earlier try paid for the line without telling. What a bill is worth now does not say that: what is left of it may be the same as the line. */
+  async function paidBefore(client: NonNullable<typeof supabase>, companyId: string, recommendation: Recommendation) {
+    for (const earlier of tries.current[lineKey(recommendation)] ?? []) {
+      const { entryId, unread } = await paidByTry(client, companyId, earlier);
+      if (unread) return "unread" as const;
+      if (!entryId) continue;
+      const { data: used, error } = await client
+        .from("bank_reconciliations")
+        .select("statement_reference")
+        .eq("company_id", companyId)
+        .eq("transaction_id", entryId);
+      if (error) return "unread" as const;
+      // Reconciled since then with another line, it is of that one.
+      if (used.every(({ statement_reference }) => statement_reference === recommendation.reference)) return { ...earlier, entryId };
+    }
+    return null;
+  }
+
+  /** Settles a bill for what the bank moved. Answers with the entry to reconcile, or why there is none. */
+  async function settleForLine(client: NonNullable<typeof supabase>, companyId: string, recommendation: Recommendation, bill: Transaction, before: (LineTry & { entryId: string }) | null) {
+    const { row } = recommendation;
+    const paidAt = settledOn(row.date);
+    const stamp = new Date().toISOString();
+    const keepRestOpen = difference(row, bill) < 0 && rests[restKey(row, bill)] !== "discount";
+    const settled = (entryId: string, written: string | null, note = "") => ({ entryId, stamp: written, paidAt, refused: null, note });
+    const refuse = (refused: string) => ({ entryId: bill.id, stamp: null, paidAt, refused, note: "" });
+
+    if (before) {
+      const isPart = before.entryId !== bill.id;
+      return settled(before.entryId, before.requestId ? null : before.stamp, !before.requestId || isPart === keepRestOpen ? "" : `O pagamento de “${bill.description}” já tinha sido registrado: o que falta ${isPart ? "continua em aberto" : "ficou como desconto"}.`);
+    }
+
+    const sent = (tries.current[lineKey(recommendation)] ??= []);
+
+    if (!difference(row, bill)) {
+      sent.push({ billId: bill.id, description: bill.description, stamp, paidAt, accountId });
+      const { refused, unknown } = await settleBill(client, { companyId, accountId, bill, paidAt, stamp });
+      // Refused for sure, it paid nothing.
+      if (refused && !unknown) sent.pop();
+      return refused ? refuse(describeError(refused)) : settled(bill.id, stamp);
+    }
+
+    const again = sent.find(({ billId, requestId }) => billId === bill.id && requestId)?.requestId;
+    const id = again ?? crypto.randomUUID();
+    if (!again) sent.push({ billId: bill.id, description: bill.description, requestId: id, stamp, paidAt, accountId });
+    const answer = await settle(client, companyId, bill, { id, stamp, paidAt, accountId, amount: inCents(row.amount) / 100, keepRestOpen });
+    if (answer.done) return settled(answer.entryId ?? bill.id, null);
+    const { entryId } = await paidBy(client, companyId, id);
+    return entryId ? settled(entryId, null) : refuse(answer.refused);
+  }
+
+  /** What was settled, on the screen: if the list cannot be read again, the line still has the entry to be reconciled. */
+  function showSettled(row: StatementImportRow, bill: Transaction, { entryId, stamp, paidAt }: { entryId: string; stamp: string | null; paidAt: string }) {
+    const paid = { ...bill, id: entryId, status: "paid" as const, amount: row.amount, paid_at: paidAt, account_id: accountId, updated_at: stamp ?? bill.updated_at };
+    setTransactions((current) => {
+      if (current.some(({ id, status }) => id === entryId && status === "paid")) return current;
+      if (entryId === bill.id) return current.map((entry) => (entry.id === bill.id ? paid : entry));
+      const left = (inCents(Number(bill.amount)) - inCents(row.amount)) / 100;
+      return [paid, ...current.map((entry) => (entry.id === bill.id && left > 0 ? { ...entry, amount: left } : entry))];
+    });
   }
 
   async function confirmReconciliation() {
@@ -1502,13 +1686,18 @@ export function BankReconciliationPage() {
     let completed = 0;
     let settled = 0;
     let categoriesUpdated = 0;
+    const notes: string[] = [];
 
     const stop = async (reason: string, description: string) => {
-      setError(`A conciliação foi interrompida após ${plural(completed, "item", "itens")}, em “${description}”. ${reason}`);
+      setError(`A conciliação foi interrompida após ${plural(completed, "item", "itens")}, em “${description}”. ${[reason, ...notes].join(" ")}`);
       // Also the categories: the next press would send the one that was refused.
       await Promise.all([reloadReconciliations(), loadCategorizationData()]);
       setSaving(false);
     };
+
+    // First the ones whose payment may already be there: another line of the same amount would take it.
+    const tried = (recommendation: Recommendation) => Boolean(tries.current[lineKey(recommendation)]?.length);
+    pending.sort((a, b) => Number(tried(b)) - Number(tried(a)));
 
     for (const recommendation of pending) {
       const choice = effectiveChoices[recommendation.row.id];
@@ -1519,14 +1708,30 @@ export function BankReconciliationPage() {
       // Null keeps the one that the entry already has. Sent again, it is refused when it was deactivated since then.
       const categoryId = (chosenCategoryId !== entryOf(recommendation)?.category_id && chosenCategoryId) || null;
 
-      const stamp = new Date().toISOString();
+      const before = await paidBefore(client, companyId, recommendation);
+      if (before === "unread") {
+        await stop(NO_ANSWER, recommendation.row.description);
+        return;
+      }
+      if (before && choice !== before.billId && choice !== before.entryId) {
+        // The first choice was saved: with this one too, the same money would be paid twice.
+        setInterrupted((current) => ({ ...current, [recommendation.reference]: before.entryId }));
+        setChoices((current) => ({ ...current, [recommendation.row.id]: before.entryId }));
+        await stop(
+          `A baixa em “${before.description}”, escolhida antes para esta linha, já tinha sido registrada. Se não era esta, desfaça a baixa em Lançamentos e escolha de novo.`,
+          recommendation.row.description,
+        );
+        return;
+      }
+
       // The database only reconciles what is paid.
-      const settlement = bill && (await settleBill(client, { companyId, accountId, bill, paidOn: recommendation.row.date, stamp }));
-      const refused = settlement?.refused && describeError(settlement.refused);
-      if (bill && refused) {
+      const settlement = bill && (await settleForLine(client, companyId, recommendation, bill, before));
+      if (settlement?.note) notes.push(settlement.note);
+      const entryId = settlement ? settlement.entryId : transactionId;
+      if (settlement?.refused) {
         // Without an answer, it may have been settled all the same.
-        setInterrupted((current) => ({ ...current, [recommendation.reference]: bill.id }));
-        await stop(refused, recommendation.row.description);
+        setInterrupted((current) => ({ ...current, [recommendation.reference]: settlement.entryId }));
+        await stop(settlement.refused, recommendation.row.description);
         return;
       }
 
@@ -1535,7 +1740,7 @@ export function BankReconciliationPage() {
         {
           p_company_id: companyId,
           p_account_id: accountId,
-          p_transaction_id: transactionId,
+          p_transaction_id: entryId,
           p_source_format: parsed.format,
           p_statement_reference: recommendation.reference,
           p_statement_date: recommendation.row.date,
@@ -1551,21 +1756,32 @@ export function BankReconciliationPage() {
 
       if (reconcileError) {
         let left = "";
-        if (bill && /already reconciled/i.test(reconcileError.message)) {
-          left = ` ${await giveBack(client, companyId, bill, stamp)}`;
-        } else if (bill) {
+        if (bill && settlement && /already reconciled/i.test(reconcileError.message)) {
+          left = ` ${await giveBack(client, companyId, bill, settlement.entryId, settlement.stamp)}`;
+        } else if (bill && settlement) {
           // The money did go through the bank, so the bill stays settled, and it stays the choice of the line.
           left = ` “${bill.description}” já ficou com a baixa; falta só conciliar.`;
-          setInterrupted((current) => ({ ...current, [recommendation.reference]: bill.id }));
+          // Of a part, it is the part: the bill is still open, and would take another one.
+          setInterrupted((current) => ({ ...current, [recommendation.reference]: settlement.entryId }));
+          setChoices((current) => ({ ...current, [recommendation.row.id]: settlement.entryId }));
+          showSettled(recommendation.row, bill, settlement);
         }
         await stop(describeError(reconcileError.message) + left, recommendation.row.description);
         return;
       }
 
-      if (bill && reconciledId && reconciledId !== bill.id) {
+      if (bill && settlement && reconciledId && reconciledId !== settlement.entryId) {
         // The line had been reconciled on another computer, with another entry: this bill was not the one paid.
         await stop(
-          `Esta linha já tinha sido conciliada com outro lançamento. ${await giveBack(client, companyId, bill, stamp)}`,
+          `Esta linha já tinha sido conciliada com outro lançamento. ${await giveBack(client, companyId, bill, settlement.entryId, settlement.stamp)}`,
+          recommendation.row.description,
+        );
+        return;
+      }
+
+      if (!bill && entryId && reconciledId && reconciledId !== entryId) {
+        await stop(
+          `Esta linha já tinha sido conciliada com outro lançamento. “${chosen?.description ?? recommendation.row.description}” continua como pago: confira em Lançamentos se o pagamento não está repetido.`,
           recommendation.row.description,
         );
         return;
@@ -1573,6 +1789,7 @@ export function BankReconciliationPage() {
 
       completed += 1;
       if (bill) settled += 1;
+      delete tries.current[lineKey(recommendation)];
     }
 
     for (const recommendation of categoryOnlyUpdates) {
@@ -1629,7 +1846,8 @@ export function BankReconciliationPage() {
       );
     }
 
-    setSuccess(`${messages.join(" e ")}.`);
+    setDecided(new Set());
+    setSuccess([`${messages.join(" e ")}.`, ...notes].join(" "));
     if (!listed) setError(SAVED_UNREAD);
     setSaving(false);
   }
@@ -1640,6 +1858,12 @@ export function BankReconciliationPage() {
     setPeriodFilter("all");
     setSituationFilter("all");
     setExceptionsOnly(false);
+  }
+
+  /** Bills of the same name are told apart by their customer or supplier. */
+  function nameOf({ description, partner_id }: Transaction) {
+    const partner = partnerNames.get(partner_id ?? "");
+    return partner ? `${description}, ${partner}` : description;
   }
 
   /** The account that a bill was planned for, when it is not this one. */
@@ -1769,8 +1993,9 @@ export function BankReconciliationPage() {
               <strong>Analisar e conciliar</strong>
               <span>
                 Confirme as sugestões e crie o que falta. Uma conta em aberto recebe a baixa no dia em que o
-                dinheiro passou no banco. Duplicidades, transferências entre contas
-                próprias e casos ambíguos esperam a sua revisão.
+                dinheiro passou no banco. Se o valor for diferente, a linha oferece a conta e você diz o que é a
+                diferença. Duplicidades, transferências entre contas próprias e casos ambíguos esperam a sua
+                revisão.
               </span>
             </li>
           </ol>
@@ -2303,6 +2528,8 @@ export function BankReconciliationPage() {
                       const selectedCandidate = recommendation.candidates.find(
                         (candidate) => candidate.transaction.id === choice,
                       );
+                      const billToSettle = selectedCandidate?.transaction.status === "pending" ? selectedCandidate.transaction : null;
+                      const extra = billToSettle ? difference(row, billToSettle) : 0;
                       const analysis = automationAnalysis[row.id];
                       const reconciliationRecord =
                         reconciliationByReference.get(recommendation.reference);
@@ -2324,7 +2551,7 @@ export function BankReconciliationPage() {
                                     ? "review"
                                     : choice === "__new__"
                                       ? "new"
-                                      : selectedCandidate?.transaction.status === "pending"
+                                      : billToSettle
                                         ? "settle"
                                         : "match";
                       const selectedCategoryId =
@@ -2345,22 +2572,41 @@ export function BankReconciliationPage() {
                         categoryOptions.some(({ id, active }) => id === selectedCategoryId && active !== false) &&
                         categorySuggestion?.source !== "rule" &&
                         safeRulePattern;
+                      const { alreadyPaid } = recommendation;
+                      const openBill = recommendation.candidates.find(
+                        ({ transaction: { id, status, amount } }) =>
+                          status === "pending" && !selectedTransactionIds.has(id) && Math.abs(row.amount / Number(amount) - 1) <= CLOSE_AMOUNT,
+                      )?.transaction;
                       const hint =
-                        choice === "__review__"
+                        choice === "__review__" && choices[row.id] === "__changed__" && !alreadyPaid && !interrupted[recommendation.reference]
+                          ? "A conta escolhida mudou em outro lugar. Confira como ela está e escolha de novo."
+                        : choice === "__review__"
                           ? analysis?.transferRisk
                             ? "Há uma movimentação oposta de mesmo valor em outra conta própria. Revise antes de tratar como receita ou despesa."
                             : analysis?.duplicateRisk
                               ? "Existe uma conciliação muito parecida. Revise para evitar duplicidade."
-                              : "Há conta em aberto com este valor. Escolha a baixa ou crie um lançamento novo."
+                              : interrupted[recommendation.reference]
+                                ? "A baixa desta linha foi interrompida. Confira em Lançamentos se o pagamento já está lá antes de criar outro."
+                              : alreadyPaid && !difference(row, alreadyPaid)
+                                ? `“${alreadyPaid.description}” já está ${row.type === "income" ? "recebido" : "pago"} em ${formatDate(transactionDate(alreadyPaid))}, com este valor. Se for o mesmo, escolha “Vincular a”. Se não for, ${openBill ? "escolha a baixa ou " : ""}crie um lançamento novo.`
+                              : alreadyPaid
+                                ? `“${alreadyPaid.description}” já está ${row.type === "income" ? "recebido" : "pago"} em ${formatDate(transactionDate(alreadyPaid))}, por ${money.format(Number(alreadyPaid.amount))}. Se for o mesmo, desfaça a baixa em Lançamentos e volte aqui para registrar com o valor do banco.`
+                              : recommendation.candidates.some(({ transaction }) => transaction.status === "pending" && !difference(row, transaction))
+                                ? recommendation.candidates.some(({ transaction, likely }) => likely && difference(row, transaction))
+                                  ? "Há conta em aberto com este valor, e outra com este nome e outro valor. Escolha a baixa certa ou crie um lançamento novo."
+                                  : "Há conta em aberto com este valor. Escolha a baixa ou crie um lançamento novo."
+                                : "Há conta em aberto parecida, com outro valor. Escolha a baixa ou crie um lançamento novo."
                           : selectedCandidate
-                            ? selectedCandidate.transaction.status === "pending"
-                              ? `“${selectedCandidate.transaction.description}”, vencimento ${formatDate(selectedCandidate.transaction.due_date)}. A baixa fica em ${formatDate(row.date)}.`
+                            ? billToSettle
+                              ? `“${billToSettle.description}”${extra ? `, de ${money.format(Number(billToSettle.amount))}` : ""}, vencimento ${formatDate(billToSettle.due_date)}. A baixa fica em ${formatDate(row.date)}${extra > 0 ? `, com ${money.format(extra / 100)} de juros ou multa` : ""}.${extra < 0 ? ` Faltam ${money.format(-extra / 100)}.` : ""}`
                               : recommendation.confidence === "strong"
                               ? "Sugestão forte por valor, data e descrição."
                               : recommendation.confidence === "possible"
                                 ? "Sugestão automática. Revise antes de confirmar."
                                 : "Correspondência escolhida manualmente."
-                            : "";
+                            : choice === "__new__" && openBill
+                              ? `“${openBill.description}”, de ${money.format(Number(openBill.amount))}, está em aberto, com vencimento ${formatDate(openBill.due_date)}. Se for esta conta, escolha a baixa.`
+                              : "";
 
                       return (
                         <tr
@@ -2447,16 +2693,16 @@ export function BankReconciliationPage() {
                                 <select
                                   aria-label={`O que fazer com ${row.description}`}
                                   value={choice}
-                                  onChange={(event) =>
-                                    setChoices((current) => ({
-                                      ...current,
-                                      [row.id]: event.target.value,
-                                    }))
-                                  }
+                                  onChange={(event) => {
+                                    const next = event.target.value;
+                                    setChoices((current) => ({ ...current, [row.id]: next }));
+                                    setDecided((current) => new Set(current).add(row.id));
+                                  }}
                                   disabled={saving || !canManage}
                                 >
                                   {(analysis?.duplicateRisk ||
                                     analysis?.transferRisk ||
+                                    choice === "__review__" ||
                                     recommendation.defaultChoice === "__review__") && (
                                     <option value="__review__">
                                       Revisar antes de conciliar
@@ -2469,12 +2715,27 @@ export function BankReconciliationPage() {
                                       value={candidate.transaction.id}
                                     >
                                       {candidate.transaction.status === "pending"
-                                        ? `Dar baixa em ${candidate.transaction.description} · vencimento ${formatDate(candidate.transaction.due_date)}${plannedElsewhere(candidate.transaction)}`
-                                        : `Vincular a ${candidate.transaction.description} · ${formatDate(transactionDate(candidate.transaction))} · ${money.format(Number(candidate.transaction.amount))}`}
+                                        ? `Dar baixa em ${nameOf(candidate.transaction)}${difference(row, candidate.transaction) ? `, de ${money.format(Number(candidate.transaction.amount))}` : ""} · vencimento ${formatDate(candidate.transaction.due_date)}${plannedElsewhere(candidate.transaction)}`
+                                        : `Vincular a ${nameOf(candidate.transaction)} · ${formatDate(transactionDate(candidate.transaction))} · ${money.format(Number(candidate.transaction.amount))}`}
                                     </option>
                                   ))}
                                   <option value="__skip__">Ignorar movimentação</option>
                                 </select>
+                                {billToSettle && extra < 0 && (
+                                  <select
+                                    className="rest-decision"
+                                    aria-label={`Os ${money.format(-extra / 100)} que faltam para ${billToSettle.description} em ${row.description}`}
+                                    value={rests[restKey(row, billToSettle)] ?? "open"}
+                                    onChange={(event) => {
+                                      const rest = event.target.value as Rest;
+                                      setRests((current) => ({ ...current, [restKey(row, billToSettle)]: rest }));
+                                    }}
+                                    disabled={saving || !canManage}
+                                  >
+                                    <option value="open">Continua em aberto</option>
+                                    <option value="discount">Foi desconto</option>
+                                  </select>
+                                )}
                                 {hint && <span className="cell-subtitle">{hint}</span>}
                               </>
                             )}
@@ -2494,7 +2755,8 @@ export function BankReconciliationPage() {
               {feedbackInBar && feedback}
               {hasTransactionConflict && (
                 <Notice tone="error" title="O mesmo lançamento foi escolhido em mais de uma linha">
-                  Escolha lançamentos diferentes para poder confirmar.
+                  Escolha lançamentos diferentes para poder confirmar. Se são partes da mesma conta, ignore uma das
+                  linhas por enquanto, confirme e depois volte a ela.
                 </Notice>
               )}
               <div className="form-actions">

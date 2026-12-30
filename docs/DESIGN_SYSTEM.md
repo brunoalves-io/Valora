@@ -326,9 +326,9 @@ só vale depois de outra tecla ou de um aperto do mouse, que mostram que ela foi
 Enter conta uma vez só em todo o aplicativo (`main.tsx`), menos em texto de várias linhas.
 Quando a ação é recusada, a pergunta fecha, para a mensagem ficar à vista.
 
-Dar baixa (pagar fatura, marcar como pago ou recebido) também passa pelo
-`ConfirmDialog`, com `tone="primary"` e uma `fact-list` com valor, conta e
-vencimento: quem confirma vê de onde o dinheiro sai ou onde ele entra.
+Pagar fatura e desfazer uma baixa passam pelo `ConfirmDialog`, com `tone="primary"` e uma
+`fact-list`: quem confirma vê o valor e de onde ele sai ou aonde volta. Marcar como pago ou
+recebido abre o `SettleDialog`, com valor, data e conta já preenchidos (ver "Baixa de uma conta").
 
 ### Tabelas
 
@@ -384,6 +384,56 @@ vencimento: quem confirma vê de onde o dinheiro sai ou onde ele entra.
 - Informação de apoio vai na segunda linha da célula (`cell-subtitle`) antes de
   virar mais uma coluna.
 
+## Baixa de uma conta
+
+`SettleDialog` é o mesmo em Contas a pagar, Contas a receber e Lançamentos. A data não passa de hoje.
+
+- **Valor da conta:** só muda o lançamento (`settleBill`). Funciona também em um banco que ainda não
+  recebeu `20261229120000_bill_settlements.sql`.
+- **Valor maior:** a diferença é juros ou multa. **Menor:** a pessoa diz se o resto continua em aberto
+  (o que já vem escolhido) ou se foi desconto. A janela escreve o que vai acontecer antes de confirmar.
+- **Parte:** é um lançamento próprio, já pago, com o mesmo vencimento e a mesma classificação. O valor
+  da conta diminui, então a soma dos dois não muda, e saldos e relatórios não precisam saber de nada.
+  A conta guarda o que é só dela: recorrência, parcela e anexos.
+
+`settle_transaction` só grava se a conta está como a tela a leu. A mesma tentativa enviada de novo, por
+falta de resposta, não repete o pagamento. `transaction_settlements` guarda quanto da conta cada
+pagamento quitou; só as funções do banco escrevem ali.
+
+"Desfazer baixa" devolve à conta o valor de antes, e a parte volta para dentro da conta. Se a conta já
+foi paga ou excluída, ou se a parte tem anexos, ela vira uma conta em aberto separada. O que já foi
+conciliado não se desfaz. As compras no cartão ficam de fora: são pagas com a fatura.
+
+A janela de desfazer pergunta a conta prevista: a de antes não fica guardada, e a baixa pode ter sido feita
+no caixa errado. "Editar" segue as mesmas regras (`whyKept`): em uma parte, valor e situação não mudam; no que
+já foi conciliado, a data também não. `20261229180000_part_amount.sql` repete no banco a regra do valor da
+parte, para os computadores em uma versão anterior. As duas perguntas vão ao banco, porque a lista da tela
+pode ser antiga; sem resposta, nada é gravado.
+
+Na Conciliação, uma linha também dá baixa em uma conta de outro valor (`otherAmountBills`):
+
+- A conta é oferecida quando a linha tem uma palavra do nome dela, ou do cliente ou fornecedor, ou quando
+  o valor e a data são próximos. Com mais da metade do nome, a linha fica em "Revisar", para não virar um
+  lançamento repetido. O aplicativo nunca escolhe sozinho: só a pessoa sabe o que é a diferença.
+- A mais, são juros ou multa. A menos, um segundo campo diz se o resto continua em aberto ou foi desconto.
+- Uma conta recebe uma parte de cada vez. A outra linha espera em "Ignorar movimentação".
+- Se a resposta da baixa se perde, a próxima tentativa procura antes o que já foi pago por aquela linha
+  (`paidByTry`), mesmo que a pessoa tenha escolhido outra conta ou um lançamento novo: aí a confirmação para e
+  diz o que já ficou registrado. O valor da conta não serve para saber isso: depois de paga a metade, o que
+  resta é igual à linha.
+- Se a conta mudou desde que a tela a leu, a linha volta a "Revisar" quando a lista é relida: o que resta tem o mesmo
+  `id`, e o segundo "Confirmar" pagaria de novo com o mesmo dinheiro.
+- O nome da conta vem com o do cliente ou fornecedor: quatro "Mensalidade" iguais não se distinguem.
+- Uma linha decidida com a lista filtrada fica à vista até a confirmação, com o segundo campo.
+- Uma linha de menos de 10% do valor da conta não a aponta só pelo nome: costuma ser tarifa.
+- "Importar extrato", em Lançamentos, só dá baixa pelo valor exato.
+
+**Pagamento já lançado.** Marcado como pago à mão, ele pode estar em outro dia ou por outro valor. Nas duas
+telas, a linha espera a pessoa quando há um pago de mesmo valor a até 7 dias (`DAYS_APART`), ou um de nome
+parecido e valor próximo, pago fora do vencimento (`paidForOtherAmount`). Não conta o que veio de outra linha
+do banco (`fromOtherLines`): os lançamentos importados juntos têm o mesmo instante de criação. Sem isso, toda
+venda de preço repetido esperaria.
+
 ## Datas e leitura de listas
 
 O servidor conta os dias em UTC e, em São Paulo, o dia dele vira às 21h. No aplicativo:
@@ -391,7 +441,7 @@ O servidor conta os dias em UTC e, em São Paulo, o dia dele vira às 21h. No ap
 - Hoje é `localDate()`; o dia de uma baixa é `settledDate(paid_at)`. Nunca
   `toISOString().slice(0, 10)`.
 - Uma baixa feita agora grava `settledNow()`, que cai no mesmo dia para a pessoa e
-  para o servidor.
+  para o servidor. Em outro dia, `settledOn(dia)`.
 - Para comparar com instantes gravados, `startOfLocalDay(dia)`.
 
 O servidor também limita quantas linhas devolve por pedido (1.000 por padrão), sem
