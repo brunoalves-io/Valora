@@ -729,6 +729,11 @@ As compras de um cartão já são as despesas. Por isso a linha do banco que pag
 - Duas compras iguais são duas compras: são marcadas tantas quantas já estão no cartão. Fica em "Revisar", fora de
   "Selecionar todas", a linha que tem na fatura outra compra do mesmo valor, a mesma compra com outro valor, ou a mesma
   parcela em outra fatura. A marca feita pela pessoa vale só para aquele cartão, aquela fatura e aquele estado.
+- Uma compra em andamento pode ter sido digitada só com as parcelas que faltavam. Por isso "3/10" espera também quando há
+  na fatura uma "1/8" do mesmo valor, ou quando uma "1/7" começa em uma das seguintes e termina junto com ela. No segundo
+  caso, o aviso diz o valor e a data para lançar a parcela que falta nesta fatura. Cada compra gravada explica uma linha só
+  (`mostLikely`): a do mesmo nome, depois a que tem uma palavra dele, e depois a da mesma parcela ou com o mesmo número de
+  parcelas pela frente. Limite: digitada com outro valor, a compra entra de novo sem aviso.
 - Cada parcela leva um `id` escolhido na janela, e uma compra nunca é dividida entre dois envios. Se a resposta se
   perde, a lista é lida de novo e diz o que entrou. Se essa leitura também falha, "Conferir de novo" diz, e até lá o cartão, a
   fatura e o arquivo não mudam.

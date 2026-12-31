@@ -18,11 +18,14 @@ export type SavedPart = {
 
 export type LinePlan = {
   /**
-   * `new` goes in. `saved` is already there. `alike` is one in this bill with the same value or with the same name, and
-   * `elsewhere` is this installment in another bill: only the person knows whether it is the same.
+   * `new` goes in. `saved` is already there. `alike` is one in this bill with the same value or with the same name,
+   * `elsewhere` is this installment in another bill, and `later` is one that begins in a next bill and takes the place of
+   * the installments that are left: only the person knows whether it is the same.
    */
-  state: "new" | "saved" | "alike" | "elsewhere";
+  state: "new" | "saved" | "alike" | "elsewhere" | "later";
   entry: SavedPart | null;
+  /** Of an `alike`, one in a next bill that may be of this purchase too: both are told. */
+  rest?: SavedPart;
   /** The installments that are not there yet, this one included. */
   missing: number[];
 };
@@ -34,7 +37,16 @@ const near = (a: string, b: string) => daysBetween(a, b) <= 15;
 export const BEFORE = 46;
 
 /** What a description says, without its installment and without what only the way of writing changes. */
-export const shopName = (text: string) => normalizeCategorizationText(text.replace(/\s*\(\d{1,3}\/\d{1,3}\)\s*$/, ""));
+export function shopName(text: string) {
+  let name = names.get(text);
+  if (name === undefined) {
+    if (names.size > 9999) names.clear();
+    names.set(text, (name = normalizeCategorizationText(text.replace(/\s*\(\d{1,3}\/\d{1,3}\)\s*$/, ""))));
+  }
+  return name;
+}
+/** Every line is compared with every entry, many times. */
+const names = new Map<string, string>();
 /** The parts of a purchase may differ by the cents that were left over. */
 const slack = (parts: number) => (parts > 1 ? parts : 0);
 
@@ -64,6 +76,12 @@ export function billDue(lines: BillLine[], told: string | null, card: { closing_
   if (most) return most[0];
   const [first] = lines.map(({ date, part }) => addMonths(firstCardDueDate(date, card), part - 1)).sort().reverse();
   return first;
+}
+
+/** A day on which a purchase goes to this bill, for the person to type it: today, or else the nearest one to it. */
+export function dayInBill(due: string, card: { closing_day: number; due_day: number }, today: string) {
+  const days = Array.from({ length: 70 }, (_, back) => new Date(Date.parse(`${due}T12:00:00Z`) - back * 86400000).toISOString().slice(0, 10));
+  return days.filter((day) => firstCardDueDate(day, card) === due).sort((a, b) => daysBetween(a, today) - daysBetween(b, today))[0] ?? "";
 }
 
 const CREDIT_WORDS = /^(?:(?:estorno|cancelamento|cancelada?|desconto|credito|reembolso|devolucao|cashback|de|da|do|por|na|no|compra|tarifa|antecipacao|parcela|ajuste)\s+)+/;
@@ -110,6 +128,45 @@ function groupsOf<T>(all: T[]) {
   return Array.from({ length: 2 ** few.length - 1 }, (_, at) => few.filter((_one, index) => (at + 1) & (1 << index))).sort((a, b) => a.length - b.length);
 }
 
+const wordsOf = (name: string) => name.split(" ").filter((word) => word.length > 3);
+
+/**
+ * The entry that each line looks like, of the ones that it may be. An entry is of one line only: the one with the same name,
+ * then with a word of it, the same installment or the same number of them left. Another line has it too when it looks as much
+ * like it, when the first one is `explained` by something else, and always when one of the two is a single payment, because
+ * nothing tells them apart then.
+ */
+function mostLikely(lines: BillLine[], entriesFor: (line: BillLine) => SavedPart[], explained: (line: BillLine) => boolean = () => false) {
+  const pairs = lines.flatMap((line) => {
+    const shop = shopName(line.shop), words = wordsOf(shop);
+    return entriesFor(line).map((entry) => {
+      const name = shopName(entry.description), total = entry.installment_total ?? 1, number = entry.installment_number ?? 1;
+      return {
+        line,
+        entry,
+        single: line.parts === 1 || total === 1,
+        same: name === shop,
+        akin: wordsOf(name).some((word) => words.includes(word)),
+        count: total === line.parts && number === line.part ? 2 : total - number === line.parts - line.part ? 1 : 0,
+      };
+    });
+  });
+  pairs.sort((a, b) => Number(b.same) - Number(a.same) || Number(b.akin) - Number(a.akin) || b.count - a.count);
+  const found = new Map<string, SavedPart>();
+  const owners = new Map<string, (typeof pairs)[number]>();
+  for (const pair of pairs) {
+    if (found.has(pair.line.id) || owners.has(pair.entry.id)) continue;
+    found.set(pair.line.id, pair.entry);
+    owners.set(pair.entry.id, pair);
+  }
+  for (const pair of pairs) {
+    if (found.has(pair.line.id)) continue;
+    const owner = owners.get(pair.entry.id)!;
+    if (pair.single || explained(owner.line) || (owner.same === pair.same && owner.count <= pair.count)) found.set(pair.line.id, pair.entry);
+  }
+  return found;
+}
+
 /**
  * Compares the file with what the card already has. Equal purchases are told apart by how many there are. `idsOf` gives the
  * ids that a line is sent with, to know the ones that were saved when the answer was lost. `suggested` are the credits as
@@ -135,11 +192,12 @@ export function planBill(
   const isPart = (entry: SavedPart, line: BillLine, part: number) =>
     shopName(entry.description) === shopName(line.shop) && (entry.installment_total ?? 1) === line.parts && (entry.installment_number ?? 1) === part;
   const worth = (entry: SavedPart, amount: number, parts: number) => Math.abs(cents(entry) - amount) <= slack(parts);
+  const groups = new Map<string, SavedPart[]>();
+  for (const entry of saved) if (entry.installment_group_id) groups.set(entry.installment_group_id, [...(groups.get(entry.installment_group_id) ?? []), entry]);
   /** With the amount of the line, or with less when the others of its group have it: a credit was taken from it. */
   const isWhole = (entry: SavedPart, line: BillLine) =>
     worth(entry, full(line), line.parts) ||
-    (cents(entry) < full(line) && Boolean(entry.installment_group_id) &&
-      saved.some((one) => one.id !== entry.id && one.installment_group_id === entry.installment_group_id && worth(one, full(line), line.parts)));
+    (cents(entry) < full(line) && Boolean(groups.get(entry.installment_group_id ?? "")?.some((one) => one.id !== entry.id && worth(one, full(line), line.parts))));
 
   const inThisBill = (line: BillLine, fits: (entry: SavedPart) => boolean) =>
     [...pool.values()]
@@ -194,19 +252,18 @@ export function planBill(
   }
 
   /** The other installments of the same purchase in this file: some were paid ahead. */
-  const partsWith = (line: BillLine) =>
-    new Set(
-      purchases
-        .filter((other) => other !== line && other.date === line.date && other.parts === line.parts && shopName(other.shop) === shopName(line.shop) && Math.abs(full(other) - full(line)) <= slack(line.parts))
-        .map(({ part }) => part),
-    );
+  const siblings = (line: BillLine) =>
+    line.parts === 1
+      ? []
+      : purchases.filter((other) => other.part !== line.part && other.date === line.date && other.parts === line.parts && shopName(other.shop) === shopName(line.shop) && Math.abs(full(other) - full(line)) <= slack(line.parts));
+  const partsWith = (line: BillLine) => new Set(siblings(line).map(({ part }) => part));
   /** The only one that is saved of its purchase, with less than the others had: a credit was taken from it. */
   const isLowered = (entry: SavedPart, line: BillLine) =>
     cents(entry) < full(line) &&
     !saved.some((one) => one.id !== entry.id && one.installment_group_id && one.installment_group_id === entry.installment_group_id) &&
     !purchases.some((one) => one !== line && one.parts === line.parts && shopName(one.shop) === shopName(line.shop));
   /** The entry of one of the next installments: the one that was sent, of the same group, in its own bill or paid ahead. */
-  const nextOf = (line: BillLine, part: number, group?: string | null) => {
+  const nextOf = (line: BillLine, part: number, group?: string | null, ahead = true) => {
     const day = addMonths(due, part - line.part);
     const own = [...pool.values()].filter((entry) => isPart(entry, line, part));
     return (
@@ -214,7 +271,7 @@ export function planBill(
       own.find((entry) => group && entry.installment_group_id === group) ??
       own.find((entry) => near(entry.due_date, day) && isWhole(entry, line)) ??
       own.find((entry) => near(entry.due_date, day) && isLowered(entry, line)) ??
-      own.filter((entry) => entry.due_date < day && isWhole(entry, line)).sort((a, b) => b.due_date.localeCompare(a.due_date))[0]
+      own.filter((entry) => ahead && entry.due_date < day && isWhole(entry, line)).sort((a, b) => b.due_date.localeCompare(a.due_date))[0]
     );
   };
   /** They belong to a purchase that is already there. Another equal one does not have them, but the lines of this same one do. */
@@ -235,7 +292,10 @@ export function planBill(
   // What only the person can tell: this same purchase with another amount, or this installment in another bill.
   const doubts = new Map<string, Pick<LinePlan, "state" | "entry">>();
   for (const line of waiting()) {
-    const here = inThisBill(line, (entry) => line.parts > 1 || (taken.length > 0 && cents(entry) < full(line)));
+    // One with the amount of another line of this shop, and as many left, is of that one.
+    const here = inThisBill(line, (entry) => (line.parts > 1 || (taken.length > 0 && cents(entry) < full(line))) &&
+      !waiting().some((other) => other !== line && shopName(other.shop) === shopName(line.shop) && worth(entry, full(other), other.parts) &&
+        (entry.installment_total ?? 1) - (entry.installment_number ?? 1) === other.parts - other.part));
     if (here) {
       doubts.set(line.id, { state: "alike", entry: here });
       reserve(line, here);
@@ -257,25 +317,86 @@ export function planBill(
 
   // Before the others: an installment that is already in its own bill is not taken for another purchase.
   const missing = new Map<string, number[]>();
+  const inOwnBill = new Map<string, Set<number>>();
   for (const line of waiting()) {
-    const parts = [line.part];
-    missing.set(line.id, parts);
+    missing.set(line.id, [line.part]);
+    inOwnBill.set(line.id, new Set());
     if (doubts.get(line.id)?.state === "elsewhere") continue;
-    // Paid ahead, some of the next ones come in this same bill. The last one before a gap has the others after it.
+    // Paid ahead, some of the next ones come in this same bill. The last one before the first gap has all the others.
     const ahead = partsWith(line);
-    for (let part = line.part + 1; part <= line.parts && !ahead.has(line.part + 1); part += 1) {
-      if (ahead.has(part)) continue;
-      const entry = doubts.has(line.id) ? undefined : nextOf(line, part);
-      if (entry) pool.delete(entry.id);
-      else parts.push(part);
+    const first = Math.min(line.part, ...ahead);
+    if (ahead.has(line.part + 1) || Array.from({ length: line.part - first }, (_, index) => first + index).some((part) => !ahead.has(part))) continue;
+    for (let part = line.part + 1; part <= line.parts; part += 1) if (!ahead.has(part)) missing.get(line.id)!.push(part);
+  }
+  // First each one in its own bill, and only then the ones that were paid ahead: an equal purchase may have them.
+  for (const ahead of [false, true]) {
+    for (const line of waiting()) {
+      if (doubts.has(line.id)) continue;
+      const parts = missing.get(line.id)!.filter((part) => {
+        const entry = part > line.part && nextOf(line, part, null, ahead);
+        if (entry) {
+          pool.delete(entry.id);
+          inOwnBill.get(line.id)!.add(part);
+        }
+        return !entry;
+      });
+      missing.set(line.id, parts);
     }
   }
 
-  const inBill = [...pool.values()].filter((entry) => near(entry.due_date, due));
+  // What only looks like a purchase that is there. One that was going on is often typed only with what was left of it: 3/10
+  // is there as 1/8 from this bill on, or as 1/7 from the next one on.
+  const unknown = waiting().filter(({ id }) => !doubts.has(id));
+  const hasValue = (entry: SavedPart, line: BillLine) => isWhole(entry, line) || (net.get(line.id)! > 0 && worth(entry, net.get(line.id)!, line.parts));
+  /** The bill of a month, on any day: a line only waits, and the card may have changed its day. */
+  const inMonth = (entry: SavedPart, bill: string) => near(entry.due_date, bill) || entry.due_date.slice(0, 7) === bill.slice(0, 7);
+  const numberOf = (entry: SavedPart) => entry.installment_number ?? 1, totalOf = (entry: SavedPart) => entry.installment_total ?? 1;
+  /** The first one that there is of its purchase. */
+  const isFirst = (entry: SavedPart) =>
+    numberOf(entry) === 1 ||
+    ![...pool.values()].some((one) => numberOf(one) === numberOf(entry) - 1 && totalOf(one) === totalOf(entry) &&
+      (entry.installment_group_id ? one.installment_group_id === entry.installment_group_id : shopName(one.description) === shopName(entry.description)));
+  /** The installment of this line that an entry is, when both end together. */
+  const placeOf = (entry: SavedPart, line: BillLine) => line.parts - (totalOf(entry) - numberOf(entry));
+  const restsOf = (line: BillLine) => {
+    // Paid ahead, some come in this bill before their month: it is counted from the first of them.
+    const together = [line, ...siblings(line)];
+    const first = Math.min(...together.map(({ part }) => part));
+    return [...pool.values()].filter((entry) => {
+      const part = placeOf(entry, line);
+      // It begins there, or it has the numbers of the bank and another name.
+      return part > line.part && [1, part].includes(numberOf(entry)) && hasValue(entry, line) && isFirst(entry)
+        && [first, line.part].some((from) => inMonth(entry, addMonths(due, part - from)))
+        && !together.some(({ id }) => inOwnBill.get(id)?.has(part)); // what is left of this one is already there
+    }).sort((a, b) => a.due_date.localeCompare(b.due_date));
+  };
+  const rest = mostLikely(unknown.filter(({ parts }) => parts > 1), restsOf);
+  const here = mostLikely(unknown, (line) => [...pool.values()].filter((entry) => inMonth(entry, due) && entry !== rest.get(line.id) && hasValue(entry, line)),
+    ({ id }) => rest.has(id) || Boolean(inOwnBill.get(id)?.size));
   for (const line of waiting()) {
     const doubt = doubts.get(line.id);
-    const alike = doubt ? null : inBill.find((entry) => (line.parts === 1 || (entry.installment_total ?? 1) === 1 || (entry.installment_total === line.parts && entry.installment_number === line.part)) && worth(entry, full(line), line.parts));
-    plans.set(line.id, { ...(doubt ?? { state: alike ? "alike" : "new", entry: alike ?? null }), missing: missing.get(line.id)! });
+    const alike = here.get(line.id), later = rest.get(line.id);
+    plans.set(line.id, { ...(doubt ?? { state: alike ? "alike" : later ? "later" : "new", entry: alike ?? later ?? null, rest: alike && later }), missing: missing.get(line.id)! });
+  }
+  // The ones paid ahead of a purchase that waits are the next ones of it.
+  for (const line of unknown) {
+    const plan = plans.get(line.id)!;
+    // One that looks like a single payment may be of the same purchase as the others.
+    if (plan.rest || (plan.entry && !(plan.state === "alike" && totalOf(plan.entry) === 1))) continue;
+    for (const other of siblings(line)) {
+      // The one of the month may be the only one that the person let in.
+      const later = rest.get(other.id) ?? (plans.get(other.id)!.state === "saved" ? restsOf(other)[0] : undefined), now = here.get(other.id);
+      const entry = later ?? (now && totalOf(now) > 1 ? now : undefined);
+      if (!entry) continue;
+      const number = numberOf(entry) + line.part - (later ? placeOf(entry, other) : other.part);
+      if (number < 1) continue;
+      const own = [...pool.values()].find((one) =>
+        numberOf(one) === number && totalOf(one) === totalOf(entry) && hasValue(one, line) &&
+        (one === entry || (entry.installment_group_id ? one.installment_group_id === entry.installment_group_id : shopName(one.description) === shopName(entry.description))));
+      if (plan.entry) plans.set(line.id, { ...plan, rest: own });
+      else plans.set(line.id, { ...plan, state: own ? "elsewhere" : later ? "later" : "alike", entry: own ?? entry });
+      break;
+    }
   }
 
   // A credit of a purchase that is saved in full goes to an equal one that is still going in.

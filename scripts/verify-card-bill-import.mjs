@@ -313,7 +313,51 @@ try {
   await close();
   passed('a refund that cannot be taken here says where to do it');
 
-  // 11. Who only sees does not import.
+  // 11. Purchases that were going on, typed only with what was left of them: they wait, and nothing goes in twice.
+  const typed = async (name, amount, count, months) => {
+    for (let index = 0; index < count; index += 1) await add('transactions', {type: 'expense', description: `${name} (${index + 1}/${count})`, amount, due_date: months[index], credit_card_id: other, installment_number: index + 1, installment_total: count});
+  };
+  const twentieth = Array.from({length: 9}, (_, index) => `2027-${String(index + 4).padStart(2, '0')}-20`);
+  await typed('Notebook', 100, 8, twentieth);
+  await typed('Sofá', 60, 4, twentieth.slice(1));
+  const wasThere = await onCard(other);
+  await open();
+  await choose(c6('02/02/2027;ANA;2222;-;NOTEBOOK LTDA;3/10;0;0;100,00', '03/03/2027;ANA;2222;-;SOFA SUL;2/6;0;0;60,00', '04/04/2027;ANA;2222;-;PADARIA;Única;0;0;7,00'), 'Fatura_2027-04-20.csv');
+  await ready('Importar 1 compra');
+  assert.match(spaces(await row('NOTEBOOK LTDA').innerText()), /Revisar[\s\S]*“Notebook \(1\/8\)” já está nesta fatura por R\$ 100,00\. Se for a mesma compra, deixe desmarcada\. Marcada, ela traz também as próximas 7 parcelas\./);
+  assert.match(spaces(await row('SOFA SUL').innerText()), /Revisar[\s\S]*“Sofá \(1\/4\)” começa na fatura de 20\/05\/2027 pelo mesmo valor e pode ser o resto desta compra\. Se for, deixe desmarcada e lance só esta parcela em “Nova compra”: R\$ 60,00, em 1 parcela, com a data 11\/03\/2027, para cair nesta fatura\. Marcada, ela traz também as próximas 4 parcelas\./);
+  await dialog.getByLabel('Selecionar todas').click();
+  await dialog.getByLabel('Selecionar todas').click();
+  for (const shop of ['NOTEBOOK LTDA', 'SOFA SUL']) assert.ok(!(await row(shop).getByRole('checkbox').isChecked()), shop);
+  assert.match(await metric('Selecionadas'), /^1 · 2 para revisar/);
+  await shot('9-going-on');
+  await button.click();
+  await dialog.getByText('1 compra importada na fatura de 20/04/2027.').waitFor();
+  assert.deepEqual((await onCard(other)).filter(({description}) => description !== 'PADARIA'), wasThere);
+  await row('SOFA SUL').getByRole('checkbox').check();
+  await ready('Importar 1 compra'); // the person says that it is another one
+  await close();
+  // What the notice says to do works: the installment goes to this bill, and the next import knows it.
+  await page.getByRole('button', {name: 'Nova compra'}).click();
+  const form = page.locator('form.form-panel');
+  await form.getByLabel('Cartão').selectOption(other);
+  await form.getByLabel('Descrição').fill('Sofá, parcela de abril');
+  await form.getByLabel('Valor total').fill('60,00');
+  await form.getByLabel('Data da compra').fill('11/03/2027');
+  await form.locator('button[type="submit"], button.primary').last().click();
+  await form.waitFor({state: 'hidden'});
+  assert.deepEqual((await onCard(other)).filter(({description}) => description.startsWith('Sofá, ')).map(({due, amount}) => [due, amount]), [['2027-04-20', 60]]);
+  await open();
+  await choose(c6('03/03/2027;ANA;2222;-;SOFA SUL;2/6;0;0;60,00'), 'Fatura_2027-04-20.csv');
+  await row('SOFA SUL').waitFor();
+  await page.getByText(/já está nesta fatura por/).waitFor();
+  assert.match(spaces(await row('SOFA SUL').innerText()), /“Sofá, parcela de abril” já está nesta fatura por R\$ 60,00\. Se for a mesma compra, deixe desmarcada\. “Sofá \(1\/4\)”, que está na fatura de 20\/05\/2027, também pode ser desta compra\./);
+  assert.ok(!(await row('SOFA SUL').getByRole('checkbox').isChecked()));
+  await shot('10-known');
+  await close();
+  passed('a purchase typed only with what was left of it waits for the person');
+
+  // 12. Who only sees does not import.
   const seen = await enter('viewer');
   await seen.getByText('Visa da oficina').first().waitFor();
   assert.ok(!(await seen.getByRole('button', {name: 'Importar fatura'}).isVisible()));

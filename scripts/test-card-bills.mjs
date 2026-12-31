@@ -4,7 +4,7 @@ import {fileURLToPath} from 'node:url';
 import * as XLSX from '@stackline/xlsx';
 const {runnerImport} = await import('vite');
 const load = async name => (await runnerImport(fileURLToPath(new URL(`../src/lib/${name}.ts`, import.meta.url)), {configFile: false, logLevel: 'error'})).module;
-const [{parseCardBill}, {billDates, billDue, entriesOf, netAmounts, otherBill, planBill, suggestCredits}, {parseStatementFile}] = await Promise.all(['cardBill', 'cardBillPlan', 'statementImport'].map(load));
+const [{parseCardBill}, {billDates, billDue, dayInBill, entriesOf, netAmounts, otherBill, planBill, suggestCredits}, {parseStatementFile}] = await Promise.all(['cardBill', 'cardBillPlan', 'statementImport'].map(load));
 
 let checks = 0;
 const same = (...sides) => { assert.deepEqual(...sides); checks += 1; };
@@ -122,7 +122,7 @@ for (const [content, name, reason] of [
 await assert.rejects(parseStatementFile(file(lines('date,title,amount', '2026-10-02,Loja,10.00'))), /Importar fatura.*Cartões/);
 
 // 3. Which bill it is, on the day that the card has.
-const card = {closing_day: 25, due_day: 5};
+const card = {closing_day: 25, due_day: 5}, due0 = '2026-12-05';
 let numbered = 0;
 const line = (shop, amount, more) => ({id: `line-${++numbered}`, date: '2026-11-10', shop, amount, kind: 'purchase', part: 1, parts: 1, holder: '', ...more});
 same(billDue([line('A', 1)], '2026-12-05', card), '2026-12-05');
@@ -131,6 +131,10 @@ same(billDue([line('A', 1)], '2026-12-31', card), '2027-01-05');
 same(billDue([line('A', 1)], '2026-12', card), '2026-12-05');
 same(billDue([line('A', 1), line('B', 1, {date: '2026-11-26'}), line('C', 1, {date: '2026-10-26'}), line('D', 1, {date: '2026-01-02', part: 9, parts: 10})], null, card), '2026-12-05'); // where most are
 same(billDue([line('D', 1, {date: '2026-08-10', part: 4, parts: 10})], null, card), '2026-12-05'); // only installments
+for (const [bill, terms, today, day] of [
+  [due0, card, '2026-12-31', '2026-11-25'], [due0, card, '2026-11-10', '2026-11-10'], [due0, card, '2026-01-10', '2026-10-26'],
+  ['2027-03-20', {closing_day: 10, due_day: 20}, '2027-06-01', '2027-03-10'], ['2027-03-05', {closing_day: 28, due_day: 5}, '2027-06-01', '2027-02-28'],
+]) same(dayInBill(bill, terms, today), day); // to type a purchase of this bill
 same(billDates(5, '2026-11-20', '2027-01-10'), ['2026-11-05', '2026-12-05', '2027-01-05']);
 
 // 4. What takes from a purchase.
@@ -199,6 +203,73 @@ same(plan([part(2), part(1, {date: '2026-11-12'})], parts(1, index => ['2026-11-
 same(plan([part(1), part(1)], parts(1, index => [...months, '2027-04-05'][index])).states, ['saved', 'new 1,2,3,4,5']); // the second one has its own
 // Typed by hand under another name.
 same(plan([line('MAGALU PAY', 300, {parts: 3}), line('OUTRA', 300, {part: 2, parts: 3})], [1, 2, 3].map(n => entry(`Notebook (${n}/3)`, 300, {installment_number: n, installment_total: 3, due_date: [due, ...months.slice(1)][n - 1]}))).states, ['alike 1,2,3', 'new 2,3']);
+// A purchase that was going on, typed by hand only with the installments that were left of it.
+const rest = (name, amount, from, count, first = 1) => Array.from({length: count}, (_, index) => entry(`${name} (${first + index}/${count + first - 1})`, amount, {installment_number: first + index, installment_total: count + first - 1, installment_group_id: name, due_date: billDates(5, from, '2028-12-05')[index]}));
+const going = (n, more) => line('NOTEBOOK LTDA', 100, {part: n, parts: 10, date: '2026-10-01', ...more}), all = '3,4,5,6,7,8,9,10';
+const held = (file, saved, on) => { const {plans, states} = plan(file, saved, on); return file.map(({id}, index) => `${states[index]}${plans.get(id).entry ? ` ${plans.get(id).entry.description}` : ''}`); };
+same(held([going(3)], rest('Notebook', 100, due, 8)), [`alike ${all} Notebook (1/8)`]);
+same(held([going(4)], rest('Notebook', 100, due, 8), '2027-01-05'), ['alike 4,5,6,7,8,9,10 Notebook (2/8)']); // the month after
+same(held([going(3)], rest('Notebook', 100.07, due, 8)), [`alike ${all} Notebook (1/8)`]); // the cents left over
+same(held([going(3)], rest('Notebook', 101, due, 8)), [`new ${all}`]);
+same(held([going(3)], [...rest('Sofá', 100, due, 6), ...rest('Notebook Ltda', 100, due, 8)]), [`alike ${all} Notebook Ltda (1/8)`]); // the same name first
+same(held([going(3), line('SOFA SUL', 100, {part: 1, parts: 8})], rest('Sofá', 100, due, 8)), [`new ${all}`, 'alike 1,2,3,4,5,6,7,8 Sofá (1/8)']); // the installment of another line
+same(held([going(3), line('SOFA SUL', 100, {part: 1, parts: 8})], [...rest('Sofa Sul', 100, due, 8), ...rest('Notebook', 100, due, 8)]), [`alike ${all} Notebook (1/8)`, 'saved Sofa Sul (1/8)']); // which has its own
+same(held([going(3)], rest('Notebook Ltda', 100, due, 8, 3)), ['saved Notebook Ltda (3/10)']);
+// Typed from the next bill on, or from the one after it. They end in the same month.
+same(held([going(3)], rest('Notebook', 100, '2027-01-05', 7)), [`later ${all} Notebook (1/7)`]);
+same(held([going(3)], rest('Notebook', 100, '2027-02-05', 6)), [`later ${all} Notebook (1/6)`]);
+same(held([line('NOTEBOOK LTDA', 100, {part: 9, parts: 10})], [entry('Notebook', 100, {due_date: '2027-01-05', installment_number: null, installment_total: null})]), ['later 9,10 Notebook']); // only the last one
+same(held([going(3)], rest('Notebook', 100, '2027-01-05', 6)), [`new ${all}`]); // ends before
+same(held([going(3)], rest('Notebook', 100, '2027-01-05', 8)), [`new ${all}`]); // ends after
+same(held([going(3)], rest('Notebook Ltda', 100, '2027-01-05', 7, 4)), ['new 3']); // it is in its own bill
+same(held([line('NOTEBOOK LTDA', 100)], [entry('Notebook', 100, {due_date: '2027-01-05'})]), ['new 1']); // one payment has nothing left
+// Each entry explains one line: first the one with its name, and then the one that it looks most like.
+const sofa = line('SOFA SUL', 100, {part: 1, parts: 8}), chair = line('CADEIRA GAMER', 100, {part: 3, parts: 10}), next = '2027-01-05';
+same(held([going(3), sofa], rest('Notebook Ltda', 100, due, 8)), [`alike ${all} Notebook Ltda (1/8)`, 'new 1,2,3,4,5,6,7,8']);
+same(held([sofa, going(3)], [...rest('Notebook', 100, due, 8), ...rest('Sofá', 100, due, 8)]), ['alike 1,2,3,4,5,6,7,8 Sofá (1/8)', `alike ${all} Notebook (1/8)`]);
+same(held([going(3), sofa], rest('Presente', 100, due, 8)), [`new ${all}`, 'alike 1,2,3,4,5,6,7,8 Presente (1/8)']);
+same(held([going(3), chair], [...rest('Cadeira', 100, due, 8), ...rest('Notebook', 100, due, 8)]), [`alike ${all} Notebook (1/8)`, `alike ${all} Cadeira (1/8)`]);
+same(held([going(3), chair], [...rest('Cadeira', 100, next, 7), ...rest('Notebook', 100, next, 7)]), [`later ${all} Notebook (1/7)`, `later ${all} Cadeira (1/7)`]);
+same(held([going(3), chair], rest('Presente', 100, due, 8)), [`alike ${all} Presente (1/8)`, `alike ${all} Presente (1/8)`]); // either of them
+same(held([line('SAPATARIA', 100, {part: 2, parts: 3}), going(5), line('CURSO', 100, {part: 3, parts: 12})], rest('Sapato', 100, due, 2)).map(text => text.split(' ')[0]), ['alike', 'new', 'new']);
+same(held([going(3)], rest('Notebook', 100, due, 7)), [`alike ${all} Notebook (1/7)`]); // typed with one less
+// With the same name, the number that is left tells. A line that something else explains does not hide the entry from another.
+const sul = (n, parts) => line('SOFA SUL', 100, {part: n, parts}), short = held => held.map(text => text.replace(/ [\d,]+ /, ' '));
+same(short(held([sul(3, 10), sul(1, 12)], rest('Sofa Sul', 100, due, 8))), ['alike Sofa Sul (1/8)', 'new 1,2,3,4,5,6,7,8,9,10,11,12']);
+same(short(held([sul(3, 10), sul(5, 6)], [...rest('Sofa Sul', 100, due, 2), ...rest('Sofa Sul', 100, due, 8)])), ['alike Sofa Sul (1/8)', 'alike Sofa Sul (1/2)']);
+same(short(held([sofa, going(3)], [...rest('Presente', 100, due, 8), ...rest('Sofa Sul', 100, next, 7)])), ['alike Presente (1/8)', 'alike Presente (1/8)']);
+same(short(held([sofa, going(3)], [...rest('Presente', 100, due, 8), ...rest('Sofa Sul', 100, next, 7, 2)])), ['alike Presente (1/8)', 'alike Presente (1/8)']);
+// The entry with the exact value is not of another purchase in the same shop.
+for (const order of [all => all, all => [...all].reverse()]) same(short(held(order([line('LOJA ABC', 500, {part: 1, parts: 8}), line('LOJA ABC', 50, {part: 3, parts: 10})]), rest('Loja Abc', 50, due, 8))).sort(), ['alike Loja Abc (1/8)', 'new 1,2,3,4,5,6,7,8']);
+// But another one with that value does not take what has the same name and number.
+same(short(held([line('LOJA ABC', 100, {part: 3, parts: 10}), line('LOJA ABC', 90)], rest('Loja Abc', 90, due, 8, 3))), ['alike Loja Abc (3/10)', 'new 1']);
+// Something else with this value in the bill does not hide the rest of the purchase.
+const lunch = plan([going(3)], [entry('Almoço', 100), ...rest('Notebook', 100, next, 7)]).plans.values().next().value;
+same([lunch.state, lunch.entry.description, lunch.rest.description], ['alike', 'Almoço', 'Notebook (1/7)']);
+// Paid ahead, all of them wait.
+const ahead = [3, 4, 5, 10].map(n => going(n));
+same(held(ahead, rest('Notebook', 100, next, 7)), ['later 3 Notebook (1/7)', 'elsewhere 4 Notebook (1/7)', 'elsewhere 5,6,7,8,9 Notebook (2/7)', 'elsewhere 10 Notebook (7/7)']);
+for (const name of ['Notebook', 'Notebook Ltda']) same(held(ahead, rest(name, 100, due, 8)), [`alike 3 ${name} (1/8)`, `elsewhere 4 ${name} (2/8)`, `elsewhere 5,6,7,8,9 ${name} (3/8)`, `elsewhere 10 ${name} (8/8)`]);
+const letIn = {...entry('NOTEBOOK LTDA (3/10)', 100, {installment_number: 3, installment_total: 10}), installment_group_id: 'sent'};
+same(held(ahead, [letIn, ...rest('Notebook', 100, next, 7)]), ['saved NOTEBOOK LTDA (3/10)', 'elsewhere 4 Notebook (1/7)', 'elsewhere 5,6,7,8,9 Notebook (2/7)', 'elsewhere 10 Notebook (7/7)']); // only the one of the month went in
+const single = entry('Notebook', 100, {due_date: next, installment_number: null, installment_total: null});
+same(held([going(9), going(10)], [single]), ['later 9 Notebook', 'elsewhere 10 Notebook']); // only the last one was left
+const hidden = plan(ahead, [entry('Almoço', 100), ...rest('Notebook', 100, next, 7)]).plans;
+same([...hidden.values()].map(({state, entry: one, rest: other}) => `${state} ${one.description} ${other.description}`), ['alike Almoço Notebook (1/7)', 'alike Almoço Notebook (1/7)', 'alike Almoço Notebook (2/7)', 'alike Almoço Notebook (7/7)']);
+same(plan([going(3), going(5)], []).states, ['new 3,4,6,7,8,9,10', 'new 5']); // with a gap, each one goes in once
+same(plan([going(3), going(9)], []).states, ['new 3,4,5,6,7,8,10', 'new 9']);
+// With a refund taken from the first one.
+const lowered = rest('Notebook', 100, due, 8).map((one, index) => (index ? one : {...one, amount: 80})), returned = credit('Estorno NOTEBOOK LTDA', 20);
+same(held([going(3), returned].slice(0, 1), lowered), [`alike ${all} Notebook (1/8)`]);
+same(plan([going(3), returned], lowered).states, [`alike ${all}`]);
+// The card changed its day by more than half a month.
+same(held([going(3)], rest('Notebook', 100, due, 8).map(one => ({...one, due_date: one.due_date.slice(0, 8) + 25}))), [`alike ${all} Notebook (1/8)`]);
+same(held([going(3)], rest('Notebook', 100, next, 7).map(one => ({...one, due_date: one.due_date.slice(0, 8) + 25}))), [`later ${all} Notebook (1/7)`]);
+// An older bill after the next one, whose own installments are there: another purchase that begins there is not the rest.
+same(held([line('LOJA A', 100, {part: 1, parts: 2})], [entry('LOJA A (2/2)', 100, {installment_number: 2, installment_total: 2, due_date: next}), entry('RESTAURANTE', 100, {due_date: next})]), ['new 1']);
+same(held([going(3)], [...rest('NOTEBOOK LTDA', 100, next, 7, 4), ...rest('Sofá', 100, next, 7)]), ['new 3']);
+same(held([going(3)], rest('Notebook', 100, next, 7, 4)), [`later ${all} Notebook (4/10)`]); // renamed after it was imported
+same(held([line('LOJA X', 50, {part: 2, parts: 5}), line('LOJA X', 50, {part: 3, parts: 5, date: '2026-09-10'})], rest('LOJA X', 50, next, 2, 4)), ['new 2,3,4,5', 'new 3']); // each one has its own
 // The one of the month and the ones paid ahead, in the same bill.
 same(plan([part(2), part(4), part(5)], parts(2, index => months[index])).states, ['saved', 'elsewhere 4', 'elsewhere 5']);
 // Two credits taken from the same purchase, and one that names another shop.

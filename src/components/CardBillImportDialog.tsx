@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
 import { InterfaceIcon } from "./InterfaceIcon";
 import { Badge, describeError, Dialog, Metric, MetricStrip, money, Notice, plural } from "./ui";
 import { parseCardBill, type BillLine, type CardBill } from "../lib/cardBill";
-import { BEFORE, billDates, billDue, entriesOf, netAmounts, otherBill, planBill, shopName, suggestCredits, type SavedPart } from "../lib/cardBillPlan";
+import { BEFORE, billDates, billDue, dayInBill, entriesOf, netAmounts, otherBill, planBill, shopName, suggestCredits, type SavedPart } from "../lib/cardBillPlan";
 import { suggestCategory, type CategorizationRule, type CategorizedHistoryItem } from "../lib/categorization";
 import type { Lists } from "../lib/classification";
 import { localDate, writtenDate } from "../lib/dates";
@@ -371,15 +371,21 @@ export function CardBillImportDialog({ open, companyId, cards, categories, onClo
   function noteOf(line: BillLine) {
     const plan = planOf(line);
     if (!plan) return "";
-    const { state, entry, missing } = plan;
+    const { state, entry, rest, missing } = plan;
     const next = missing.length - 1;
     const taken = inCents(line.amount) - worth(line);
     if (state === "saved") return entry && Math.abs(inCents(Number(entry.amount)) - inCents(line.amount)) > 0 ? `No Valora, por ${money.format(Number(entry.amount))}.` : "";
     if (worth(line) === 0) return "Cancelada pelo estorno: não entra.";
+    const day = state === "later" && card ? dayInBill(due, card, localDate()) : "";
+    const sameValue = entry && [inCents(line.amount), worth(line)].some((value) => Math.abs(inCents(Number(entry.amount)) - value) <= (line.parts > 1 ? line.parts : 0));
     return [
-      state === "alike" && `“${entry!.description}” já está nesta fatura por ${money.format(Number(entry!.amount))}. Se for a mesma compra, ${inCents(Number(entry!.amount)) === inCents(line.amount) ? "deixe desmarcada" : loose.length > 0 ? "ela pode já estar com o desconto de um estorno: confira o valor e deixe desmarcada" : "corrija o valor em Lançamentos e deixe desmarcada"}.`,
-      state === "elsewhere" && `Esta parcela já está na fatura de ${writtenDate(entry!.due_date)}. ${entry!.due_date > due ? "Se ela foi antecipada, mude o vencimento em Lançamentos e deixe desmarcada." : "Se for a mesma compra, deixe desmarcada."}`,
-      next > 0 && `${next === 1 ? "A próxima parcela entra" : `As próximas ${next} parcelas entram`} nas faturas seguintes.`,
+      state === "alike" && `“${entry!.description}” já está ${entry!.due_date === due ? "nesta fatura" : `na fatura de ${writtenDate(entry!.due_date)}`} por ${money.format(Number(entry!.amount))}. Se for a mesma compra, ${sameValue ? "deixe desmarcada" : loose.length > 0 ? "ela pode já estar com o desconto de um estorno: confira o valor e deixe desmarcada" : "corrija o valor em Lançamentos e deixe desmarcada"}.`,
+      rest && `“${rest.description}”, que está na fatura de ${writtenDate(rest.due_date)}, também pode ser desta compra.`,
+      state === "elsewhere" && `${shopName(entry!.description) === shopName(line.shop) && entry!.installment_total === line.parts ? "Esta parcela já está" : `Esta parcela pode ser “${entry!.description}”, que está`} na fatura de ${writtenDate(entry!.due_date)}. ${entry!.due_date > due ? "Se ela foi antecipada, mude o vencimento em Lançamentos e deixe desmarcada." : "Se for a mesma compra, deixe desmarcada."}`,
+      state === "later" && `“${entry!.description}” começa na fatura de ${writtenDate(entry!.due_date)} pelo mesmo valor e pode ser o resto desta compra. Se for, deixe desmarcada e lance só esta parcela em “Nova compra”: ${inMoney(worth(line))}, em 1 parcela${day && `, com a data ${writtenDate(day)}, para cair nesta fatura`}.`,
+      next > 0 && (state === "new"
+        ? `${next === 1 ? "A próxima parcela entra" : `As próximas ${next} parcelas entram`} nas faturas seguintes.`
+        : `Marcada, ela traz também ${next === 1 ? "a próxima parcela" : `as próximas ${next} parcelas`}.`),
       taken > 0 && `Já com o desconto de ${inMoney(taken)}.`,
     ].filter(Boolean).join(" ");
   }
@@ -596,7 +602,7 @@ export function CardBillImportDialog({ open, companyId, cards, categories, onClo
                       <td>
                         <strong>{line.shop}</strong>
                         {state === "saved" && <> <Badge>Já está nesta fatura</Badge></>}
-                        {(state === "alike" || state === "elsewhere") && !goesIn(line) && <> <Badge tone="warning">Revisar</Badge></>}
+                        {canGo(line) && state !== "new" && !goesIn(line) && <> <Badge tone="warning">Revisar</Badge></>}
                         {loose.includes(line) && <> <Badge tone="warning">Revisar</Badge></>}
                         {(line.parts > 1 || line.holder) && (
                           <span className="cell-subtitle">

@@ -149,7 +149,7 @@ try {
   // A slip of the amount of a bill already paid here does not settle another bill by itself.
   await add('transactions', {type: 'expense', description: 'Seguro da loja', amount: 80, due_date: '2026-10-06', account_id: bank});
   await choose([['06/10/2026', 'PAGTO ELETRON COBRANCA ITAU', '80,00']]);
-  await dialog.getByText('1 para revisar', {exact: true}).waitFor();
+  await row('PAGTO ELETRON COBRANCA ITAU', '06/10').getByText('Revisar', {exact: true}).waitFor(); // the file before has one to review too
   assert.match(await told('PAGTO ELETRON COBRANCA ITAU', '06/10'), /“Fatura Nubank”, com vencimento 05\/10\/2026, já está paga nesta conta em 09\/10\/2026, com este valor\./);
   passed('the slip of a bill already paid does not settle another one');
 
