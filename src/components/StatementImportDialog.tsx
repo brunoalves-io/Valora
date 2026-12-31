@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
 import { InterfaceIcon } from "./InterfaceIcon";
 import { InvestmentField } from "./InvestmentField";
+import { StatementBankNotice } from "./StatementBankNotice";
 import {
   Badge,
   describeError,
@@ -18,7 +19,7 @@ import {
 } from "./ui";
 import { readRows } from "../lib/readRows";
 import { settledDate, settledOn, writtenDate } from "../lib/dates";
-import { investmentAccountOf, mayBeCounted, movesInvestment, readInvestments, soundsInvested, startingAccount, type KnownInvestments } from "../lib/investments";
+import { investmentAccountOf, isOpeningDoubtful, leastBefore, movesInvestment, readInvestments, soundsInvested, startingAccount, type KnownInvestments } from "../lib/investments";
 import { DAYS_APART, openBillsFor, oppositeEntries, paidForOtherAmount, suggestBills } from "../lib/reconciliationAutomation";
 import { CARD_DAYS_AFTER, CARD_DAYS_BEFORE, CENTS_APART, cardBillsOf, cents, matchCardCredits, matchCardPayments, mayPayCardBill, paysCardBill, type CardBill, type CardCredit, type CardEntry, type CardOfCompany, type CardPayment } from "../lib/cardPayment";
 import { centsOf, settleBill, settleCardBill } from "../lib/settleBill";
@@ -164,6 +165,7 @@ export function StatementImportDialog({
   onImported,
 }: Props) {
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const accountRef = useRef<HTMLSelectElement | null>(null);
   const [chosenAccountId, setAccountId] = useState("");
   // What the field shows is where the statement goes. One that was turned off meanwhile has to be chosen again.
   const accountId = accounts.some(({ id }) => id === chosenAccountId) ? chosenAccountId : "";
@@ -825,10 +827,12 @@ export function StatementImportDialog({
     return bill?.card ? howCardIsPaid(row, bill.card) : `A baixa fica em ${writtenDate(row.date)}.`;
   }
 
-  /** The accounts whose opening balance may count some of these lines already. */
-  const early = accounts
-    .filter((account) => rows.some((row) => row.invest && !row.duplicate && movesTo(row.choice) === account.id && mayBeCounted(row.date, account, knownInvestments)))
+  /** The accounts whose opening balance may count some of these lines already. After an import, what was read of them is old. */
+  const early = (success ? [] : accounts)
+    .filter((account) => isOpeningDoubtful(account, rows.filter((row) => row.invest && !row.duplicate && movesTo(row.choice) === account.id), knownInvestments))
     .map(({ name }) => name);
+  /** What is there already counts while it can still become a transfer. What goes somewhere else does not. */
+  const investedBefore = leastBefore(rows.filter((row) => row.invest && !row.byHand && (!row.duplicate || row.invest.fixable)));
   const reading = parsing || checkingDuplicates;
   const finished = Boolean(success) && selectedCount === 0;
   const selectableRows = rows.filter((row) => !row.duplicate && row.choice !== REVIEW);
@@ -875,6 +879,7 @@ export function StatementImportDialog({
         <label className="col-5">
           Conta ou caixa
           <select
+            ref={accountRef}
             value={accountId}
             onChange={(event) => setAccountId(event.target.value)}
             disabled={importing || creatingAccount}
@@ -937,6 +942,19 @@ export function StatementImportDialog({
       </p>
       {error && <Notice tone="error" onClose={() => setError("")}>{error}</Notice>}
       {success && <Notice tone="success" held>{success}</Notice>}
+      {/* With something of the file already there, another account would get it again. */}
+      {statement && !success && !checkingDuplicates && !unchecked && !rows.some((row) => row.duplicate || row.alike) && (
+        <StatementBankNotice
+          bank={statement.bank}
+          accountId={accountId}
+          accounts={accounts}
+          onChoose={(id) => {
+            setAccountId(id);
+            accountRef.current?.focus();
+          }}
+          disabled={importing || reading || creatingAccount}
+        />
+      )}
       {statement && statement.sideless > 0 && !finished && (
         <Notice tone="warning" title="Confira o que entrou e o que saiu">{sidelessStatement(statement.sideless)}</Notice>
       )}
@@ -966,6 +984,7 @@ export function StatementImportDialog({
               early={early}
               onBusy={setCreatingAccount}
               since={rows.map(({ date }) => date).sort()[0]}
+              least={investedBefore}
               onCreated={onAccountCreated}
               disabled={importing}
             />

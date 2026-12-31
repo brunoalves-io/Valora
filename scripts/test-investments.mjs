@@ -2,7 +2,8 @@
 import assert from 'node:assert/strict';
 import {fileURLToPath} from 'node:url';
 const {runnerImport} = await import('vite');
-const {investmentAccountOf, investmentsIn, mayBeCounted, movesInvestment, soundsInvested, startingAccount} = (await runnerImport(fileURLToPath(new URL('../src/lib/investments.ts', import.meta.url)), {configFile: false, logLevel: 'error'})).module;
+const load = async name => (await runnerImport(fileURLToPath(new URL(`../src/lib/${name}.ts`, import.meta.url)), {configFile: false, logLevel: 'error'})).module;
+const [{investmentAccountOf, investmentsIn, isOpeningDoubtful, leastBefore, mayBeCounted, movesInvestment, otherAccountOf, soundsInvested, startingAccount}, {bankOfOfx, bankOfTable}] = await Promise.all(['investments', 'banks'].map(load));
 
 let checks = 0;
 const same = (...sides) => { assert.deepEqual(...sides); checks += 1; };
@@ -52,6 +53,31 @@ same([where(['Aplicação'], undefined, went('Itaú', ['Aplicação', '2026-11-0
 // The name of a product is only for the lines of it.
 const cdb = out('APLICACAO CDB'), savings = out('APLICACAO POUPANCA');
 same(investmentAccountOf('Banco', accounts('Poupança'), new Map(), [cdb, savings, cdb]), {account: '', of: ['', 'Poupança', ''], known: false});
+
+// What was already there, at least: the most that came back over what was put, at the end of a day, in any order of the lines.
+const moves = (...lines) => lines.map(([date, amount]) => ({date, amount: Math.abs(amount), type: amount > 0 ? 'expense' : 'income', description: ''}));
+same([leastBefore([]), leastBefore(moves(['2026-11-03', 100], ['2026-11-04', -100])), leastBefore(moves(['2026-11-03', -40], ['2026-11-03', 100])), leastBefore(moves(['2026-11-03', 100], ['2026-11-05', -400.1], ['2026-11-07', -0.2], ['2026-11-20', 900])), leastBefore(moves(['2026-11-20', 900], ['2026-11-07', -0.2], ['2026-11-05', -400.1], ['2026-11-03', 100]))],
+  [null, null, null, {amount: 300.3, day: '2026-11-07'}, {amount: 300.3, day: '2026-11-07'}]);
+const asRead = Object.assign(new Map(known), {used: new Set(['nu', 'old', 'rdb', 'full'])});
+const doubtful = (id, opening_balance, ...lines) => isOpeningDoubtful({id, name: id, opening_balance}, moves(...lines), asRead);
+same([doubtful('empty', 0, ['2026-11-05', -10]), doubtful('empty', 0, ['2026-11-05', 10]), doubtful('empty', undefined, ['2026-11-05', -10]), doubtful('empty', 50, ['2026-11-05', 10]), doubtful('rdb', 0, ['2026-11-05', -10]), doubtful('rdb', 0, ['2026-10-05', 10]), doubtful('empty', 0), doubtful('full', 0, ['2026-11-05', -10]), isOpeningDoubtful({id: 'empty', name: 'empty', opening_balance: 0}, moves(['2026-11-05', -10]), known)], [true, false, false, true, false, true, false, false, false]);
+
+// The bank that the file says, and an account that seems to be of another place.
+const ofx = (codes, org = '') => `<OFX><FI><ORG>${org}\n<FID>1</FI>${codes.map(code => `<BANKACCTFROM>\n<BANKID>${code}\n<ACCTID>1`).join('')}<STMTTRN><BANKACCTTO><BANKID>341</STMTTRN>`;
+const banks = [bankOfOfx(ofx(['0260'], 'NU PAGAMENTOS S.A.')), bankOfOfx(ofx(['1'])), bankOfOfx(ofx([], 'Banco Itaú S/A')), bankOfOfx(ofx(['999'], 'BANCO BRADESCO')), bankOfOfx(ofx(['0341'], 'NU PAGAMENTOS S.A.')), bankOfOfx(ofx(['341', '260'])), bankOfOfx(ofx(['999'])), bankOfOfx(ofx([])), bankOfOfx(ofx(['348'])), bankOfOfx(ofx(['102', '348'])), bankOfOfx(ofx(['341', '999']))];
+same(banks.map(bank => bank?.of), ['do Nubank', 'do Banco do Brasil', 'do Itaú', 'do Bradesco', undefined, undefined, undefined, undefined, 'da XP', 'da XP', undefined]);
+const [nubank] = banks, caixa = bankOfOfx(ofx(['0104']));
+same([bankOfTable('NU_123_01NOV2026_30NOV2026.csv', 'x'), bankOfTable('novembro.csv', '\ufeffData,Valor,Identificador,Descrição\n'), bankOfTable('novembro.csv', 'Data;Descrição;Valor\n')], [nubank, nubank, undefined]);
+const instead = (bank, ...accounts) => { const other = otherAccountOf(bank, accounts[0][0], accounts.map(([name, kind = 'checking', active = true]) => ({id: name, name, kind, active}))); return other && other.fits.map(({name}) => name); };
+same([instead(nubank, ['Caixa', 'cash'], ['Nubank']), instead(nubank, ['Nubank'], ['Nu PJ']), instead(nubank, ['Conta principal'], ['Nubank']), instead(nubank, ['Conta principal'], ['Itaú']), instead(nubank, ['Caixa', 'cash']), instead(nubank, ['Itaú']), instead(nubank, ['Gaveta', 'wallet'], ['Nubank PF'], ['Nubank PJ'])],
+  [['Nubank'], null, ['Nubank'], null, [], [], ['Nubank PF', 'Nubank PJ']]);
+same([instead(nubank, ['Caixa', 'cash'], ['Aplicação Nubank', 'other'], ['Cartão Nubank'], ['Nubank', 'checking', false]), instead(nubank, ['Aplicação Nubank', 'other']), instead(nubank, ['Aplicação Nubank', 'other'], ['Nubank']), instead(caixa, ['Caixa', 'cash']), instead(caixa, ['Caixa', 'cash'], ['Caixa Econômica']), instead(caixa, ['Caixa'], ['Caixa Econômica'])], [[], null, ['Nubank'], null, ['Caixa Econômica'], null]);
+
+// A wallet with the name of the bank is of it, and so is a name written together. "Caixa" may be the one of the shop.
+const mercado = bankOfOfx(ofx(['323'])), c6 = bankOfOfx(ofx(['336'])), xp = bankOfOfx(ofx(['102']));
+same([instead(mercado, ['Itaú'], ['Mercado Pago', 'wallet']), instead(mercado, ['Mercado Pago', 'wallet'], ['Mercado Pago PJ']), instead(xp, ['Itaú'], ['XP Investimentos']), instead(xp, ['XP Investimentos'], ['XP PF']), instead(nubank, ['NuConta'], ['Nubank PF']), instead(c6, ['Itaú'], ['C6Bank'])], [['Mercado Pago'], null, ['XP Investimentos'], null, null, ['C6Bank']]);
+same([instead(nubank, ['Caixinha Nubank', 'other'], ['Nubank']), instead(nubank, ['Cartão Nubank'], ['Nubank']), instead(caixa, ['Conta principal'], ['Caixa da loja']), instead(caixa, ['Caixa da loja']), instead(caixa, ['Caixa da loja'], ['Conta Caixa PJ']), instead(nubank, ['Caixa da loja'])], [['Nubank'], ['Nubank'], null, null, ['Conta Caixa PJ'], null]);
+same([instead(caixa, ['Caixa Poupança', 'savings'], ['Caixa']), instead(caixa, ['Caixa Conta Corrente'], ['Poupança Caixa', 'savings']), instead(nubank, ['Caixa Conta Corrente']), instead(caixa, ['Conta principal'], ['Conta da Caixa'])], [null, null, [], ['Conta da Caixa']]);
 
 // 4. Each product, and each box, where it was the last time. One line sent somewhere else does not speak for the others.
 const many = [...Array(20)].map((_, day) => ['RDB', `2026-11-${String(day + 1).padStart(2, '0')}`]);

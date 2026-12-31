@@ -8,8 +8,9 @@ const compiled = async (name, change = code => code) => {
   const {outputText} = ts.transpileModule(source, {compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}});
   return 'data:text/javascript;base64,' + Buffer.from(outputText).toString('base64');
 };
-const dates = await compiled('dates');
+const dates = await compiled('dates'), ofBanks = await compiled('banks');
 const statementImport = await compiled('statementImport', code => code
+  .replace('"./banks"', JSON.stringify(ofBanks))
   .replace('"./dates"', JSON.stringify(dates))
   .replace('"@stackline/xlsx"', JSON.stringify(import.meta.resolve('@stackline/xlsx'))));
 const {parseStatementFile, savedSignatures, statementReferences, statementRowSignature} = await import(statementImport);
@@ -508,4 +509,9 @@ for (const [text, date] of Object.entries(days)) {
   assert.equal(await read(text), date, text);
   checks += 1;
 }
-console.log(JSON.stringify({scenarios: 17, checks: checks + 17, passed: true}));
+// Of which bank it is comes along, when the file says so.
+const movement = '<STMTTRN>\n<DTPOSTED>20261220\n<TRNAMT>-1.00\n<MEMO>Pix\n</STMTTRN>';
+const nubank = new File(['Data,Valor,Identificador,Descrição\n20/12/2026,-1.00,a1,Pix'], 'novembro.csv');
+const read4 = await Promise.all([new File([`<BANKACCTFROM><BANKID>0341<ACCTID>1</BANKACCTFROM>${movement}`], 'a.ofx'), nubank, new File([movement], 'a.ofx'), sheet('20/12/2026;Pix;1,00')].map(parseStatementFile));
+assert.deepEqual(read4.map(({bank}) => bank?.of), ['do Itaú', 'do Nubank', undefined, undefined]);
+console.log(JSON.stringify({scenarios: 18, checks: checks + 18, passed: true}));

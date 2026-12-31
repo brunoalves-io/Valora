@@ -1,6 +1,6 @@
 // TSX · InvestmentField.tsx · in which account is the money of the lines that put it in an investment, or take it back · React
-import { useEffect, useRef, useState } from "react";
-import { Notice, plural } from "./ui";
+import { useEffect, useId, useRef, useState } from "react";
+import { money, Notice, plural } from "./ui";
 import { refuseField } from "./ui/formFocus";
 import { dropSecondEnter } from "./ui/useModal";
 import { ALREADY_SAVED, useCreateOnce } from "../lib/createOnce";
@@ -27,16 +27,21 @@ type InvestmentFieldProps = {
   early?: string[];
   /** The day of the first line of the file. */
   since: string;
+  /** What the lines of the file say that was there before them, at least, and on what day that is seen. */
+  least?: { amount: number; day: string } | null;
   onCreated: (account: Account) => void;
   /** While the account is being made, what depends on it waits. */
   onBusy?: (busy: boolean) => void;
   disabled?: boolean;
 };
 
-export function InvestmentField({ companyId, accountName, accounts, value, onChange, lines, written = 0, early = [], since, onCreated, onBusy, disabled }: InvestmentFieldProps) {
-  const [form, setForm] = useState<{ name: string; before: string } | null>(null);
+export function InvestmentField({ companyId, accountName, accounts, value, onChange, lines, written = 0, early = [], since, least, onCreated, onBusy, disabled }: InvestmentFieldProps) {
+  const [form, setForm] = useState<{ name: string; before: string | null } | null>(null);
+  /** Until the person types, it is what the lines of the file that is open say. */
+  const before = form?.before ?? (least ? least.amount.toLocaleString("pt-BR", { minimumFractionDigits: 2 }) : "");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const hint = useId();
   const section = useRef<HTMLElement | null>(null);
   const opener = useRef<HTMLButtonElement | null>(null);
   const use = (account: Account) => {
@@ -76,8 +81,8 @@ export function InvestmentField({ companyId, accountName, accounts, value, onCha
 
   async function create() {
     if (!form || saving || disabled) return;
-    const before = parseMoney(form.before);
-    const refused = !form.name.trim() ? ["name", "Informe um nome para a conta."] : !Number.isFinite(before) || before < 0 ? ["before", "Informe um valor válido, ou deixe em branco se não havia nada."] : null;
+    const amount = parseMoney(before);
+    const refused = !form.name.trim() ? ["name", "Informe um nome para a conta."] : !Number.isFinite(amount) || amount < 0 ? ["before", "Informe um valor válido, ou deixe em branco se não havia nada."] : null;
     if (refused) {
       setError(refused[1]);
       if (section.current) refuseField(section.current, refused[0]);
@@ -86,7 +91,7 @@ export function InvestmentField({ companyId, accountName, accounts, value, onCha
     setSaving(true);
     onBusy?.(true);
     setError("");
-    const made = await creating.create("financial_accounts", { company_id: companyId, name: form.name.trim(), kind: "other", opening_balance: before });
+    const made = await creating.create("financial_accounts", { company_id: companyId, name: form.name.trim(), kind: "other", opening_balance: amount });
     setSaving(false);
     onBusy?.(false);
     if (!made.saved) return gone.current ? creating.left() : setError(made.refused);
@@ -114,7 +119,7 @@ export function InvestmentField({ companyId, accountName, accounts, value, onCha
               </select>
             </label>
           )}
-          <button ref={opener} type="button" className="ghost" onClick={() => setForm({ name: `Aplicação ${accountName}`.trim(), before: "" })} disabled={disabled}>
+          <button ref={opener} type="button" className="ghost" onClick={() => setForm({ name: `Aplicação ${accountName}`.trim(), before: null })} disabled={disabled}>
             Criar conta de aplicação
           </button>
         </div>
@@ -130,9 +135,14 @@ export function InvestmentField({ companyId, accountName, accounts, value, onCha
             Quanto já estava aplicado antes de {writtenDate(since)}
             <span className="input-group">
               <span aria-hidden="true">R$</span>
-              <input data-field="before" value={form.before} onChange={(event) => type({ before: event.target.value })} placeholder="0,00" inputMode="decimal" readOnly={saving} disabled={disabled} />
+              <input data-field="before" value={before} onChange={(event) => type({ before: event.target.value })} placeholder="0,00" aria-describedby={least ? hint : undefined} inputMode="decimal" readOnly={saving} disabled={disabled} />
             </span>
           </label>
+          {least && (
+            <small id={hint} className="col-12">
+              Até {writtenDate(least.day)}, voltaram {money.format(least.amount)} a mais do que foi aplicado: já havia pelo menos esse valor. Confira no banco quanto era. Se uma parte é rendimento destes dias, tire daqui e lance como receita.
+            </small>
+          )}
           <div className="form-actions col-12">
             <button type="button" className="ghost" onClick={close} disabled={saving}>Voltar</button>
             <button type="button" className="primary" onClick={() => void create()} disabled={saving || disabled} aria-busy={saving || undefined}>{saving ? "Criando…" : "Criar conta"}</button>
@@ -143,7 +153,7 @@ export function InvestmentField({ companyId, accountName, accounts, value, onCha
       {early.length > 0 && !form && (
         <Notice tone="warning">Confira o saldo inicial de {listed.format(early)} em Contas e caixas: ele deve ser o que havia na aplicação antes destas linhas.</Notice>
       )}
-      <small>Se o rendimento vem numa linha do extrato, ele já entra como receita. Se ele ficou na aplicação, lance uma receita naquela conta, para o saldo dela ficar certo.</small>
+      {!(form && least) && <small>Se o rendimento vem numa linha do extrato, ele já entra como receita. Se ele ficou na aplicação, lance uma receita naquela conta, para o saldo dela ficar certo.</small>}
     </section>
   );
 }

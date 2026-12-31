@@ -485,9 +485,11 @@ conta do extrato e uma conta de aplicação. Não precisa de nada novo no banco.
 - **Nenhuma tela começa na conta de aplicação** quando há outra (`startingAccount`). "Aplicação …" vem antes do banco na
   ordem dos nomes, e um extrato inteiro entraria nela.
 - "Criar conta de aplicação" pede o que já estava aplicado antes do primeiro dia do arquivo. Sem esse valor, um resgate
-  deixaria a conta negativa.
+  deixaria a conta negativa. Quando volta mais do que foi aplicado, o campo já vem com o mínimo que as linhas mostram
+  (`leastBefore`), e o texto pede para conferir no banco. A conta é feita no fim de cada dia: dentro do mesmo dia, o
+  arquivo não diz o que veio primeiro.
 - O saldo inicial não tem data. O campo pede que ele seja conferido quando chegam linhas de antes da primeira movimentação
-  da aplicação, ou as primeiras de uma conta que já começou com saldo.
+  da aplicação, ou as primeiras de uma conta que já começou com saldo, ou que está em zero, sem nenhuma movimentação, e ficaria negativa.
 - O que a pessoa escolhe numa linha vale para ela, e trocar a conta do campo não desfaz.
 - A linha espera, mesmo com a conta sabida, quando a outra conta já tem o lançamento oposto ou quando há conta em aberto
   feita para ela, com o mesmo valor. Essa conta em aberto também não recebe sozinha a baixa de outra linha.
@@ -500,6 +502,21 @@ conta do extrato e uma conta de aplicação. Não precisa de nada novo no banco.
 - Rendimento que vem numa linha do extrato já entra como receita. O que ficou na aplicação chega junto com o resgate, sem
   o extrato dizer quanto: o campo pede que ele seja lançado como receita na conta da aplicação.
 - Com "Detectar transferências" desligado, a Conciliação trata essas linhas como as outras.
+
+## O banco do extrato
+
+`src/lib/banks.ts` diz de que banco é um extrato quando o arquivo diz: o número ou o nome do banco no OFX, e o nome do
+arquivo ou as colunas no CSV do Nubank. `StatementBankNotice` avisa, em Importar extrato e na Conciliação, quando a conta
+escolhida parece ser de outro lugar. Testes: `test-investments.mjs`, `test-statement-files.mjs` e `verify-investments.mjs`.
+
+- **O aviso não troca nada sozinho.** Com uma só conta com o nome do banco, há um botão para usá-la, e o arquivo continua
+  aberto. Com mais de uma, a pessoa escolhe no campo.
+- Na dúvida, não avisa: arquivo que não diz o banco, ou que diz dois; conta com o nome do banco; conta com um nome que não
+  diz nada ("Conta principal"), se nenhuma outra tiver o nome do banco.
+- Sem nenhuma conta com o nome do banco, só avisa quando a escolhida é de dinheiro ou tem o nome de outro banco.
+- Conta de aplicação, de cartão, de dinheiro ou desligada nunca é sugerida. Uma carteira com o nome do banco é: Mercado
+  Pago. "Caixa da loja" não é a Caixa Econômica.
+- **Depois que algo do arquivo entrou na conta, o aviso some.** Trocar ali faria o mesmo extrato entrar de novo na outra.
 
 ## Busca e filtros em Lançamentos
 

@@ -158,7 +158,7 @@
 .reconciliation-table .cell-subtitle > .flow { justify-content: flex-end; }
 /* Between the numbers and the list: what is said once for many lines. */
 .investment-field { display: grid; gap: var(--valora-space-3); padding: var(--valora-space-4); border: 1px solid var(--valora-border); border-radius: var(--valora-radius-md); background: var(--valora-surface); }
-.investment-field > :is(p, small) { max-width: 46rem; color: var(--valora-muted); text-wrap: pretty; }
+.investment-field > p, .investment-field small { max-width: 46rem; color: var(--valora-muted); text-wrap: pretty; }
 .investment-field > p > strong { color: var(--valora-text-strong); }
 .investment-choice { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--valora-space-3); }
 .investment-choice > label { flex: 0 1 22rem; }

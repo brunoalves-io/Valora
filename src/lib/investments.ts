@@ -1,6 +1,8 @@
 // TypeScript · lib/investments.ts · the lines of a bank statement that put money aside in an investment of the bank, or take it back
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { isNamedAfter, isNamedAfterAnother, mayBeNamedAfter, type Bank } from "./banks";
 import { wordsOf } from "./cardPayment";
+import { inCents } from "./money";
 import { readRows } from "./readRows";
 import type { StatementImportRow } from "./statementImport";
 
@@ -82,7 +84,10 @@ export type InvestmentChoice = { id: string; name: string; kind?: string; openin
 type Moved = { transfer_id: string; type: "income" | "expense"; description: string; account_id: string; paid_at: string; created_at: string };
 
 /** For each account of a bank, where its investments went to, or came from: of what, on what day, and when it was written down. */
-export type KnownInvestments = Map<string, Array<{ to: string; of: string; day: string; made: string }>>;
+export type KnownInvestments = Map<string, Array<{ to: string; of: string; day: string; made: string }>> & {
+  /** The accounts that already have some movement, of any kind. Only known when it was read. */
+  used?: Set<string>;
+};
 
 /** Of what the money is, whatever the way: "Aplicação RDB" and "Resgate RDB" are of the same, and so is a box with its name. */
 const productOf = (description: string) =>
@@ -95,6 +100,7 @@ const OF_ANY = /\b(?:aplic(?!ativ)\w*|invest\w*|renda fixa|rende)\b/;
 /** Notes and coins, or a wallet: a shop calls its petty cash "Caixinha" too. */
 const isCash = ({ kind }: InvestmentChoice) => kind === "cash" || kind === "wallet";
 const isNamedSo = (account: InvestmentChoice) => OF_ANY.test(wordsOf(account.name)) || NAMES.some(([, one]) => one.test(wordsOf(account.name)));
+const isOnlyInvested = (account: InvestmentChoice) => (account.kind === "savings" ? OF_ANY.test(wordsOf(account.name)) : isNamedSo(account));
 const holdsInvestments = (account: InvestmentChoice) => !isCash(account) && (account.kind === "savings" || isNamedSo(account));
 
 /**
@@ -103,7 +109,24 @@ const holdsInvestments = (account: InvestmentChoice) => !isCash(account) && (acc
  * only one that a small company has in a bank, so it is one like the others.
  */
 export const startingAccount = <T extends InvestmentChoice>(accounts: T[]): T | undefined =>
-  accounts.find((account) => isCash(account) || !(account.kind === "savings" ? OF_ANY.test(wordsOf(account.name)) : isNamedSo(account))) ?? accounts[0];
+  accounts.find((account) => isCash(account) || !isOnlyInvested(account)) ?? accounts[0];
+
+/**
+ * When a statement of this bank seems to be of another account than the chosen one: which ones have the name of the bank, if
+ * any. A name that says nothing, as "Conta principal", is only doubted when there is one that says it.
+ */
+export function otherAccountOf<T extends InvestmentChoice & { active?: boolean }>(bank: Bank, accountId: string, accounts: T[]) {
+  const chosen = accounts.find(({ id }) => id === accountId);
+  // A wallet with the name of the bank is an account of it: Mercado Pago. "XP Investimentos" is the name of the company.
+  const isOfIt = (one: T) => {
+    const name = wordsOf(one.name).replace(/\b(xp|btg(?: pactual)?) invest\w*/, "$1");
+    return one.kind !== "cash" && isNamedAfter(name, bank) && !isOnlyInvested({ ...one, name }) && !/\bcartao\b/.test(name);
+  };
+  if (!chosen || isOfIt(chosen)) return null;
+  const fits = accounts.filter((one) => one !== chosen && one.active !== false && isOfIt(one));
+  const isElsewhere = !mayBeNamedAfter(chosen.name, bank) && (isCash(chosen) || isNamedAfterAnother(chosen.name, bank));
+  return fits.length || isElsewhere ? { chosen, fits } : null;
+}
 
 export function investmentsIn(sides: Moved[], accounts: InvestmentChoice[] = []): KnownInvestments {
   const transfers = new Map<string, Partial<Record<"income" | "expense", Moved>>>();
@@ -143,7 +166,16 @@ export async function readInvestments(client: SupabaseClient, companyId: string,
       .order("id")
       .range(from, to),
   );
-  return { known: investmentsIn(data, accounts), error };
+  // One that only looks empty in the transfers may have entries of its own.
+  const used = new Set(data.map(({ account_id }) => account_id));
+  const empty = accounts.filter(({ id, opening_balance }) => !used.has(id) && opening_balance !== undefined && Number(opening_balance) === 0);
+  await Promise.all(
+    empty.map(async ({ id }) => {
+      const { data: some, error: unread } = await client.from("transactions").select("id").eq("company_id", companyId).eq("account_id", id).eq("status", "paid").limit(1);
+      if (unread || some.length) used.add(id);
+    }),
+  );
+  return { known: Object.assign(investmentsIn(data, accounts), { used }), error };
 }
 
 const NAMES: Array<[said: RegExp, name: RegExp]> = [
@@ -213,6 +245,28 @@ export function investmentAccountOf(accountId: string, accounts: InvestmentChoic
 export function mayBeCounted(day: string, { id, opening_balance }: InvestmentChoice, known: KnownInvestments) {
   const first = [...known.values()].flat().filter(({ to }) => to === id).map((move) => move.day).sort()[0];
   return first ? day < first : Number(opening_balance ?? 0) !== 0;
+}
+
+/**
+ * What was already in the investment before these lines, at least: the most that had come back from it, at the end of some
+ * day, over what had been put there. In the same day, the file does not say what came first.
+ */
+export function leastBefore(lines: Array<Line & Pick<StatementImportRow, "date" | "amount">>) {
+  const days = new Map<string, number>();
+  for (const { date, amount, type } of lines) days.set(date, (days.get(date) ?? 0) + (type === "expense" ? inCents(amount) : -inCents(amount)));
+  let now = 0;
+  let least = { cents: 0, day: "" };
+  for (const [day, cents] of [...days].sort(([a], [b]) => a.localeCompare(b))) {
+    now += cents;
+    if (now < least.cents) least = { cents: now, day };
+  }
+  return least.cents ? { amount: -least.cents / 100, day: least.day } : null;
+}
+
+/** Whether the opening balance of the account needs a look, with these lines going to it, or coming from it. */
+export function isOpeningDoubtful(account: InvestmentChoice, lines: Parameters<typeof leastBefore>[0], known: KnownInvestments) {
+  if (lines.some(({ date }) => mayBeCounted(date, account, known))) return true;
+  return account.opening_balance !== undefined && Boolean(known.used && !known.used.has(account.id) && leastBefore(lines));
 }
 
 /** An entry written by hand for that money: "Guardado para o 13º". */

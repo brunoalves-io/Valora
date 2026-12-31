@@ -1,4 +1,5 @@
 import * as XLSX from "@stackline/xlsx";
+import { bankOfOfx, bankOfTable, type Bank } from "./banks";
 import { localDate } from "./dates";
 
 export type StatementImportType = "income" | "expense";
@@ -23,6 +24,8 @@ export type StatementParseResult = {
   upcoming: number;
   /** Lines that do not say if the money came in or went out, as in a list of what was received. They are read as money that came in. */
   sideless: number;
+  /** Of which bank it is, when the file says so. */
+  bank?: Bank;
 };
 
 /** For where all the lines are movements, and each one has its side. */
@@ -773,7 +776,7 @@ function parseOfx(text: string): StatementParseResult {
     throw new Error(onlyHas({ balances, upcoming: 0, skipped }) ?? "O arquivo OFX não contém movimentações bancárias válidas.");
   }
 
-  return { ...NOTHING_LEFT_OUT, format: "OFX", rows, skipped, balances };
+  return { ...NOTHING_LEFT_OUT, format: "OFX", rows, skipped, balances, bank: bankOfOfx(ofAccount) };
 }
 
 /**
@@ -830,7 +833,7 @@ export async function openBankFile(file: File, what: string): Promise<{ text: st
 export async function parseStatementFile(file: File): Promise<StatementParseResult> {
   const { text, isText, sheets } = await openBankFile(file, "o extrato");
   if (/\.(?:ofx|qfx)$/i.test(file.name)) return parseOfx(text);
-  if (!sheets) return { format: isText ? "CSV" : "Excel", ...parseDelimitedText(text) };
+  if (!sheets) return { format: isText ? "CSV" : "Excel", ...parseDelimitedText(text), bank: bankOfTable(file.name, text) };
   return { format: "Excel", ...readTables(sheets.map(({ grid }) => grid), sheets.map(({ name }) => name)) };
 }
 

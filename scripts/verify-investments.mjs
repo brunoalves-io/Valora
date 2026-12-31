@@ -75,7 +75,7 @@ try {
   // The account of the investments comes first in the order of the names, and a statement is still not of it.
   const startsWith = select => select.locator('option:checked', {hasText: /^Banco$/}).waitFor({state: 'attached'});
   const open = async () => { await page.getByRole('button', {name: 'Importar extrato'}).click(); await dialog.waitFor(); await startsWith(dialog.getByLabel('Conta ou caixa')); };
-  const statement = lines => ({name: 'extrato.csv', mimeType: 'text/csv', buffer: Buffer.from(['Data;Descrição;Valor', ...lines.map(([date, text, amount]) => `${date};${text};${amount.startsWith('+') ? amount.slice(1) : `-${amount}`}`)].join('\n'))});
+  const statement = (lines, name = 'extrato.csv') => ({name, mimeType: 'text/csv', buffer: Buffer.from(['Data;Descrição;Valor', ...lines.map(([date, text, amount]) => `${date};${text};${amount.startsWith('+') ? amount.slice(1) : `-${amount}`}`)].join('\n'))});
   const choose = lines => dialog.locator('input[type="file"]').setInputFiles(statement(lines));
   const start = name => dialog.getByRole('button', {name, exact: true}).and(page.locator(':enabled'));
   const row = (text, day) => dialog.locator('tbody tr').filter({has: page.getByText(text, {exact: true})}).filter({has: page.locator('.num-date', {hasText: day})});
@@ -340,6 +340,94 @@ try {
   await where.selectOption({label: 'Aplicação antiga'});
   await old.waitFor();
   passed('a statement does not start in the account of the investments');
+
+  // 10. More came back than what was put: the field already has the least that was there. One that is there empty needs a look.
+  await add('financial_accounts', {name: 'Aplicação vazia', kind: 'other', opening_balance: 0});
+  const nu = await add('financial_accounts', {name: 'Nubank', kind: 'checking', opening_balance: 0});
+  await page.reload();
+  await page.getByRole('button', {name: 'Lançamentos', exact: false}).and(page.locator('nav button, aside button')).first().click();
+  await open();
+  const ofDecember = [['01/12/2026', PUT, '100,00'], ['02/12/2026', TAKEN, '+350,40'], ['03/12/2026', PUT, '900,00'], ['04/12/2026', 'PADARIA', '3,00']];
+  const ofNubank = statement(ofDecember, 'NU_1_01DEZ2026_31DEZ2026.csv');
+  await dialog.locator('input[type="file"]').setInputFiles(ofNubank);
+  await field.waitFor();
+  await where.selectOption({label: 'Aplicação vazia'});
+  await field.getByText(/^Confira o saldo inicial de Aplicação vazia em Contas e caixas/).waitFor();
+  await field.getByRole('button', {name: 'Criar conta de aplicação'}).click();
+  const already = field.getByLabel('Quanto já estava aplicado antes de 01/12/2026');
+  assert.equal(await already.inputValue(), '250,40');
+  assert.match(spaces(await field.innerText()), /Até 02\/12\/2026, voltaram R\$ 250,40 a mais do que foi aplicado: já havia pelo menos esse valor\./);
+  await shot('10-already-there');
+  await field.getByRole('button', {name: 'Voltar'}).click();
+  passed('the field knows the least that was already invested');
+
+  // 11. The file is of a bank, and the account is not: one click goes to the right one, and what was read stays.
+  const notice = page.getByText('Este extrato é do Nubank', {exact: true});
+  await notice.waitFor();
+  await shot('11-another-bank');
+  await dialog.getByRole('button', {name: 'Trocar de conta'}).click();
+  await notice.waitFor({state: 'detached'});
+  const chosenAccount = dialog.getByLabel('Conta ou caixa');
+  assert.deepEqual([await chosenAccount.inputValue(), await chosenAccount.evaluate(one => one === document.activeElement)], [nu, true]);
+  await row('PADARIA', '04/12').waitFor();
+  await chosenAccount.selectOption({label: 'Caixa'});
+  await notice.waitFor();
+  await dialog.getByRole('button', {name: /^(Cancelar|Concluir)$/}).click();
+  await dialog.waitFor({state: 'hidden'});
+  await page.getByRole('button', {name: 'Conciliação', exact: false}).and(page.locator('nav button, aside button')).first().click();
+  await startsWith(page.locator('main select').first());
+  await page.locator('input[type="file"]').first().setInputFiles(ofNubank);
+  await notice.waitFor();
+  await shot('11-another-bank-reconciliation');
+  // With another file, the amount that nobody typed is the one of the new file.
+  await region.getByRole('button', {name: 'Criar conta de aplicação'}).click();
+  const suggested = region.getByLabel(/^Quanto já estava aplicado/);
+  assert.equal(await suggested.inputValue(), '250,40');
+  await page.locator('input[type="file"]').first().setInputFiles(statement([['05/12/2026', PUT, '12,00']], 'NU_1_05DEZ2026_05DEZ2026.csv'));
+  await region.getByLabel('Quanto já estava aplicado antes de 05/12/2026').waitFor();
+  assert.equal(await suggested.inputValue(), '');
+  await page.locator('input[type="file"]').first().setInputFiles(ofNubank);
+  await region.getByLabel('Quanto já estava aplicado antes de 01/12/2026').waitFor();
+  await page.getByRole('button', {name: 'Trocar de conta'}).click();
+  await notice.waitFor({state: 'detached'});
+  await line('PADARIA', '04/12').waitFor();
+  assert.equal(await page.locator('main select').first().inputValue(), nu);
+  await page.getByText('NU_1_01DEZ2026_31DEZ2026.csv', {exact: false}).first().waitFor();
+  await page.getByRole('button', {name: /^Confirmar \d+ ite/}).click();
+  await page.getByText(/^\d+ movimentaç(?:ão conciliada|ões conciliadas)/).waitFor();
+  assert.deepEqual((await query("select distinct account_id from transactions where description = 'PADARIA' and amount = 3")).map(one => one.account_id), [nu]);
+  passed('a statement of another bank is noticed, and goes to its account in one click');
+
+  // 12. Recorded in the account that was chosen, it is not offered to another one, that would get it again.
+  const later = statement([['10/12/2026', 'PADARIA', '6,00'], ['11/12/2026', PUT, '7,00']], 'NU_1_10DEZ2026_11DEZ2026.csv');
+  await page.locator('main select').first().selectOption({label: 'Caixa'});
+  await page.waitForTimeout(800);
+  await page.locator('input[type="file"]').first().setInputFiles(later);
+  await notice.waitFor();
+  await page.getByRole('button', {name: /^Confirmar \d+ ite/}).click();
+  await page.getByText(/^\d+ movimentaç(?:ão conciliada|ões conciliadas)/).waitFor();
+  assert.equal(await notice.count(), 0);
+  await page.getByRole('button', {name: 'Lançamentos', exact: false}).and(page.locator('nav button, aside button')).first().click();
+  await open();
+  await dialog.locator('input[type="file"]').setInputFiles(statement([['13/12/2026', 'PADARIA', '8,00'], ['14/12/2026', PUT, '9,00']], 'NU_1_13DEZ2026_14DEZ2026.csv'));
+  await notice.waitFor();
+  await where.selectOption({label: 'Escolha a conta'});
+  await start('Importar 1 lançamento').click();
+  await dialog.getByText('1 lançamento importado.').waitFor();
+  await does(PUT, '14/12').selectOption({label: 'Criar novo lançamento'});
+  await start('Importar 1 lançamento').waitFor();
+  assert.equal(await notice.count(), 0);
+  await dialog.getByRole('button', {name: /^(Cancelar|Concluir)$/}).click();
+  await dialog.waitFor({state: 'hidden'});
+  // Neither when it is there with another description, as a bill that was paid.
+  await add('transactions', {type: 'expense', description: 'Aluguel do galpão', amount: 71, due_date: '2026-12-16', status: 'paid', paid_at: '2026-12-16T12:00:00Z', account_id: await idOf('Banco')});
+  await page.reload();
+  await page.getByRole('button', {name: 'Lançamentos', exact: false}).and(page.locator('nav button, aside button')).first().click();
+  await open();
+  await dialog.locator('input[type="file"]').setInputFiles(statement([['16/12/2026', 'PIX ENVIADO', '71,00']], 'NU_1_16DEZ2026_16DEZ2026.csv'));
+  await row('PIX ENVIADO', '16/12').getByText(/Aluguel do galpão/).waitFor();
+  assert.equal(await notice.count(), 0);
+  passed('what is already recorded is not offered to another account');
 
   assert.deepEqual([outside, unknown, pageErrors], [[], [], []]);
   console.log(JSON.stringify({scenarios: results, passed: true}));

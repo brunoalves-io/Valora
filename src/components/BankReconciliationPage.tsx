@@ -28,13 +28,14 @@ import {
   goToForm,
 } from "./ui";
 import { InvestmentField } from "./InvestmentField";
+import { StatementBankNotice } from "./StatementBankNotice";
 import { useCompany } from "../contexts/CompanyContext";
 import { settledDate, settledOn } from "../lib/dates";
 import { inCents } from "../lib/money";
 import { readRows } from "../lib/readRows";
 import { isAddedByCard, matchCardCredits, paysCardBill, type CardCredit } from "../lib/cardPayment";
 import { settleBill } from "../lib/settleBill";
-import { investmentAccountOf, mayBeCounted, movesInvestment, readInvestments, soundsInvested, startingAccount, type KnownInvestments } from "../lib/investments";
+import { investmentAccountOf, isOpeningDoubtful, leastBefore, movesInvestment, readInvestments, soundsInvested, startingAccount, type KnownInvestments } from "../lib/investments";
 import { readTied, TO_ACCOUNT } from "../lib/transfers";
 import { NO_ANSWER, paidBy, paidByTry, settle, undoSettlement, type LineTry } from "../lib/settlements";
 import { supabase } from "../lib/supabase";
@@ -272,6 +273,11 @@ export function BankReconciliationPage() {
   const autoRunKeyRef = useRef("");
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [accountId, setAccountId] = useState("");
+  const accountRef = useRef<HTMLSelectElement | null>(null);
+  /** The last file from which something was sent to be recorded, even if no answer came. */
+  const [sentFile, setSentFile] = useState<StatementParseResult | null>(null);
+  /** The file that goes along to another account, until what that one has is read. */
+  const carried = useRef<{ to: string; file: StatementParseResult; name: string } | null>(null);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   /** What was paid in the other accounts and is no transfer yet. */
   const [elsewhere, setElsewhere] = useState<Transaction[]>([]);
@@ -673,6 +679,15 @@ export function BankReconciliationPage() {
     setSuccess("");
   }, [accountId]);
 
+  useEffect(() => {
+    if (loadingAccount) return;
+    const { current: file } = carried;
+    carried.current = null;
+    if (file?.to !== currentAccount.current) return;
+    setParsed(file.file);
+    setFileName(file.name);
+  }, [loadingAccount]);
+
   // The lines of another file may have the same ids.
   useEffect(() => setRests({}), [parsed]);
   useEffect(() => setDecided(new Set()), [parsed, situationFilter, exceptionsOnly]);
@@ -1019,7 +1034,7 @@ export function BankReconciliationPage() {
   const investedAt = new Map(investing.map(({ row }, index) => [row.id, told ?? invested.of[index] ?? ""]));
   /** The accounts whose opening balance may count some of these lines already. */
   const investedEarly = otherAccounts
-    .filter((account) => knownInvestments && investing.some(({ row }) => investedAt.get(row.id) === account.id && mayBeCounted(row.date, account, knownInvestments)))
+    .filter((account) => knownInvestments && isOpeningDoubtful(account, investing.map(({ row }) => row).filter(({ id }) => investedAt.get(id) === account.id), knownInvestments))
     .map(({ name }) => name);
 
   const anyInvesting = investing.length > 0;
@@ -1908,6 +1923,7 @@ export function BankReconciliationPage() {
     }
 
     setSaving(true);
+    setSentFile(parsed);
     setError("");
     setSuccess("");
 
@@ -2321,6 +2337,7 @@ export function BankReconciliationPage() {
               <InterfaceIcon name="bank" />
             </span>
             <select
+              ref={accountRef}
               value={accountId}
               onChange={(event) => setAccountId(event.target.value)}
               disabled={saving}
@@ -2520,6 +2537,20 @@ export function BankReconciliationPage() {
             />
           </MetricStrip>
           {fileNote && <PageNote>{fileNote}</PageNote>}
+          {/* With something of the file already there, another account would get it again. */}
+          {sentFile !== parsed && !loadingAccount && !recordsError && summary.already + summary.match === 0 && (
+            <StatementBankNotice
+              bank={parsed.bank}
+              accountId={accountId}
+              accounts={accounts}
+              onChoose={(to) => {
+                carried.current = { to, file: parsed, name: fileName };
+                setAccountId(to);
+                accountRef.current?.focus();
+              }}
+              disabled={parsing || saving}
+            />
+          )}
           {parsed.sideless > 0 && (
             <Notice tone="warning" title="Confira o que entrou e o que saiu">{sidelessStatement(parsed.sideless)}</Notice>
           )}
@@ -2536,6 +2567,7 @@ export function BankReconciliationPage() {
               written={investing.filter(({ invests }) => invests === "written").length}
               early={investedEarly}
               since={parsed.rows.map(({ date }) => date).sort()[0]}
+              least={leastBefore(investing.map(({ row }) => row).filter(({ id }) => !choices[id]))}
               onCreated={({ id, name }) => setAccounts((current) => [...current, { id, name, kind: "other", active: true }])}
               disabled={saving || !canManage}
             />
