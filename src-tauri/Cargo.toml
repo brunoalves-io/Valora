@@ -1,6 +1,6 @@
 [package]
 name = "valora"
-version = "1.0.72"
+version = "1.0.73"
 description = "Valora desktop application"
 authors = ["Valora"]
 edition = "2021"
