@@ -31,6 +31,7 @@ import { useCompany } from "../contexts/CompanyContext";
 import { settledDate, settledOn } from "../lib/dates";
 import { inCents } from "../lib/money";
 import { readRows } from "../lib/readRows";
+import { paysCardBill } from "../lib/cardPayment";
 import { settleBill } from "../lib/settleBill";
 import { readTied } from "../lib/transfers";
 import { NO_ANSWER, paidBy, paidByTry, settle, undoSettlement, type LineTry } from "../lib/settlements";
@@ -150,6 +151,8 @@ type Recommendation = {
   opposites: Opposite[];
   /** One already paid that may be this line, without enough in common for it to be suggested. */
   alreadyPaid?: Transaction;
+  /** It paid the bill of a card, whose purchases may already be in Cartões, and waits for the person. */
+  ofCard?: boolean;
 };
 
 /** Of a bill paid in part: what was not paid is still owed, or was a discount. */
@@ -296,6 +299,8 @@ export function BankReconciliationPage() {
   // What was sent to settle a bill for each line, until the line is reconciled: a payment whose answer was lost is not
   // made again, for that bill or for another one.
   const tries = useRef<Record<string, LineTry[]>>({});
+  /** The cards of the company, or null when it has none. */
+  const [cards, setCards] = useState<Array<{ name: string }> | null>(null);
   const [partnerNames, setPartnerNames] = useState<Map<string, string>>(new Map());
   const [categoryChoices, setCategoryChoices] = useState<Record<string, string>>({});
   const [showRules, setShowRules] = useState(false);
@@ -570,8 +575,9 @@ export function BankReconciliationPage() {
       setError("");
       setRecordsError("");
 
-      const [[transactionResult, reconciliationResult], linkedAccountResult] = await Promise.all([
+      const [[transactionResult, reconciliationResult], cardResult, linkedAccountResult] = await Promise.all([
         readAccountRecords(client, companyId, accountId),
+        client.from("credit_cards").select("name").eq("company_id", companyId),
         client
           .from("bank_connection_accounts")
           .select("id, name, provider_account_id")
@@ -581,6 +587,9 @@ export function BankReconciliationPage() {
       ]);
 
       if (cancelled) return;
+
+      // Unread, the line of a bill is asked about all the same.
+      setCards(cardResult.error ? [] : cardResult.data.length ? cardResult.data : null);
 
       if (linkedAccountResult.error) {
         setLinkedBankAccounts([]);
@@ -674,7 +683,8 @@ export function BankReconciliationPage() {
   const recommendations = useMemo<Recommendation[]>(() => {
     if (!parsed) return [];
 
-    const paid = transactions.filter(({ status }) => status === "paid");
+    // A purchase on a card is never a line of the account: what the bank has there is the payment of the whole bill.
+    const paid = transactions.filter(({ status, credit_card_id }) => status === "paid" && !credit_card_id);
     const open = transactions.filter(({ id, status }) => status === "pending" && !reconciledTransactionIds.has(id));
     const usedByAutoMatch = new Set<string>();
     const references = statementReferences(parsed.rows, reconciliationByReference);
@@ -684,6 +694,14 @@ export function BankReconciliationPage() {
         .filter((reference) => interrupted[reference] && !reconciliationByReference.has(reference))
         .map((reference) => [interrupted[reference], reference]),
     );
+
+    const partnerOf = ({ partner_id }: Transaction) => partnerNames.get(partner_id ?? "") ?? "";
+    // The day and the amount are not enough when the bank says that it was the bill of a card, unless the entry is that
+    // bill, written down by hand.
+    const saysCard = (row: StatementImportRow) => Boolean(cards && paysCardBill(row, cards));
+    const isThatBill = (row: StatementImportRow, entry: Transaction) =>
+      paysCardBill({ type: "expense", description: entry.description }, cards ?? []) ||
+      openBillsFor(row, [entry.status === "paid" ? { ...entry, due_date: transactionDate(entry) } : entry], partnerOf).some(({ named }) => named);
 
     const oppositesOf = oppositeEntries(elsewhere, transactionDate);
     const lines = parsed.rows.map((row, index): Recommendation => {
@@ -733,6 +751,7 @@ export function BankReconciliationPage() {
       const leadOverSecond = best && second ? best.score - second.score : Number.POSITIVE_INFINITY;
       const shouldAutoMatch = Boolean(
         best &&
+          (own || !saysCard(row) || isThatBill(row, best.transaction)) &&
           (
             own ||
             (best.score >= 80 && leadOverSecond >= 12) ||
@@ -764,7 +783,6 @@ export function BankReconciliationPage() {
     });
 
     // The bills only come in after that, for all the lines at once: which line paid each one depends on the others.
-    const partnerOf = ({ partner_id }: Transaction) => partnerNames.get(partner_id ?? "") ?? "";
     const offered = lines.map(({ row, alreadyReconciled }) => (alreadyReconciled ? [] : openBillsFor(row, open, partnerOf)));
     const undecided = lines.map(({ defaultChoice }, index) => (defaultChoice === "__new__" ? offered[index] : []));
     const suggested = suggestBills(undecided, accountId);
@@ -778,8 +796,10 @@ export function BankReconciliationPage() {
     const possible = suggested.map((id, index) => (lines[index].candidates.some(({ transaction }) => isFree(transaction)) ? null : id));
     const namesOther = (index: number, chosen: Array<string | null>) =>
       othersOf[index].some(({ likely, transaction: { id } }) => likely && !chosen.includes(id));
+    const ofCard = lines.map(({ row, alreadyReconciled }) => !alreadyReconciled && saysCard(row));
     const bills = possible.map((id, index) => {
       const pick = id && open.find((bill) => bill.id === id);
+      if (pick && ofCard[index] && !isThatBill(lines[index].row, pick)) return null;
       // One with nothing but the amount in common, when another one has the name that the bank says: the person decides.
       return pick && (descriptionSimilarity(lines[index].row.description, pick.description) || !namesOther(index, possible)) ? pick.id : null;
     });
@@ -800,9 +820,11 @@ export function BankReconciliationPage() {
     return read.map((line, index) => {
       if (line.defaultChoice !== "__new__" && line.defaultChoice !== "__review__") return line;
       const alreadyPaid = lines[index].candidates.find(({ transaction }) => isFree(transaction) && !fromAnotherLine(line.row, transaction))?.transaction ?? paidFor(line.row) ?? undefined;
-      return alreadyPaid || interrupted[line.reference] ? { ...line, alreadyPaid, defaultChoice: "__review__" } : line;
+      if (alreadyPaid || interrupted[line.reference]) return { ...line, alreadyPaid, ofCard: ofCard[index], defaultChoice: "__review__" };
+      // Its purchases count by themselves: created without a look, the payment of the bill would count them again.
+      return ofCard[index] ? { ...line, ofCard: true, defaultChoice: "__review__" } : line;
     });
-  }, [parsed, reconciliationByReference, reconciledTransactionIds, transactions, elsewhere, accountId, interrupted, partnerNames]);
+  }, [parsed, reconciliationByReference, reconciledTransactionIds, transactions, elsewhere, accountId, interrupted, partnerNames, cards]);
 
   const automationAnalysis = useMemo(() => {
     const result: Record<
@@ -2748,7 +2770,7 @@ export function BankReconciliationPage() {
                       const mayMove = offersTransfer(recommendation);
                       const hasBill = recommendation.defaultChoice !== "__new__" && recommendation.candidates.some(({ transaction }) => transaction.status === "pending");
                       const ifTransfer = mayMove ? "Se foi transferência entre suas contas, escolha “Transferência”. Se não, " : "Confira e ";
-                      const otherwise = known ? `escolha “Vincular a ${nameOf(known)}”` : hasBill ? "escolha a baixa da conta em aberto" : "crie um lançamento novo";
+                      const otherwise = known ? `escolha “Vincular a ${nameOf(known)}”` : recommendation.ofCard ? "veja a fatura em Cartões antes de criar um lançamento" : hasBill ? "escolha a baixa da conta em aberto" : "crie um lançamento novo";
                       const sameThere = recommendation.opposites.find(({ entry }) => entry.account_id === otherSide?.accountId)?.entry;
                       const openBill = recommendation.candidates.find(
                         ({ transaction: { id, status, amount } }) =>
@@ -2764,12 +2786,14 @@ export function BankReconciliationPage() {
                             ? "Existe uma conciliação muito parecida. Revise para evitar duplicidade."
                             : interrupted[recommendation.reference]
                               ? "A baixa desta linha foi interrompida. Confira em Lançamentos se o pagamento já está lá antes de criar outro."
+                            : recommendation.ofCard && !alreadyPaid
+                              ? `Parece o pagamento da fatura de um cartão. Se as compras dela estão em Cartões, pague a fatura lá e escolha “Ignorar movimentação” aqui: um lançamento novo contaria o gasto duas vezes. Se não estão, ${openBill ? "escolha a baixa ou " : ""}crie o lançamento.`
                             : analysis?.transferRisk
                             ? opposite
                               ? `“${opposite.description}” ${row.type === "income" ? "saiu de" : "entrou em"} ${accountName(opposite.account_id)} em ${formatDate(transactionDate(opposite))}, com este valor. ${ifTransfer}${otherwise}.`
                               : `Há uma movimentação oposta de mesmo valor em outra conta própria. ${ifTransfer}${otherwise}.`
                               : alreadyPaid && !difference(row, alreadyPaid)
-                                ? `“${alreadyPaid.description}” já está ${row.type === "income" ? "recebido" : "pago"} em ${formatDate(transactionDate(alreadyPaid))}, com este valor. Se for o mesmo, escolha “Vincular a”. Se não for, ${openBill ? "escolha a baixa ou " : ""}crie um lançamento novo${mayMove && !alreadyPaid.movable ? " ou, se o dinheiro foi entre suas contas, escolha “Transferência”" : ""}.`
+                                ? `“${alreadyPaid.description}” já está ${row.type === "income" ? "recebido" : "pago"} em ${formatDate(transactionDate(alreadyPaid))}, com este valor. Se for o mesmo, escolha “Vincular a”. Se não for, ${recommendation.ofCard ? "veja a fatura em Cartões antes de criar outro" : `${openBill ? "escolha a baixa ou " : ""}crie um lançamento novo`}${mayMove && !alreadyPaid.movable ? " ou, se o dinheiro foi entre suas contas, escolha “Transferência”" : ""}.`
                               : alreadyPaid
                                 ? `“${alreadyPaid.description}” já está ${row.type === "income" ? "recebido" : "pago"} em ${formatDate(transactionDate(alreadyPaid))}, por ${money.format(Number(alreadyPaid.amount))}. Se for o mesmo, desfaça a baixa em Lançamentos e volte aqui para registrar com o valor do banco.`
                               : recommendation.candidates.some(({ transaction }) => transaction.status === "pending" && !difference(row, transaction))

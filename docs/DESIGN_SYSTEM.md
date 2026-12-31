@@ -685,6 +685,24 @@ diz tudo igual, depois a que diz só uma parte. Na Conciliação, esta só quand
 para cada linha do arquivo que pode ser ela: na dúvida a tela pergunta, em vez de esconder uma
 linha nova. Em Importar extrato são marcadas tantas linhas quantas já estão na conta.
 
+### Pagamento de fatura no extrato
+
+As compras de um cartão já são as despesas. Por isso a linha do banco que paga a fatura não vira outra:
+`lib/cardPayment.ts` a reconhece (`paysCardBill`) e procura a fatura dela (`matchCardPayments`). Testes:
+`test-card-payments.mjs`, com meses de faturas simulados, e `verify-card-payment.mjs`. Não há nada novo no banco de dados.
+
+- Em aberto com o mesmo valor, a fatura recebe a baixa no dia do banco, com todas as compras dela (`settleCardBill`). Já
+  paga nesta conta com o mesmo valor, a linha aparece como "Já existe nesta conta". Vale o vencimento, até 14 dias
+  antes ou depois: o dia da baixa em Cartões é o do clique.
+- Fica em "Revisar", com o motivo: outro valor, paga em outra conta, duas faturas possíveis, uma mais antiga ainda em
+  aberto, uma já paga nestes dias, o nome de outro cartão, uma conta comum de mesmo valor ou nenhuma fatura. Um boleto ou Pix que
+  não diz o que pagou só é comparado pelo valor exato, até 7 dias do vencimento, e nunca é decidido sozinho.
+- "Fatura" com outro nome ao lado, como o da operadora do telefone, é uma conta comum, a não ser que seja o nome de um
+  cartão da empresa. Sem nenhum cartão cadastrado, nada muda. O nome de um banco novo entra em `SAID_OF_ALL` e `BANK`.
+- Na Conciliação a linha só espera em "Revisar": lá cada linha fica ligada a um lançamento, e a fatura tem vários. As
+  compras pagas de um cartão não são oferecidas para nenhuma linha. Limites: um boleto ou Pix que não diz que é de cartão
+  não é comparado com as faturas, e "Ignorar movimentação" não fica guardado para a próxima vez.
+
 ### Fatura do cartão
 
 `lib/cardBill.ts` lê o arquivo, `lib/cardBillPlan.ts` compara com o que já está no cartão e

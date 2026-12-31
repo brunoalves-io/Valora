@@ -18,7 +18,8 @@ import {
 import { readRows } from "../lib/readRows";
 import { settledDate, settledOn, writtenDate } from "../lib/dates";
 import { DAYS_APART, openBillsFor, paidForOtherAmount, suggestBills } from "../lib/reconciliationAutomation";
-import { settleBill } from "../lib/settleBill";
+import { CARD_DAYS_AFTER, CARD_DAYS_BEFORE, cardBillsOf, matchCardPayments, mayPayCardBill, paysCardBill, type CardBill, type CardEntry, type CardOfCompany, type CardPayment } from "../lib/cardPayment";
+import { settleBill, settleCardBill } from "../lib/settleBill";
 import { supabase } from "../lib/supabase";
 import {
   fromOtherLines,
@@ -50,6 +51,8 @@ type ExistingEntry = {
   installment_number: number | null;
   partner_id: string | null;
   transfer_id: string | null;
+  /** Only of the bill of a card, that is not an entry: it is paid with all its purchases. */
+  card?: CardBill;
 };
 
 type ImportRowState = StatementImportRow & {
@@ -60,6 +63,8 @@ type ImportRowState = StatementImportRow & {
   bills: ExistingEntry[];
   /** One already paid in the account that may be this line, on that day or on another one. */
   alike: ExistingEntry | null;
+  /** Of a line that paid the bill of a card, or that may have: which one. */
+  card: CardPayment | null;
   /** There was something to decide: the field stays, also after what it offered is gone. */
   asked: boolean;
 };
@@ -73,6 +78,13 @@ const goesIn = (row: ImportRowState) => row.selected && !row.duplicate && row.ch
 const paidOn = (entry: ExistingEntry) => settledDate(entry.paid_at) ?? entry.due_date;
 const daysBetween = (a: string, b: string) => Math.abs(Date.parse(`${a}T12:00:00Z`) - Date.parse(`${b}T12:00:00Z`)) / 86400000;
 const sameValue = (row: StatementImportRow, { amount }: ExistingEntry) => Number(amount).toFixed(2) === row.amount.toFixed(2);
+
+/** The bill of a card among the ones that a line can settle. */
+const asBill = (card: CardBill): ExistingEntry => ({
+  id: card.id, description: card.description, amount: card.amount, type: "expense", due_date: card.due_date, status: "pending", paid_at: null,
+  account_id: card.account_id, credit_card_id: card.cardId, updated_at: "", created_at: "", recurrence_date: null, installment_number: null,
+  partner_id: null, transfer_id: null, card,
+});
 
 /** The day some days away from another one. */
 function dayFrom(day: string, days: number) {
@@ -154,7 +166,9 @@ export function StatementImportDialog({
     const dates = rows.map((row) => row.date).sort();
     const [first, last] = [dates[0], dates[dates.length - 1]];
     const here = `account_id.eq.${accountId}`;
-    const [{ data, error: entriesError }, reconciled] = await Promise.all([
+    // The cards only matter when some line may have paid the bill of one.
+    const ofCards = rows.some(mayPayCardBill);
+    const [{ data: entries, error: entriesError }, reconciled, cards, purchases] = await Promise.all([
       readRows<ExistingEntry>((from, to) =>
         client
           .from("transactions")
@@ -178,8 +192,25 @@ export function StatementImportDialog({
           .order("id")
           .range(from, to),
       ),
+      ofCards
+        ? client.from("credit_cards").select("id, name, default_payment_account_id").eq("company_id", companyId)
+        : { data: [] as CardOfCompany[], error: null },
+      ofCards
+        ? readRows<CardEntry>((from, to) =>
+            client
+              .from("transactions")
+              .select("amount, due_date, status, paid_at, account_id, credit_card_id", { count: "exact" })
+              .eq("company_id", companyId)
+              .not("credit_card_id", "is", null)
+              .neq("status", "cancelled")
+              .gte("due_date", dayFrom(first, -CARD_DAYS_BEFORE))
+              .lte("due_date", dayFrom(last, CARD_DAYS_AFTER))
+              .order("id")
+              .range(from, to),
+          )
+        : { data: [] as CardEntry[], error: null },
     ]);
-    const queryError = entriesError ?? reconciled.error;
+    const queryError = entriesError ?? reconciled.error ?? cards.error ?? purchases.error;
     if (check !== latestCheck.current) return;
 
     setCheckingDuplicates(false);
@@ -192,9 +223,13 @@ export function StatementImportDialog({
       return;
     }
 
-    // What is on a credit card is paid with its invoice, and one that was reconciled and then opened again has its line.
+    // A purchase on a card is never a line of the account: what the bank has there is the payment of the whole bill.
+    const data = entries.filter(({ credit_card_id }) => !credit_card_id);
+    const companyCards = (cards.data ?? []) as CardOfCompany[];
+    const cardBills = cardBillsOf(purchases.data, companyCards);
+    // One that was reconciled and then opened again has its line.
     const withLine = new Map(reconciled.data.map(({ transaction_id, statement_date }) => [transaction_id, statement_date]));
-    const openBills = data.filter(({ id, status, credit_card_id }) => status === "pending" && !credit_card_id && !withLine.has(id));
+    const openBills = data.filter(({ id, status }) => status === "pending" && !withLine.has(id));
     const others = new Set(data.filter((entry) => entry.account_id === accountId && !openBills.includes(entry)));
 
     const marked = new Set<number>();
@@ -205,6 +240,15 @@ export function StatementImportDialog({
         if (!bill || paidOn(bill) !== row.date) continue;
         marked.add(index);
         others.delete(bill);
+      }
+    }
+    const paidNow = new Set<CardBill>();
+    if (stop) {
+      for (const [index, row] of rows.entries()) {
+        const bill = (goesIn(row) || row.duplicate) && cardBills.find(({ id, paidOn, account_id }) => id === row.choice && paidOn === row.date && account_id === accountId);
+        if (!bill) continue;
+        marked.add(index);
+        paidNow.add(bill);
       }
     }
 
@@ -226,6 +270,11 @@ export function StatementImportDialog({
         others.delete(inAccount.get(signature)!.shift()!);
       }
     }
+    // Without any card there is no bill of one, and the line goes in as any other.
+    const payments = companyCards.length
+      ? matchCardPayments(rows, cardBills.filter((bill) => !paidNow.has(bill)), companyCards, accountId, (index) => marked.has(index))
+      : rows.map(() => null);
+    payments.forEach((payment, index) => payment?.state === "paid" && marked.add(index));
     const entered = rows.filter((row, index) => goesIn(row) && marked.has(index)).length;
 
     const paid = [...others].filter(({ status }) => status === "paid");
@@ -244,9 +293,13 @@ export function StatementImportDialog({
         .sort((a, b) => daysBetween(paidOn(a), row.date) - daysBetween(paidOn(b), row.date));
       return nearest ?? forOtherAmount(row);
     });
-    const offered = rows.map((row, index) => (marked.has(index) ? [] : openBillsFor(row, openBills, partnerOf)));
+    const own = rows.map((row, index) => (marked.has(index) ? [] : openBillsFor(row, openBills, partnerOf)));
     // Also of the lines that will wait: one of them may be the one that paid the bill.
-    const suggested = suggestBills(offered, accountId);
+    const suggested = suggestBills(own, accountId);
+    const offered = own.map((bills, index) => [
+      ...bills.map(({ transaction, likely }) => ({ transaction, likely })),
+      ...(marked.has(index) ? [] : payments[index]?.offers ?? []).map((bill) => ({ transaction: asBill(bill), likely: true })),
+    ]);
     const choices = rows.map(({ choice }, index) => {
       // What was decided stays, and what waits goes on waiting, unless the bill is no longer there to be settled.
       if (stop) {
@@ -254,6 +307,17 @@ export function StatementImportDialog({
         return marked.has(index) || choice === NEW || offered[index].some(({ transaction }) => transaction.id === choice) ? choice : REVIEW;
       }
       if (alike[index]) return REVIEW;
+      const payment = payments[index];
+      if (payment) {
+        const { bill, state, said } = payment;
+        if (state === "open" && bill && !own[index].some(({ likely }) => likely)) return bill.id;
+        // An ordinary bill that has only the day and the amount in common is not what the bank says that was paid, unless
+        // it is the one of the card, written down by hand.
+        const pick = own[index].find(({ transaction }) => transaction.id === suggested[index]);
+        const isOfCard = bill && sameValue(rows[index], asBill(bill)) && (!bill.paidOn || bill.account_id === accountId);
+        const byName = pick && (pick.named || (said && !isOfCard && paysCardBill({ type: "expense", description: pick.transaction.description }, companyCards)));
+        if (!pick || (isOfCard && said) || ((isOfCard || said) && !byName)) return REVIEW;
+      }
       return suggested[index] ?? (offered[index].some(({ likely }) => likely) ? REVIEW : NEW);
     });
 
@@ -265,6 +329,7 @@ export function StatementImportDialog({
         choice: choices[index],
         bills: offered[index].map(({ transaction }) => transaction),
         alike: alike[index],
+        card: payments[index],
         asked: Boolean(offered[index].length || alike[index] || choices[index] === REVIEW || (stop && row.asked)),
       })),
     );
@@ -333,6 +398,7 @@ export function StatementImportDialog({
           choice: NEW,
           bills: [],
           alike: null,
+          card: null,
           asked: false,
         })),
       );
@@ -415,13 +481,18 @@ export function StatementImportDialog({
     };
 
     const settledNow = new Set<string>();
+    const cardsPaid = new Map<string, string>();
     for (const row of selected) {
       const bill = row.bills.find(({ id }) => id === row.choice);
       if (!bill) continue;
-      const { refused, unknown } = await settleBill(supabase, { companyId, accountId, bill, paidAt: settledOn(row.date), stamp: new Date().toISOString() });
+      const settlement = { companyId, accountId, paidAt: settledOn(row.date), stamp: new Date().toISOString() };
+      const { refused, unknown } = bill.card
+        ? await settleCardBill(supabase, { ...settlement, bill: bill.card })
+        : await settleBill(supabase, { ...settlement, bill });
       // Refused, the line waits, so that the next press does not stop at it again.
       if (refused) return unknown ? stopped() : stopped(`“${row.description}” não entrou: ${describeError(refused)}`, row.id);
       settledNow.add(bill.id);
+      if (bill.card) cardsPaid.set(bill.id, row.date);
     }
 
     const payload = selected.filter(({ choice }) => choice === NEW).map((row) => ({
@@ -448,16 +519,23 @@ export function StatementImportDialog({
     }
 
     await onImported();
+    // Another line that was waiting for the same bill has to say that it is no longer open.
+    const afterPaid = (card: CardPayment | null) => {
+      const paidOn = card?.bill && !card.bill.paidOn && cardsPaid.get(card.bill.id);
+      return card?.bill && paidOn ? { ...card, bill: { ...card.bill, paidOn, account_id: accountId } } : card;
+    };
     setRows((current) =>
       current.map((row) =>
         goesIn(row)
           ? { ...row, duplicate: true, selected: false }
-          : { ...row, bills: row.bills.filter(({ id }) => !settledNow.has(id)) },
+          : { ...row, bills: row.bills.filter(({ id }) => !settledNow.has(id)), card: afterPaid(row.card) },
       ),
     );
-    setSuccess(
-      `${plural(selected.length, "lançamento importado", "lançamentos importados")}${settledNow.size ? `, com baixa em ${plural(settledNow.size, "conta em aberto", "contas em aberto")}` : ""}.`,
-    );
+    const settled = [
+      settledNow.size > cardsPaid.size && plural(settledNow.size - cardsPaid.size, "conta em aberto", "contas em aberto"),
+      cardsPaid.size > 0 && plural(cardsPaid.size, "fatura de cartão", "faturas de cartão"),
+    ].filter(Boolean).join(" e ");
+    setSuccess(`${plural(selected.length, "lançamento importado", "lançamentos importados")}${settled && `, com baixa em ${settled}`}.`);
     setImporting(false);
   }
 
@@ -465,6 +543,25 @@ export function StatementImportDialog({
   function plannedElsewhere({ account_id }: ExistingEntry) {
     if (!account_id || account_id === accountId) return "";
     return ` · prevista em ${accounts.find(({ id }) => id === account_id)?.name ?? "outra conta"}`;
+  }
+
+  /** Why a line that paid the bill of a card, or that may have, waits for the person. */
+  function whyCardWaits({ card, amount, bills }: ImportRowState) {
+    const bill = card?.bill;
+    if (!bill) {
+      return bills.length > 0
+        ? "Há conta ou fatura em aberto com este valor. Se for ela, escolha a baixa."
+        : "Parece o pagamento da fatura de um cartão. Se as compras dela estão em Cartões, deixe assim: a linha não entra. Se não estão, crie o lançamento.";
+    }
+    const which = `“${bill.description}”, com vencimento ${writtenDate(bill.due_date)},`;
+    const same = Number(bill.amount).toFixed(2) === amount.toFixed(2);
+    if (bill.paidOn) {
+      const where = bill.account_id === accountId ? "nesta conta" : `em ${accounts.find(({ id }) => id === bill.account_id)?.name ?? "outra conta"}`;
+      return `${which} já está paga ${where} em ${writtenDate(bill.paidOn)}, ${same ? "com este valor" : `por ${money.format(bill.amount)}`}. Se for a mesma, deixe assim: a linha não entra.`;
+    }
+    return same
+      ? `${which} está em aberto com este valor. Se for ela, escolha a baixa.`
+      : `${which} está em ${money.format(bill.amount)} no Valora, e o banco pagou ${money.format(amount)}. Se falta alguma compra, acerte em Cartões e importe o extrato de novo. Assim como está, a linha não entra.`;
   }
 
   const reading = parsing || checkingDuplicates;
@@ -477,7 +574,7 @@ export function StatementImportDialog({
       open={open}
       size="lg"
       title="Importar extrato"
-      description="Revise os lançamentos antes de gravar. O que já existe na mesma conta não entra de novo, e a conta em aberto recebe a baixa."
+      description="Revise os lançamentos antes de gravar. O que já existe na mesma conta não entra de novo, e a conta ou a fatura em aberto recebe a baixa."
       busy={importing || reading}
       closeOnBackdrop={rows.length === 0}
       onClose={onClose}
@@ -629,6 +726,9 @@ export function StatementImportDialog({
                     <td>
                       <strong>{row.description}</strong>
                       {row.duplicate && <> <Badge>Já existe nesta conta</Badge></>}
+                      {row.duplicate && row.card?.state === "paid" && row.card.bill && (
+                        <span className="cell-subtitle">É “{row.card.bill.description}”, com vencimento {writtenDate(row.card.bill.due_date)}, já paga em Cartões.</span>
+                      )}
                       {!row.duplicate && !checkingDuplicates && row.asked && (
                         <>
                           {row.choice === REVIEW && <> <Badge tone="warning">Revisar</Badge></>}
@@ -648,12 +748,16 @@ export function StatementImportDialog({
                             ))}
                           </select>
                           <span className="cell-subtitle">
-                            {row.choice === NEW
+                            {row.choice === NEW && row.card && (row.card.said || row.bills.some(({ card }) => card))
+                              ? "Entra como uma despesa. Se as compras da fatura já estão em Cartões, elas contam duas vezes."
+                              : row.choice === NEW
                               ? row.bills.length > 0 ? "Há conta em aberto com este valor." : "Entra como um lançamento novo."
                               : row.choice !== REVIEW
-                                ? `A baixa fica em ${writtenDate(row.date)}.`
+                                ? `${row.bills.some(({ id, card }) => card && id === row.choice) ? "Paga todas as compras da fatura. " : ""}A baixa fica em ${writtenDate(row.date)}.`
                                 : row.alike
                                   ? `“${row.alike.description}” já está ${row.type === "income" ? "recebido" : "pago"} nesta conta, ${paidOn(row.alike) === row.date ? "neste dia" : `em ${writtenDate(paidOn(row.alike))}`} e ${sameValue(row, row.alike) ? "com este valor" : `por ${money.format(Number(row.alike.amount))}`}. Se for o mesmo, deixe assim: a linha não entra.`
+                                  : row.card
+                                    ? whyCardWaits(row)
                                   : row.bills.length > 0
                                     ? "Há conta em aberto com este valor. Escolha a baixa ou crie um lançamento novo."
                                     : "A conta desta linha mudou ou já teve a baixa. Confira antes de criar um lançamento."}
