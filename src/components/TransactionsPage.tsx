@@ -1429,6 +1429,7 @@ export function TransactionsPage() {
         companyId={activeCompany?.id ?? ""}
         accounts={activeLists.accounts}
         partnerNames={partnerNames}
+        onAccountCreated={({ id, name }) => setLists((current) => ({ ...current, accounts: [...current.accounts, { id, name, kind: "other", active: true }] }))}
         onClose={() => setShowImport(false)}
         onImported={async () => void (await load({ quiet: true, saved: true }))}
       />

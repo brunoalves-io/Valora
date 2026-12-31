@@ -5,7 +5,7 @@ import { plain, type StatementImportRow } from "./statementImport";
 type Line = Pick<StatementImportRow, "date" | "description" | "amount" | "type">;
 
 /** In small letters and only words. A letter that was lost with its accent, as in CART?O, is a "_". */
-const wordsOf = (text: string) =>
+export const wordsOf = (text: string) =>
   plain(text.replace(/[*x•]{2,}\s*(?=\d{4}(?!\d))/gi, " final ").replace(/Ã[\u0080-\uffff]|\uFFFD+|(?<=\p{L})\?+(?=\p{L})/gu, "_"))
     .replace(/[^a-z0-9_]+/g, " ")
     .trim();

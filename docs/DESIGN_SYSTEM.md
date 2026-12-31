@@ -463,7 +463,43 @@ sozinho, e a automação nunca cria nem junta transferências.
 - Quando mais de uma coisa explica a linha, a ordem é: duplicidade, baixa interrompida, transferência.
 - Um lançamento escolhido que mudou ou sumiu leva a linha a "Revisar", nunca a "Criar novo lançamento".
 
-"Importar extrato" não cria transferências: depois de importar, use "Juntar como transferência".
+"Importar extrato" só cria transferências das linhas de aplicação, abaixo. Para as outras, depois de importar, use
+"Juntar como transferência".
+
+## Aplicações e resgates no extrato
+
+Guardar dinheiro numa aplicação do banco ("Aplicação RDB") e tirar de lá ("Resgate RDB") não é despesa nem receita: o
+dinheiro continua sendo da empresa. `src/lib/investments.ts` reconhece essas linhas, e elas viram transferência entre a
+conta do extrato e uma conta de aplicação. Não precisa de nada novo no banco. Testes: `test-investments.mjs` e
+`verify-investments.mjs`.
+
+- **Na dúvida, não reconhece.** Uma despesa tomada por aplicação some dos relatórios. Por isso a linha começa pelo verbo
+  e diz o nome de uma aplicação, ou só tem palavras conhecidas. "Aplicação" só vale para o que saiu, e "Resgate", para o
+  que entrou. Rendimento, imposto e tarifa ficam como receita ou despesa.
+- **A conta é dita uma vez, em `InvestmentField`**, e vale para todas as linhas do arquivo que a pessoa não decidiu uma a
+  uma. Antes disso, cada linha segue o que foi feito da última vez com o mesmo produto ou caixinha: "Dinheiro resgatado
+  Viagem" sai de onde "Dinheiro guardado Viagem" entrou. Uma linha mandada para outro lugar não muda as outras.
+- Na primeira vez, vale a única conta com nome de aplicação, se o nome não for de outro banco nem de outra conta da
+  empresa. Conta de dinheiro ou carteira nunca é escolhida pelo nome: "Caixinha" também é o caixa da loja. Sem isso, ou
+  com empate, as linhas esperam.
+- **Nenhuma tela começa na conta de aplicação** quando há outra (`startingAccount`). "Aplicação …" vem antes do banco na
+  ordem dos nomes, e um extrato inteiro entraria nela.
+- "Criar conta de aplicação" pede o que já estava aplicado antes do primeiro dia do arquivo. Sem esse valor, um resgate
+  deixaria a conta negativa.
+- O saldo inicial não tem data. O campo pede que ele seja conferido quando chegam linhas de antes da primeira movimentação
+  da aplicação, ou as primeiras de uma conta que já começou com saldo.
+- O que a pessoa escolhe numa linha vale para ela, e trocar a conta do campo não desfaz.
+- A linha espera, mesmo com a conta sabida, quando a outra conta já tem o lançamento oposto ou quando há conta em aberto
+  feita para ela, com o mesmo valor. Essa conta em aberto também não recebe sozinha a baixa de outra linha.
+- Um lançamento de recorrência, de parcelamento ou com baixa parcial não vira lado de transferência. As duas telas só
+  avisam que ele está lá.
+- Interrompida a importação, o que entrou é reconhecido pela leitura da conta. O número de uma transferência que já está
+  lá não serve para outra linha: de duas iguais, a marcada pode não ser a que foi enviada.
+- O que já entrou como despesa ou receita vira transferência na Conciliação, em "Transferência". A automação do Open Finance
+  não concilia essas linhas sozinha.
+- Rendimento que vem numa linha do extrato já entra como receita. O que ficou na aplicação chega junto com o resgate, sem
+  o extrato dizer quanto: o campo pede que ele seja lançado como receita na conta da aplicação.
+- Com "Detectar transferências" desligado, a Conciliação trata essas linhas como as outras.
 
 ## Busca e filtros em Lançamentos
 

@@ -23,6 +23,9 @@ export type Transfer = { from: TransferSide; to: TransferSide; /** The sides tha
 
 export type TransferChange = { fromAccountId: string; toAccountId: string; amount: number; /** Null keeps the day of each side. */ paidAt: string | null; /** Null keeps the text of each side. */ description: string | null };
 
+/** What a line of a statement becomes when the other side is to be created in an account: this, and the id of the account. */
+export const TO_ACCOUNT = "transfer:account:";
+
 /** How far from each other two entries can be and still be offered as the sides of one transfer. */
 const LINK_DAYS = 7;
 

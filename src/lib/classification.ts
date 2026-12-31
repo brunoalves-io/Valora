@@ -1,15 +1,18 @@
 // TypeScript · lib/classification.ts · the records that an entry or a recurrence points to, as its form shows them
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { useRef } from "react";
+import { startingAccount } from "./investments";
 import { readRows } from "./readRows";
 
 type EntryType = "income" | "expense";
 
 export type Named = { id: string; name: string; active: boolean };
+/** `opening_balance` is not known for one that was just made here. */
+export type AccountChoice = Named & { kind: string; opening_balance?: number | string };
 type Category = Named & { type: EntryType | "both" };
 type Partner = Named & { kind: "customer" | "supplier" | "both" };
 /** What the four fields of the classification offer. */
-export type Lists = { accounts: Named[]; categories: Category[]; costCenters: Named[]; partners: Partner[] };
+export type Lists = { accounts: AccountChoice[]; categories: Category[]; costCenters: Named[]; partners: Partner[] };
 type Links<Id> = { account_id: Id; category_id: Id; cost_center_id: Id; partner_id: Id };
 
 /** All of them, turned off or not, to the end: the forms take what is not here as deleted. */
@@ -26,7 +29,7 @@ export async function readLists(client: SupabaseClient, companyId: string) {
     );
 
   const [accounts, categories, costCenters, partners] = await Promise.all([
-    readNamed<Named>("financial_accounts", "id, name, active"),
+    readNamed<AccountChoice>("financial_accounts", "id, name, kind, opening_balance, active"),
     readNamed<Category>("categories", "id, name, type, active"),
     readNamed<Named>("cost_centers", "id, name, active"),
     readNamed<Partner>("business_partners", "id, name, kind, active"),
@@ -74,13 +77,13 @@ export function choice<T extends Named>(
 }
 
 /**
- * The account that a new record has until another is chosen, or "" while there is none: the first active one. It goes on
+ * The account that a new record has until another is chosen, or "" while there is none: the first active one, as `startingAccount` says. It goes on
  * being it when the list is read again and another comes before it, because nobody would notice it change in the form.
  */
-export function useFirstAccount(accounts: Named[]) {
+export function useFirstAccount(accounts: AccountChoice[]) {
   const first = useRef("");
   const active = accounts.filter((account) => account.active);
-  first.current = (active.find((account) => account.id === first.current) ?? active[0])?.id ?? "";
+  first.current = (active.find((account) => account.id === first.current) ?? startingAccount(active))?.id ?? "";
   return first.current;
 }
 

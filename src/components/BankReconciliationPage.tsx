@@ -27,13 +27,15 @@ import {
   sidelessStatement,
   goToForm,
 } from "./ui";
+import { InvestmentField } from "./InvestmentField";
 import { useCompany } from "../contexts/CompanyContext";
 import { settledDate, settledOn } from "../lib/dates";
 import { inCents } from "../lib/money";
 import { readRows } from "../lib/readRows";
 import { isAddedByCard, matchCardCredits, paysCardBill, type CardCredit } from "../lib/cardPayment";
 import { settleBill } from "../lib/settleBill";
-import { readTied } from "../lib/transfers";
+import { investmentAccountOf, mayBeCounted, movesInvestment, readInvestments, soundsInvested, startingAccount, type KnownInvestments } from "../lib/investments";
+import { readTied, TO_ACCOUNT } from "../lib/transfers";
 import { NO_ANSWER, paidBy, paidByTry, settle, undoSettlement, type LineTry } from "../lib/settlements";
 import { supabase } from "../lib/supabase";
 import {
@@ -71,6 +73,7 @@ type Account = {
   id: string;
   name: string;
   kind: string;
+  opening_balance?: number | string;
   active: boolean;
 };
 
@@ -96,6 +99,8 @@ type Transaction = {
   installment_group_id?: string | null;
   /** Nothing else depends on what it is, and it can become one side of a transfer. */
   movable?: boolean;
+  /** Of one of another account: a line of its statement is already there. */
+  withLine?: boolean;
 };
 
 const ENTRY_COLUMNS = "id, description, amount, type, status, due_date, paid_at, account_id, category_id, credit_card_id, partner_id, updated_at, created_at, recurrence_date, installment_number, transfer_id, recurring_rule_id, installment_group_id";
@@ -137,7 +142,6 @@ type Opposite = { entry: Transaction; likely: boolean };
 
 /** Choices of a line that is one side of a transfer: the other side is an entry, or is to be created in an account. */
 const TO_ENTRY = "transfer:entry:";
-const TO_ACCOUNT = "transfer:account:";
 const isTransfer = (choice: string | undefined) => Boolean(choice?.startsWith("transfer:"));
 
 type Recommendation = {
@@ -151,6 +155,13 @@ type Recommendation = {
   opposites: Opposite[];
   /** One already paid that may be this line, without enough in common for it to be suggested. */
   alreadyPaid?: Transaction;
+  /**
+   * It put money in an investment, or took it back: it `goes` to the account of the others, `waits` because a bill or an
+   * entry may be it, or is already `written` down as an expense or an income.
+   */
+  invests?: "goes" | "waits" | "written";
+  /** What the other accounts have with its amount that cannot be a side of a transfer. */
+  stuck?: Transaction[];
   /** It paid the bill of a card, whose purchases may already be in Cartões, and waits for the person. */
   ofCard?: boolean;
   /** Paid with the limit of a card, or the money that came from it: the purchase is in the bill of the card. */
@@ -328,6 +339,9 @@ export function BankReconciliationPage() {
   const [showMoreFilters, setShowMoreFilters] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
   const [showAutomation, setShowAutomation] = useState(false);
+  /** Where the investments of each account are: what the person said here, and what the transfers of the company say. */
+  const [investedBy, setInvestedBy] = useState<Record<string, { to: string; file: StatementParseResult | null }>>({});
+  const [knownInvestments, setKnownInvestments] = useState<KnownInvestments | null>(null);
   const [accountsAttempt, setAccountsAttempt] = useState(0);
   // Without the records of the account there is nothing to compare with, so nothing can be confirmed.
   const [recordsError, setRecordsError] = useState("");
@@ -465,7 +479,7 @@ export function BankReconciliationPage() {
 
       const { data, error: accountError } = await client
         .from("financial_accounts")
-        .select("id, name, kind, active")
+        .select("id, name, kind, opening_balance, active")
         .eq("company_id", companyId)
         .order("active", { ascending: false })
         .order("name");
@@ -483,7 +497,7 @@ export function BankReconciliationPage() {
       setAccountId((current) =>
         loaded.some((account) => account.id === current)
           ? current
-          : loaded.find((account) => account.active)?.id ?? loaded[0]?.id ?? "",
+          : (startingAccount(loaded.filter((account) => account.active)) ?? loaded[0])?.id ?? "",
       );
       setLoading(false);
     }
@@ -499,7 +513,7 @@ export function BankReconciliationPage() {
    * All that is already recorded for an account, and the open bills of the company: which account pays them is only known
    * then. Cut short, the screen would offer to create what exists. Both in one read, so that a bill settled meanwhile is
    * not missing from the two. What is on a credit card is paid with its invoice, in Cartões. Of the other accounts, what
-   * may be the other side of a transfer: a recurrence or an installment is never one.
+   * may be the other side of a transfer: a recurrence or an installment is never one, and is only told.
    */
   async function readAccountRecords(client: NonNullable<typeof supabase>, companyId: string, account: string) {
     const [entries, done, taken, others, { tied }] = await Promise.all([
@@ -540,10 +554,7 @@ export function BankReconciliationPage() {
           .eq("company_id", companyId)
           .eq("status", "paid")
           .neq("account_id", account)
-          .is("transfer_id", null)
           .is("credit_card_id", null)
-          .is("recurring_rule_id", null)
-          .is("installment_group_id", null)
           .order("id")
           .range(from, to),
       ),
@@ -558,7 +569,7 @@ export function BankReconciliationPage() {
       ...entry,
       movable: entry.status === "paid" && Boolean(entry.paid_at) && !entry.transfer_id && !entry.credit_card_id && !entry.recurring_rule_id && !entry.installment_group_id && !tied.has(entry.id),
     }));
-    return [{ ...entries, data, error: entries.error ?? others.error, elsewhere: others.data.filter(({ id }) => !tied.has(id)) }, { ...done, error: done.error ?? taken.error }] as const;
+    return [{ ...entries, data, error: entries.error ?? others.error, elsewhere: others.data.map((entry) => ({ ...entry, withLine: inAnother.has(entry.id), movable: !entry.transfer_id && !entry.recurring_rule_id && !entry.installment_group_id && !tied.has(entry.id) })) }, { ...done, error: done.error ?? taken.error }] as const;
   }
 
   useEffect(() => {
@@ -707,7 +718,11 @@ export function BankReconciliationPage() {
       paysCardBill({ type: "expense", description: entry.description }, cards ?? []) ||
       openBillsFor(row, [entry.status === "paid" ? { ...entry, due_date: transactionDate(entry) } : entry], partnerOf).some(({ named }) => named);
 
-    const oppositesOf = oppositeEntries(elsewhere, transactionDate);
+    const putsAside = (row: StatementImportRow) => automationSettings.detect_transfers && movesInvestment(row);
+    const oppositesOf = oppositeEntries(elsewhere.filter(({ movable }) => movable), transactionDate);
+    const stuckOf = oppositeEntries(elsewhere.filter(({ movable, transfer_id }) => !movable && !transfer_id), transactionDate);
+    const writtenThere = new Set(elsewhere.filter(({ withLine }) => withLine).map(({ transfer_id }) => transfer_id));
+    const days = parsed.rows.map(({ date }) => date).sort();
     const lines = parsed.rows.map((row, index): Recommendation => {
       const reference = references[index];
       const alreadyReconciled = reconciliationByReference.has(reference);
@@ -758,6 +773,8 @@ export function BankReconciliationPage() {
           (own || !saysCard(row) || isThatBill(row, best.transaction)) &&
           // What the limit of a card put in the account is not a sale of the same amount.
           (own || !isAddedByCard(row) || isAddedByCard(best.transaction)) &&
+          // Nor is money put aside a bill of the same amount paid on that day.
+          (own || !putsAside(row) || best.transaction.transfer_id || movesInvestment(best.transaction)) &&
           (
             own ||
             (best.score >= 80 && leadOverSecond >= 12) ||
@@ -790,11 +807,16 @@ export function BankReconciliationPage() {
 
     // The bills only come in after that, for all the lines at once: which line paid each one depends on the others.
     const offered = lines.map(({ row, alreadyReconciled }) => (alreadyReconciled ? [] : openBillsFor(row, open, partnerOf)));
-    const undecided = lines.map(({ defaultChoice }, index) => (defaultChoice === "__new__" ? offered[index] : []));
+    // Money put aside does not settle a bill by itself. One made for it may still be it, and is not for another line.
+    const made = lines.map(({ row }, index) => (putsAside(row) ? offered[index].filter(({ likely, named, transaction }) => likely && (named || soundsInvested(transaction))) : []));
+    const undecided = lines.map(({ defaultChoice, row }, index) => (defaultChoice !== "__new__" ? [] : putsAside(row) ? made[index] : offered[index]));
     const suggested = suggestBills(undecided, accountId);
     const othersFor = otherAmountBills(open, partnerOf);
     const isFree = ({ id }: Transaction) => !usedByAutoMatch.has(id) && !settledFor.has(id);
-    const fromAnotherLine = fromOtherLines(paid, transactionDate);
+    const fromAnotherLine = fromOtherLines(paid, transactionDate, (entry) =>
+      // The statement of the other account wrote some. And one of the days of this file that is none of its lines came from
+      // somewhere else too.
+      automationSettings.detect_transfers && movesInvestment(entry) && !writtenThere.has(entry.transfer_id) && (transactionDate(entry) < days[0] || transactionDate(entry) > days[days.length - 1]));
     const paidFor = paidForOtherAmount(paid.filter((entry) => !entry.transfer_id && isFree(entry) && !reconciledTransactionIds.has(entry.id)), transactionDate, partnerOf);
 
     const othersOf = lines.map(({ row, alreadyReconciled }) => (alreadyReconciled ? [] : othersFor(row)));
@@ -813,7 +835,7 @@ export function BankReconciliationPage() {
     const read = lines.map((line, index): Recommendation => {
       const others = othersOf[index];
       const candidates = [...line.candidates, ...offered[index], ...others];
-      if (!undecided[index].some(({ likely }) => likely)) {
+      if (putsAside(line.row) || !undecided[index].some(({ likely }) => likely)) {
         const mayBeOne = line.defaultChoice === "__new__" && namesOther(index, bills);
         return { ...line, candidates, defaultChoice: mayBeOne ? "__review__" : line.defaultChoice };
       }
@@ -824,18 +846,30 @@ export function BankReconciliationPage() {
     // It may be written down already, or its bill may have been settled with no answer: created without a look, the entry
     // would be the same payment twice.
     const credits = matchCardCredits(parsed.rows, (index) => lines[index].alreadyReconciled);
+    // Two equal lines are two entries: each one waits because of its own, while there are.
+    const heldFor = new Set<string>();
     return read.map((line, index) => {
       const { side: credit, other } = credits[index] ?? {};
       const creditDone = typeof other === "number" && lines[other].alreadyReconciled;
       if (credit && line.defaultChoice === bills[index]) return { ...line, credit, creditDone, defaultChoice: "__review__", confidence: "none" };
-      if (line.defaultChoice !== "__new__" && line.defaultChoice !== "__review__") return line;
-      const alreadyPaid = lines[index].candidates.find(({ transaction }) => isFree(transaction) && !fromAnotherLine(line.row, transaction))?.transaction ?? paidFor(line.row) ?? undefined;
-      if (alreadyPaid || interrupted[line.reference]) return { ...line, alreadyPaid, ofCard: ofCard[index], credit, creditDone, defaultChoice: "__review__" };
+      const invests = putsAside(line.row);
+      const stuck = invests ? stuckOf(line.row).map(({ entry }) => entry) : undefined;
+      if (line.defaultChoice !== "__new__" && line.defaultChoice !== "__review__") {
+        const entry = invests && line.candidates.find(({ transaction }) => transaction.id === line.defaultChoice)?.transaction;
+        return entry && entry.movable && movesInvestment(entry) ? { ...line, stuck, invests: "written" } : line;
+      }
+      const paidHere = lines[index].candidates.map(({ transaction }) => transaction).filter((entry) => isFree(entry) && !fromAnotherLine(line.row, entry));
+      // Of money put aside, first what was written down for it.
+      const itsOwn = invests ? paidHere.filter((entry) => entry.transfer_id || soundsInvested(entry)) : [];
+      const alreadyPaid = itsOwn.find(({ id }) => !heldFor.has(id)) ?? itsOwn[0] ?? paidHere[0] ?? paidFor(line.row) ?? undefined;
+      if (invests && alreadyPaid) heldFor.add(alreadyPaid.id);
+      if (alreadyPaid || interrupted[line.reference]) return { ...line, invests: invests ? "waits" : undefined, stuck, alreadyPaid, ofCard: ofCard[index], credit, creditDone, defaultChoice: "__review__" };
       // Its purchases count by themselves: created without a look, the payment of the bill would count them again.
       if (credit) return { ...line, credit, creditDone, defaultChoice: "__review__" };
+      if (invests) return { ...line, stuck, invests: made[index].length || line.defaultChoice === "__review__" ? "waits" : "goes", defaultChoice: "__review__" };
       return ofCard[index] ? { ...line, ofCard: true, defaultChoice: "__review__" } : line;
     });
-  }, [parsed, reconciliationByReference, reconciledTransactionIds, transactions, elsewhere, accountId, interrupted, partnerNames, cards]);
+  }, [parsed, reconciliationByReference, reconciledTransactionIds, transactions, elsewhere, accountId, interrupted, partnerNames, cards, automationSettings.detect_transfers]);
 
   const automationAnalysis = useMemo(() => {
     const result: Record<
@@ -918,18 +952,19 @@ export function BankReconciliationPage() {
         transferRisk,
       });
 
+      // An investment that is there as an expense is still for the person to look at.
+      const autoEligible = parsed?.format === "Open Finance" && safe.eligible && recommendation.invests !== "written";
       result[recommendation.row.id] = {
         duplicateRisk,
         transferRisk,
-        autoEligible:
-          parsed?.format === "Open Finance" && safe.eligible,
+        autoEligible,
         autoTransactionId: safe.transactionId,
         autoScore: safe.score,
         reason: safe.reason,
         isException:
           duplicateRisk ||
           transferRisk ||
-          !(parsed?.format === "Open Finance" && safe.eligible),
+          !autoEligible,
       };
     }
 
@@ -951,8 +986,10 @@ export function BankReconciliationPage() {
     candidates.find(({ transaction: { id, status } }) => id === defaultChoice && status === "paid")?.transaction;
   /** That one, or one that is only a guess. */
   const knownFor = (recommendation: Recommendation) => {
-    const { row, alreadyPaid } = recommendation;
-    return suggestedFor(recommendation) ?? (alreadyPaid && !difference(row, alreadyPaid) ? alreadyPaid : undefined);
+    const { row, alreadyPaid, invests } = recommendation;
+    // Of money put aside, what was paid to someone else is not the side of it.
+    const mayBeIt = alreadyPaid && !difference(row, alreadyPaid) && (!invests || alreadyPaid.transfer_id || soundsInvested(alreadyPaid));
+    return suggestedFor(recommendation) ?? (mayBeIt ? alreadyPaid : undefined);
   };
 
   /** One that is a transfer already, or that something else depends on, stays as it is: the line offers no transfer. */
@@ -970,6 +1007,31 @@ export function BankReconciliationPage() {
     const account = choice.startsWith(TO_ACCOUNT) && otherAccounts.find(({ id }) => id === choice.slice(TO_ACCOUNT.length));
     return account ? { accountId: account.id } : null;
   }
+
+  const investing = recommendations.filter(({ invests }) => invests);
+  // Until they are read, or without them, what the names say may be of another bank.
+  const invested = knownInvestments ? investmentAccountOf(accountId, accounts.filter(({ id, active }) => active || id === accountId), knownInvestments, investing.map(({ row }) => row)) : { account: "", of: [], known: false };
+  // What the person said is of the file that was open. In the next one, what was done with it speaks.
+  const said = investedBy[accountId];
+  const told = said && (said.file === parsed || !invested.known) && (!said.to || otherAccounts.some(({ id }) => id === said.to)) ? said.to : null;
+  const investAccountId = told ?? invested.account;
+  /** Where the money of each line is: some products have an account of their own. */
+  const investedAt = new Map(investing.map(({ row }, index) => [row.id, told ?? invested.of[index] ?? ""]));
+  /** The accounts whose opening balance may count some of these lines already. */
+  const investedEarly = otherAccounts
+    .filter((account) => knownInvestments && investing.some(({ row }) => investedAt.get(row.id) === account.id && mayBeCounted(row.date, account, knownInvestments)))
+    .map(({ name }) => name);
+
+  const anyInvesting = investing.length > 0;
+  useEffect(() => {
+    if (!supabase || !activeCompany || !anyInvesting) return;
+    let cancelled = false;
+    void readInvestments(supabase, activeCompany.id, accounts).then(({ known, error: unread }) => {
+      if (!cancelled && !unread) setKnownInvestments(known);
+    });
+    return () => { cancelled = true; };
+  }, [activeCompany?.id, accountId, anyInvesting, parsed, reconciliations]);
+  useEffect(() => setKnownInvestments(null), [activeCompany?.id]);
 
   const effectiveChoices = useMemo(() => {
     const result: Record<string, string> = {};
@@ -1001,13 +1063,19 @@ export function BankReconciliationPage() {
       }
 
       const analysis = automationAnalysis[rowId];
+      if (recommendation.invests === "goes" && chosen !== "__review__" && !analysis?.duplicateRisk && !analysis?.transferRisk) {
+        const at = investedAt.get(rowId);
+        const isThere = [...recommendation.opposites.map(({ entry }) => entry), ...(recommendation.stuck ?? [])].some(({ account_id }) => account_id === at);
+        result[rowId] = at && !isThere ? TO_ACCOUNT + at : "__review__";
+        continue;
+      }
       result[rowId] =
         analysis?.duplicateRisk || analysis?.transferRisk
           ? "__review__"
           : recommendation.defaultChoice;
     }
     return result;
-  }, [choices, recommendations, automationAnalysis, seenPaid, accounts, accountId]);
+  }, [choices, recommendations, automationAnalysis, seenPaid, accounts, accountId, investedBy, knownInvestments]);
 
   /**
    * What this account already has for each line that is a transfer: the line takes it instead of writing another. Each
@@ -2456,6 +2524,23 @@ export function BankReconciliationPage() {
             <Notice tone="warning" title="Confira o que entrou e o que saiu">{sidelessStatement(parsed.sideless)}</Notice>
           )}
 
+          {anyInvesting && !loadingAccount && (
+            <InvestmentField
+              key={accountId}
+              companyId={activeCompany?.id ?? ""}
+              accountName={accountName(accountId)}
+              accounts={otherAccounts}
+              value={investAccountId}
+              onChange={(to) => setInvestedBy((current) => ({ ...current, [accountId]: { to, file: parsed } }))}
+              lines={investing.length}
+              written={investing.filter(({ invests }) => invests === "written").length}
+              early={investedEarly}
+              since={parsed.rows.map(({ date }) => date).sort()[0]}
+              onCreated={({ id, name }) => setAccounts((current) => [...current, { id, name, kind: "other", active: true }])}
+              disabled={saving || !canManage}
+            />
+          )}
+
           <section className="panel table-panel">
             <header className="panel-header">
               <div className="reconciliation-step">
@@ -2741,7 +2826,7 @@ export function BankReconciliationPage() {
                             ? "done"
                             : isTransfer(choice)
                               ? "moved"
-                            : analysis?.transferRisk && !analysis.duplicateRisk && choice === "__review__"
+                            : (analysis?.transferRisk || (recommendation.invests && !recommendation.alreadyPaid)) && !analysis?.duplicateRisk && choice === "__review__"
                               ? "transfer"
                               : analysis?.duplicateRisk
                                 ? "duplicate"
@@ -2777,16 +2862,25 @@ export function BankReconciliationPage() {
                       const opposite = recommendation.opposites.find(({ likely }) => likely)?.entry;
                       const otherSide = otherSideOf(recommendation, choice);
                       const own = ownSides.get(row.id);
+                      const investedHere = investedAt.get(row.id) ?? "";
                       const known = knownFor(recommendation);
                       const mayMove = offersTransfer(recommendation);
                       const hasBill = recommendation.defaultChoice !== "__new__" && recommendation.candidates.some(({ transaction }) => transaction.status === "pending");
-                      const ifTransfer = mayMove ? "Se foi transferência entre suas contas, escolha “Transferência”. Se não, " : "Confira e ";
-                      const otherwise = known ? `escolha “Vincular a ${nameOf(known)}”` : recommendation.ofCard ? "veja a fatura em Cartões antes de criar um lançamento" : hasBill ? "escolha a baixa da conta em aberto" : "crie um lançamento novo";
+                      const [wentTo, asTransfer] = [row.type === "income" ? "voltou de" : "foi para", investedHere ? `escolha “Transferência ${row.type === "income" ? "de" : "para"} ${accountName(investedHere)}”` : "diga acima da lista em qual conta ele fica e escolha “Transferência”"];
+                      const ifTransfer = recommendation.invests && opposite ? `Se for o mesmo dinheiro, escolha “Transferência com ${opposite.description}”. Se não, ` : mayMove ? "Se foi transferência entre suas contas, escolha “Transferência”. Se não, " : "Confira e ";
+                      const otherwise = recommendation.invests ? asTransfer : known ? `escolha “Vincular a ${nameOf(known)}”` : recommendation.ofCard ? "veja a fatura em Cartões antes de criar um lançamento" : hasBill ? "escolha a baixa da conta em aberto" : "crie um lançamento novo";
                       const sameThere = recommendation.opposites.find(({ entry }) => entry.account_id === otherSide?.accountId)?.entry;
                       const openBill = recommendation.candidates.find(
                         ({ transaction: { id, status, amount } }) =>
                           status === "pending" && !selectedTransactionIds.has(id) && Math.abs(row.amount / Number(amount) - 1) <= CLOSE_AMOUNT,
                       )?.transaction;
+                      const thereAlready = recommendation.opposites.find(({ entry }) => entry.account_id === investedHere)?.entry;
+                      const stuckIn = (account = "") => recommendation.stuck?.find(({ account_id }) => account_id === account);
+                      // It is never a side of a transfer, and with the transfer the money would be there twice.
+                      const aboutStuck = (account?: string) => {
+                        const entry = stuckIn(account);
+                        return entry ? ` “${entry.description}” já está em ${accountName(entry.account_id)} em ${formatDate(transactionDate(entry))}, com este valor, e não pode virar transferência. Se for o mesmo dinheiro, exclua aquele em Lançamentos antes de fazer a transferência, para ele não ficar lá duas vezes.` : "";
+                      };
                       const hint =
                         choice === "__review__" && choices[row.id] === "__changed__" && !alreadyPaid && !interrupted[recommendation.reference]
                           ? "A conta escolhida mudou em outro lugar. Confira como ela está e escolha de novo."
@@ -2809,6 +2903,26 @@ export function BankReconciliationPage() {
                             ? opposite
                               ? `“${opposite.description}” ${row.type === "income" ? "saiu de" : "entrou em"} ${accountName(opposite.account_id)} em ${formatDate(transactionDate(opposite))}, com este valor. ${ifTransfer}${otherwise}.`
                               : `Há uma movimentação oposta de mesmo valor em outra conta própria. ${ifTransfer}${otherwise}.`
+                            : recommendation.invests
+                              ? alreadyPaid?.transfer_id
+                                ? `“${alreadyPaid.description}” já é uma transferência desta conta, em ${formatDate(transactionDate(alreadyPaid))}, com este valor. Se for a mesma, escolha “Vincular a”. Se não for, ${asTransfer}.${aboutStuck(investedHere)}`
+                                : alreadyPaid && difference(row, alreadyPaid)
+                                ? `“${alreadyPaid.description}” já está nesta conta em ${formatDate(transactionDate(alreadyPaid))}, por ${money.format(Number(alreadyPaid.amount))}. Se for o mesmo dinheiro, desfaça a baixa em Lançamentos e volte aqui para registrar com o valor do banco. Se não for, ${asTransfer}.${aboutStuck(investedHere)}`
+                                : alreadyPaid && known && !known.movable
+                                ? `“${alreadyPaid.description}” já está nesta conta em ${formatDate(transactionDate(alreadyPaid))}, com este valor, e não pode virar transferência. Se for o mesmo dinheiro, escolha “Vincular a”. Se não for, ${asTransfer}.${aboutStuck(investedHere)}`
+                                : alreadyPaid && known
+                                ? `“${alreadyPaid.description}” já está nesta conta em ${formatDate(transactionDate(alreadyPaid))}, com este valor. Se for o mesmo dinheiro, ${asTransfer}: ela usa esse lançamento.${aboutStuck(investedHere)}`
+                                : alreadyPaid
+                                ? `“${alreadyPaid.description}” já está nesta conta em ${formatDate(transactionDate(alreadyPaid))}. Se for esta linha, escolha “Vincular a”. Se o dinheiro ${wentTo} uma aplicação sua, ${asTransfer}, e aquele lançamento fica como está.${aboutStuck(investedHere)}`
+                                : recommendation.invests === "waits"
+                                ? `Há conta em aberto parecida. Escolha a baixa ou, se o dinheiro ${wentTo} uma aplicação sua, ${asTransfer}. Com a transferência, a conta continua em aberto.${aboutStuck(investedHere)}`
+                                : stuckIn(investedHere)
+                                  ? aboutStuck(investedHere).trim()
+                                : thereAlready
+                                  ? `“${thereAlready.description}” já está em ${accountName(thereAlready.account_id)} em ${formatDate(transactionDate(thereAlready))}, com este valor. Se for o mesmo dinheiro, escolha “Transferência com ${thereAlready.description}”.`
+                                  : investedHere
+                                    ? "Confira e escolha o que fazer com esta linha."
+                                    : `${row.type === "income" ? "Tira dinheiro de" : "Guarda dinheiro em"} uma aplicação. Diga acima da lista em qual conta ele fica.`
                               : alreadyPaid && !difference(row, alreadyPaid)
                                 ? `“${alreadyPaid.description}” já está ${row.type === "income" ? "recebido" : "pago"} em ${formatDate(transactionDate(alreadyPaid))}, com este valor. Se for o mesmo, escolha “Vincular a”. Se não for, ${recommendation.credit ? "escolha “Ignorar movimentação”: foi o limite do cartão que pagou, e a compra está na fatura dele" : recommendation.ofCard ? "veja a fatura em Cartões antes de criar outro" : `${openBill ? "escolha a baixa ou " : ""}crie um lançamento novo`}${mayMove && !alreadyPaid.movable ? " ou, se o dinheiro foi entre suas contas, escolha “Transferência”" : ""}.`
                               : alreadyPaid
@@ -2822,15 +2936,21 @@ export function BankReconciliationPage() {
                             ? known && !own && !selectedTransactionIds.has(known.id)
                               ? `“${nameOf(known)}” já está nesta conta em ${formatDate(transactionDate(known))}, com este valor. Se for o mesmo, escolha “Vincular a”, para ele não ficar repetido.`
                             : own
-                              ? `Usa “${nameOf(own)}”, que já está nesta conta em ${formatDate(transactionDate(own))}, ${otherSide.entry ? `e “${otherSide.entry.description}”, de ${accountName(otherSide.accountId)}` : `e cria ${row.type === "income" ? "a saída" : "a entrada"} em ${accountName(otherSide.accountId)}`}. ${!otherSide.entry && sameThere ? `Lá já está “${sameThere.description}”, com este valor: se for a mesma, escolha esse lançamento.` : "Não conta como receita nem despesa."} Se não for o mesmo, crie um lançamento novo e junte depois em Lançamentos.`
+                              ? `Usa “${nameOf(own)}”, que já está nesta conta em ${formatDate(transactionDate(own))}, ${otherSide.entry ? `e “${otherSide.entry.description}”, de ${accountName(otherSide.accountId)}` : `e cria ${row.type === "income" ? "a saída" : "a entrada"} em ${accountName(otherSide.accountId)}`}. ${!otherSide.entry && sameThere ? `Lá já está “${sameThere.description}”, com este valor: se for a mesma, escolha esse lançamento.` : "Não conta como receita nem despesa."} Se não for o mesmo, crie um lançamento novo e junte depois em Lançamentos.${otherSide.entry ? "" : aboutStuck(otherSide.accountId)}`
                             : otherSide.entry
                               ? "Junta os dois lançamentos numa transferência. Não conta como receita nem despesa."
                               : sameThere
                                 ? `“${sameThere.description}” já está em ${accountName(otherSide.accountId)} com este valor, em ${formatDate(transactionDate(sameThere))}. Se for a mesma, escolha esse lançamento, para ele não ficar repetido.`
+                                : stuckIn(otherSide.accountId)
+                                ? aboutStuck(otherSide.accountId).trim()
+                                : recommendation.invests === "goes" && otherSide.accountId === investedHere
+                                ? investedHere === investAccountId ? "" : `Por este texto, o dinheiro fica em ${accountName(investedHere)}. Se não for isso, escolha outra conta.`
                                 : `Cria também ${row.type === "income" ? "a saída" : "a entrada"} em ${accountName(otherSide.accountId)}. Não conta como receita nem despesa.`
                           : selectedCandidate
                             ? billToSettle
                               ? `“${billToSettle.description}”${extra ? `, de ${money.format(Number(billToSettle.amount))}` : ""}, vencimento ${formatDate(billToSettle.due_date)}. A baixa fica em ${formatDate(row.date)}${extra > 0 ? `, com ${money.format(extra / 100)} de juros ou multa` : ""}.${extra < 0 ? ` Faltam ${money.format(-extra / 100)}.` : ""}`
+                              : recommendation.invests === "written" && choice === recommendation.defaultChoice
+                              ? `Está como uma ${row.type === "income" ? "receita" : "despesa"}. Se o dinheiro ${wentTo} uma aplicação sua, ${asTransfer}.${aboutStuck(investedHere)}`
                               : recommendation.confidence === "strong"
                               ? "Sugestão forte por valor, data e descrição."
                               : recommendation.confidence === "possible"

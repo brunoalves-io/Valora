@@ -876,9 +876,10 @@ type PaidEntry = { id: string; type: "income" | "expense"; description: string; 
  * Whether an entry came from a line of the bank of another day, and so is not the one being read: sales of one price or a
  * fee, week after week. The lines imported together were saved at the same instant, with the day of the bank in both
  * dates. One saved alone is known by its text. The side of a transfer may have been written from the statement of the other
- * bank, on the day of that one, and is still to be confirmed here. Recurrences and installments are also saved together, but never by the bank.
+ * bank, on the day of that one, and is still to be confirmed here, unless `ofHere` knows that it is of this one.
+ * Recurrences and installments are also saved together, but never by the bank.
  */
-export function fromOtherLines<Entry extends PaidEntry>(entries: Entry[], paidOn: (entry: Entry) => string) {
+export function fromOtherLines<Entry extends PaidEntry>(entries: Entry[], paidOn: (entry: Entry) => string, ofHere: (entry: Entry) => boolean = () => false) {
   const planned = (entry: Entry) => Boolean(entry.recurrence_date || entry.installment_number);
   const atOnce = new Map<string, number>();
   for (const entry of entries) {
@@ -886,7 +887,7 @@ export function fromOtherLines<Entry extends PaidEntry>(entries: Entry[], paidOn
   }
   return (row: StatementLine, entry: Entry) => {
     const day = paidOn(entry);
-    if (day === row.date || entry.due_date !== day || planned(entry) || entry.transfer_id) return false;
+    if (day === row.date || entry.due_date !== day || planned(entry) || (entry.transfer_id && !ofHere(entry))) return false;
     if ((atOnce.get(entry.created_at) ?? 0) > 1) return true;
     return savedSignatures({ ...row, date: day }).flat().includes(statementRowSignature({ ...entry, date: day, amount: Number(entry.amount) }));
   };
