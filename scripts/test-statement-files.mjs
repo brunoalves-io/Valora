@@ -38,6 +38,12 @@ for (const text of ['22/12/2026', 'final 1234', '1.500,00 (parcela 1/3)', '10 20
   assert.deepEqual([rows.map(({amount}) => amount), skipped], [[1, 2], 1], text);
   checks += 1;
 }
+// The OFX of the bill of a card is for another window. With the account in the same file, only the account is read.
+const moved = (text, amount) => `<BANKTRANLIST><STMTTRN><DTPOSTED>20261220</DTPOSTED><TRNAMT>${amount}</TRNAMT><FITID>1</FITID><MEMO>${text}</MEMO></STMTTRN></BANKTRANLIST>`;
+const cardPart = `<CREDITCARDMSGSRSV1><CCSTMTTRNRS><CCSTMTRS><CCACCTFROM><ACCTID>1</ACCTID></CCACCTFROM>${moved('Loja Exemplo', '-30.00')}</CCSTMTRS></CCSTMTTRNRS></CREDITCARDMSGSRSV1>`;
+const accountPart = `<BANKMSGSRSV1><STMTTRNRS><STMTRS><BANKACCTFROM><ACCTID>2</ACCTID></BANKACCTFROM>${moved('Pix enviado', '-12.00')}</STMTRS></STMTTRNRS></BANKMSGSRSV1>`;
+await assert.rejects(parseStatementFile(new File([`<OFX>${cardPart}</OFX>`], 'fatura.ofx')), /parece ser a fatura de um cartão.*“Importar fatura” em Cartões/);
+for (const content of [accountPart + cardPart, cardPart + accountPart]) assert.deepEqual(await amounts(new File([`<OFX>${content}</OFX>`], 'extrato.ofx')), [-12]);
 // In OFX the only mark is the one of the cents.
 assert.deepEqual(await amounts(ofx('-150.00', '1500.5', '-150,00', '150.000')), [-150, 1500.5, -150, 150]);
 

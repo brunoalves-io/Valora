@@ -31,7 +31,7 @@ import { useCompany } from "../contexts/CompanyContext";
 import { settledDate, settledOn } from "../lib/dates";
 import { inCents } from "../lib/money";
 import { readRows } from "../lib/readRows";
-import { paysCardBill } from "../lib/cardPayment";
+import { isAddedByCard, matchCardCredits, paysCardBill, type CardCredit } from "../lib/cardPayment";
 import { settleBill } from "../lib/settleBill";
 import { readTied } from "../lib/transfers";
 import { NO_ANSWER, paidBy, paidByTry, settle, undoSettlement, type LineTry } from "../lib/settlements";
@@ -153,6 +153,10 @@ type Recommendation = {
   alreadyPaid?: Transaction;
   /** It paid the bill of a card, whose purchases may already be in Cartões, and waits for the person. */
   ofCard?: boolean;
+  /** Paid with the limit of a card, or the money that came from it: the purchase is in the bill of the card. */
+  credit?: CardCredit["side"];
+  /** The other line of that pair is already reconciled. */
+  creditDone?: boolean;
 };
 
 /** Of a bill paid in part: what was not paid is still owed, or was a discount. */
@@ -752,6 +756,8 @@ export function BankReconciliationPage() {
       const shouldAutoMatch = Boolean(
         best &&
           (own || !saysCard(row) || isThatBill(row, best.transaction)) &&
+          // What the limit of a card put in the account is not a sale of the same amount.
+          (own || !isAddedByCard(row) || isAddedByCard(best.transaction)) &&
           (
             own ||
             (best.score >= 80 && leadOverSecond >= 12) ||
@@ -817,11 +823,16 @@ export function BankReconciliationPage() {
     });
     // It may be written down already, or its bill may have been settled with no answer: created without a look, the entry
     // would be the same payment twice.
+    const credits = matchCardCredits(parsed.rows, (index) => lines[index].alreadyReconciled);
     return read.map((line, index) => {
+      const { side: credit, other } = credits[index] ?? {};
+      const creditDone = typeof other === "number" && lines[other].alreadyReconciled;
+      if (credit && line.defaultChoice === bills[index]) return { ...line, credit, creditDone, defaultChoice: "__review__", confidence: "none" };
       if (line.defaultChoice !== "__new__" && line.defaultChoice !== "__review__") return line;
       const alreadyPaid = lines[index].candidates.find(({ transaction }) => isFree(transaction) && !fromAnotherLine(line.row, transaction))?.transaction ?? paidFor(line.row) ?? undefined;
-      if (alreadyPaid || interrupted[line.reference]) return { ...line, alreadyPaid, ofCard: ofCard[index], defaultChoice: "__review__" };
+      if (alreadyPaid || interrupted[line.reference]) return { ...line, alreadyPaid, ofCard: ofCard[index], credit, creditDone, defaultChoice: "__review__" };
       // Its purchases count by themselves: created without a look, the payment of the bill would count them again.
+      if (credit) return { ...line, credit, creditDone, defaultChoice: "__review__" };
       return ofCard[index] ? { ...line, ofCard: true, defaultChoice: "__review__" } : line;
     });
   }, [parsed, reconciliationByReference, reconciledTransactionIds, transactions, elsewhere, accountId, interrupted, partnerNames, cards]);
@@ -2786,6 +2797,12 @@ export function BankReconciliationPage() {
                             ? "Existe uma conciliação muito parecida. Revise para evitar duplicidade."
                             : interrupted[recommendation.reference]
                               ? "A baixa desta linha foi interrompida. Confira em Lançamentos se o pagamento já está lá antes de criar outro."
+                            : recommendation.credit && !alreadyPaid
+                              ? recommendation.creditDone
+                                ? recommendation.credit === "added"
+                                  ? "O cartão de crédito pôs este valor na conta para um pagamento que já foi conciliado. Se a compra também está na fatura do cartão, o gasto conta duas vezes: confira em Lançamentos."
+                                  : "Foi pago com o limite do cartão de crédito, e o valor que o cartão pôs na conta já foi conciliado. Se ele entrou como receita, crie este lançamento também, para o saldo ficar igual ao do banco. Se não, escolha “Ignorar movimentação”."
+                              : `${recommendation.credit === "added" ? "O cartão de crédito pôs este valor na conta: não é uma receita." : "Foi pago com o limite do cartão de crédito, que pôs este valor na conta no mesmo dia."} O gasto entra pela fatura do cartão. Escolha “Ignorar movimentação” ${recommendation.credit === "added" ? "aqui e no pagamento feito com ele" : "nas duas linhas"}: um lançamento novo contaria o gasto duas vezes.`
                             : recommendation.ofCard && !alreadyPaid
                               ? `Parece o pagamento da fatura de um cartão. Se as compras dela estão em Cartões, pague a fatura lá e escolha “Ignorar movimentação” aqui: um lançamento novo contaria o gasto duas vezes. Se não estão, ${openBill ? "escolha a baixa ou " : ""}crie o lançamento.`
                             : analysis?.transferRisk
@@ -2793,9 +2810,9 @@ export function BankReconciliationPage() {
                               ? `“${opposite.description}” ${row.type === "income" ? "saiu de" : "entrou em"} ${accountName(opposite.account_id)} em ${formatDate(transactionDate(opposite))}, com este valor. ${ifTransfer}${otherwise}.`
                               : `Há uma movimentação oposta de mesmo valor em outra conta própria. ${ifTransfer}${otherwise}.`
                               : alreadyPaid && !difference(row, alreadyPaid)
-                                ? `“${alreadyPaid.description}” já está ${row.type === "income" ? "recebido" : "pago"} em ${formatDate(transactionDate(alreadyPaid))}, com este valor. Se for o mesmo, escolha “Vincular a”. Se não for, ${recommendation.ofCard ? "veja a fatura em Cartões antes de criar outro" : `${openBill ? "escolha a baixa ou " : ""}crie um lançamento novo`}${mayMove && !alreadyPaid.movable ? " ou, se o dinheiro foi entre suas contas, escolha “Transferência”" : ""}.`
+                                ? `“${alreadyPaid.description}” já está ${row.type === "income" ? "recebido" : "pago"} em ${formatDate(transactionDate(alreadyPaid))}, com este valor. Se for o mesmo, escolha “Vincular a”. Se não for, ${recommendation.credit ? "escolha “Ignorar movimentação”: foi o limite do cartão que pagou, e a compra está na fatura dele" : recommendation.ofCard ? "veja a fatura em Cartões antes de criar outro" : `${openBill ? "escolha a baixa ou " : ""}crie um lançamento novo`}${mayMove && !alreadyPaid.movable ? " ou, se o dinheiro foi entre suas contas, escolha “Transferência”" : ""}.`
                               : alreadyPaid
-                                ? `“${alreadyPaid.description}” já está ${row.type === "income" ? "recebido" : "pago"} em ${formatDate(transactionDate(alreadyPaid))}, por ${money.format(Number(alreadyPaid.amount))}. Se for o mesmo, desfaça a baixa em Lançamentos e volte aqui para registrar com o valor do banco.`
+                                ? `“${alreadyPaid.description}” já está ${row.type === "income" ? "recebido" : "pago"} em ${formatDate(transactionDate(alreadyPaid))}, por ${money.format(Number(alreadyPaid.amount))}. Se for o mesmo, desfaça a baixa em Lançamentos e volte aqui para registrar com o valor do banco.${recommendation.credit ? " Se não for, escolha “Ignorar movimentação”: foi o limite do cartão que pagou, e a compra está na fatura dele." : ""}`
                               : recommendation.candidates.some(({ transaction }) => transaction.status === "pending" && !difference(row, transaction))
                                 ? recommendation.candidates.some(({ transaction, likely }) => likely && difference(row, transaction))
                                   ? "Há conta em aberto com este valor, e outra com este nome e outro valor. Escolha a baixa certa ou crie um lançamento novo."

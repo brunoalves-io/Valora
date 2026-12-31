@@ -113,7 +113,7 @@ export type CardBill = {
   payments: string[];
 };
 
-const cents = (value: number | string) => Math.round(Number(value) * 100);
+export const cents = (value: number | string) => Math.round(Number(value) * 100);
 const daysBetween = (a: string, b: string) => Math.abs(Date.parse(`${a}T12:00:00Z`) - Date.parse(`${b}T12:00:00Z`)) / 86400000;
 
 /**
@@ -155,6 +155,12 @@ const AS_CLOSE = 3;
 /** How long after its day, and before it, an open bill of the same amount can still be chosen. */
 const LATE_DAYS = 60;
 const EARLY_DAYS = 31;
+/** By how many cents the bank and the bill may differ: the cents of the installments are divided in another way there. */
+export const CENTS_APART = 10;
+/** In how many payments a bill may have been paid. */
+const MOST_PARTS = 6;
+/** How many days before its due date a part of a bill is paid, at the most: less than a month, or it is of the bill before. */
+const PART_DAYS = 24;
 /** What has to be read of the cards, before the first line and after the last one. */
 export const CARD_DAYS_BEFORE = LATE_DAYS + NEAR_DAYS;
 export const CARD_DAYS_AFTER = EARLY_DAYS + NEAR_DAYS;
@@ -166,8 +172,10 @@ export type CardPayment = {
   said: boolean;
   /** The bill that it is, or the one that it may be. */
   bill: CardBill | null;
-  /** The open ones of this amount. */
+  /** The open ones of this amount, or of this amount but for some cents. */
   offers: CardBill[];
+  /** The lines that pay the bill together, by their place and with this one, when it took more than one payment. */
+  together?: number[];
 };
 
 /**
@@ -178,7 +186,9 @@ export function matchCardPayments(lines: Line[], bills: CardBill[], cards: CardO
   const kinds = lines.map((line, index) => (skip(index) ? null : paysCardBill(line, cards) ? "said" : mayPayCardBill(line) ? "unsaid" : null));
   const fromDue = (line: Line, { due_date }: CardBill) => daysBetween(due_date, line.date);
   const isFar = (line: Line, bill: CardBill) => Math.min(fromDue(line, bill), bill.paidOn ? daysBetween(bill.paidOn, line.date) : Infinity);
-  const same = (line: Line, bill: CardBill) => cents(line.amount) === cents(bill.amount);
+  const apart = (paid: number, bill: CardBill) => Math.abs(paid - cents(bill.amount));
+  const same = (line: Line, bill: CardBill) => apart(cents(line.amount), bill) === 0;
+  const close = (line: Line, bill: CardBill) => apart(cents(line.amount), bill) <= CENTS_APART;
   const isHere = ({ paidOn, account_id }: CardBill) => !paidOn || account_id === accountId;
 
   const names = lines.map((line, index) => (kinds[index] ? namedIn(line, cards) : new Set<string>()));
@@ -190,46 +200,62 @@ export function matchCardPayments(lines: Line[], bills: CardBill[], cards: CardO
       const kind = kinds[index];
       if (!kind) return [];
       return bills
-        .filter((bill) => same(line, bill) && isHere(bill))
+        .filter((bill) => close(line, bill) && isHere(bill))
         .filter((bill) => isFar(line, bill) <= (kind === "said" ? NEAR_DAYS : UNSAID_DAYS))
         // Paid in Cartões, it has the day that the person pressed the button: its own day says more.
-        .map((bill) => ({ index, bill, said: kind === "said", naming: naming(index, bill), far: fromDue(line, bill) }));
+        .map((bill) => ({ index, bill, said: kind === "said", exact: same(line, bill), naming: naming(index, bill), far: fromDue(line, bill) }));
     })
-    .sort((a, b) => Number(b.said) - Number(a.said) || b.naming - a.naming || a.far - b.far || Number(!a.bill.paidOn) - Number(!b.bill.paidOn));
+    .sort((a, b) => Number(b.said) - Number(a.said) || b.naming - a.naming || Number(b.exact) - Number(a.exact) || a.far - b.far || Number(!a.bill.paidOn) - Number(!b.bill.paidOn));
 
   // Each bill is paid by one line, the closest one.
   const taken = new Set<string>();
   const isFree = ({ payments }: CardBill) => !payments.some((payment) => taken.has(payment));
   const picked = new Map<number, (typeof pairs)[number]>();
-  for (const pair of pairs) {
-    if (picked.has(pair.index) || !isFree(pair.bill)) continue;
-    picked.set(pair.index, pair);
-    pair.bill.payments.forEach((payment) => taken.add(payment));
-  }
+  const pick = (some: typeof pairs) => {
+    for (const pair of some) {
+      if (picked.has(pair.index) || !isFree(pair.bill)) continue;
+      picked.set(pair.index, pair);
+      pair.bill.payments.forEach((payment) => taken.add(payment));
+    }
+  };
+  // What only has the amount in common comes last: a bill paid in parts is not of a Pix that has its amount.
+  const sure = pairs.filter(({ said, naming }) => said && naming);
+  pick(sure);
+  const inParts = paidInParts();
+  pick(pairs.filter((pair) => !sure.includes(pair) && !inParts.has(pair.index)));
 
   return lines.map((line, index) => {
     const kind = kinds[index];
     if (!kind) return null;
     const said = kind === "said";
+    const group = inParts.get(index);
+    if (group) {
+      const { bill, together } = group;
+      const state = mayBeOfAnother(group) ? "ask" : bill.paidOn ? "paid" : "open";
+      const alone = state === "ask" ? bills.filter((other) => other.id !== bill.id && paysAlone(index, other)) : [];
+      return { state, said, bill, offers: [...(bill.paidOn ? [] : [bill]), ...alone], together };
+    }
     const offers = bills
       .filter((bill) => {
-        if (bill.paidOn || !same(line, bill)) return false;
+        if (bill.paidOn || !close(line, bill)) return false;
+        // With other cents, one that another line paid is not of this one, that says nothing.
+        if (!said && !same(line, bill) && !isFree(bill) && picked.get(index)?.bill !== bill) return false;
         const far = daysBetween(bill.due_date, line.date);
         return far <= (kind === "unsaid" ? UNSAID_DAYS : bill.due_date <= line.date ? LATE_DAYS : EARLY_DAYS);
       })
-      .sort((a, b) => daysBetween(a.due_date, line.date) - daysBetween(b.due_date, line.date));
+      .sort((a, b) => Number(same(line, b)) - Number(same(line, a)) || daysBetween(a.due_date, line.date) - daysBetween(b.due_date, line.date));
 
-    const pick = picked.get(index);
-    if (pick) {
-      const { bill, far } = pick;
+    const found = picked.get(index);
+    if (found) {
+      const { bill, far } = found;
       const ask = (other: CardBill = bill): CardPayment => ({ state: "ask", said, bill: other, offers });
-      const others = pairs.filter((other) => other.index === index && isFree(other.bill));
-      if (kind === "unsaid" || !pick.naming) return ask();
-      if (others.some((other) => other.naming === pick.naming && other.far - far <= AS_CLOSE && !(bill.paidOn && other.bill.paidOn))) return ask();
+      const others = pairs.filter((other) => other.index === index && isFree(other.bill) && (other.exact || !found.exact));
+      if (kind === "unsaid" || !found.naming) return ask();
+      if (others.some((other) => other.naming === found.naming && other.far - far <= AS_CLOSE && !(bill.paidOn && other.bill.paidOn))) return ask();
       if (bill.paidOn) {
         // Of another day than the one of the bank, it may be of another month, or of another bill that is still open.
         const mayBeNext = line.date > bill.due_date && far > AS_CLOSE && offers.some((other) => other.cardId === bill.cardId && other.due_date > line.date && isFree(other));
-        const sure = bill.paidOn === line.date || (far <= NEAR_DAYS && !mayBeNext && !others.some((other) => !other.bill.paidOn && other.naming === pick.naming));
+        const sure = bill.paidOn === line.date || (far <= NEAR_DAYS && !mayBeNext && !others.some((other) => !other.bill.paidOn && other.naming === found.naming));
         return sure ? { state: "paid", said, bill, offers } : ask();
       }
       // The money of this day may be there already, of a bill that was paid late.
@@ -241,10 +267,109 @@ export function matchCardPayments(lines: Line[], bills: CardBill[], cards: CardO
     }
 
     const near = bills
-      .filter((bill) => isFree(bill) && isFar(line, bill) <= (kind === "said" ? NEAR_DAYS : UNSAID_DAYS) && (same(line, bill) || (said && (!names[index].size || names[index].has(bill.cardId)))))
+      .filter((bill) => isFree(bill) && isFar(line, bill) <= (kind === "said" ? NEAR_DAYS : UNSAID_DAYS) && (close(line, bill) || (said && (!names[index].size || names[index].has(bill.cardId)))))
       .sort((a, b) => Number(same(line, b)) - Number(same(line, a)) || naming(index, b) - naming(index, a) || isFar(line, a) - isFar(line, b) || Number(Boolean(a.paidOn)) - Number(Boolean(b.paidOn)));
     // One of this amount says more than a closer one of another amount.
-    const bill = near[0] && !same(line, near[0]) ? offers.find(isFree) ?? near[0] : near[0];
+    const bill = near[0] && !close(line, near[0]) ? offers.find(isFree) ?? near[0] : near[0];
     return said || near.length || offers.length ? { state: "ask", said, bill: bill ?? null, offers } : null;
   });
+
+  /** Whether one of those lines has all that another bill, still open, is worth. */
+  function paysAlone(index: number, bill: CardBill) {
+    return !bill.paidOn && isFree(bill) && naming(index, bill) > 0 && same(lines[index], bill) && fromDue(lines[index], bill) <= EARLY_DAYS;
+  }
+
+  /** Whether what some lines paid together may be the money of another bill, as it is asked of one line that pays it all. */
+  function mayBeOfAnother({ bill, together }: { bill: CardBill; together: number[] }) {
+    const parts = together.map((index) => lines[index]);
+    const total = parts.reduce((sum, { amount }) => sum + cents(amount), 0);
+    const { date } = parts[parts.length - 1];
+    const open = bills.filter((other) => other.id !== bill.id && !other.paidOn && isFree(other));
+    if (together.some((index) => open.some((other) => (other.cardId === bill.cardId && fromDue(lines[index], other) < fromDue(lines[index], bill)) || paysAlone(index, other)))) return true;
+    const equal = open.filter((other) => other.cardId === bill.cardId && apart(total, other) <= CENTS_APART);
+    if (daysBetween(bill.due_date, date) <= AS_CLOSE) return false;
+    return bill.paidOn
+      ? bill.paidOn !== date && date > bill.due_date && equal.some((other) => other.due_date > date)
+      : bill.due_date > date && equal.some((other) => other.due_date <= date && daysBetween(other.due_date, date) <= LATE_DAYS);
+  }
+
+  /**
+   * The bills that no line paid by itself, and that some lines in a row paid together. Only the ones that say that they
+   * paid a card are added up. When they can be put together in two ways, nothing is said, and they wait.
+   */
+  function paidInParts() {
+    const free = [...lines.keys()].filter((index) => kinds[index] === "said" && !picked.has(index)).sort((a, b) => lines[a].date.localeCompare(lines[b].date) || a - b);
+    const found: Array<{ bill: CardBill; together: number[]; exact: boolean }> = [];
+    for (const bill of bills) {
+      if (!isFree(bill) || !isHere(bill)) continue;
+      const own = free.filter((index) => {
+        const { date } = lines[index];
+        const from = bill.paidOn && bill.paidOn < bill.due_date ? bill.paidOn : bill.due_date;
+        return naming(index, bill) > 0 && (date >= bill.due_date ? isFar(lines[index], bill) <= NEAR_DAYS : daysBetween(from, date) <= PART_DAYS);
+      });
+      own.forEach((_first, start) => {
+        let sum = cents(lines[own[start]].amount);
+        for (let end = start + 1; end < Math.min(own.length, start + MOST_PARTS); end += 1) {
+          sum += cents(lines[own[end]].amount);
+          // The last one completes the bill, near its day.
+          if (apart(sum, bill) <= CENTS_APART && isFar(lines[own[end]], bill) <= NEAR_DAYS) found.push({ bill, together: own.slice(start, end + 1), exact: !apart(sum, bill) });
+        }
+      });
+    }
+    const meets = (a: (typeof found)[number], b: (typeof found)[number]) =>
+      a.together.some((index) => b.together.includes(index)) || a.bill.payments.some((payment) => b.bill.payments.includes(payment));
+    const groups = new Map<number, (typeof found)[number]>();
+    for (const one of found) {
+      if (found.some((other) => other !== one && (other.exact || !one.exact) && meets(one, other))) continue;
+      one.together.forEach((index) => groups.set(index, one));
+      one.bill.payments.forEach((payment) => taken.add(payment));
+    }
+    return groups;
+  }
+}
+
+/** What the bank says when the limit of the card pays a Pix or a slip: the money comes into the account, and goes out. */
+const ADDED_BY_CARD = /\bvalor adicionado\b.*\b(?:cart(?:[a_]+o|[o_]+es)|cr[e_]+dito)\b|\b(?:pix|boleto) (?:no|com|via|pelo) (?:cart[a_]+o(?: de)? )?cr[e_]+dito\b/;
+const RECEIVED = /\b(?:vendas?|receb\w*|maquin\w*|estorno|devol\w*|reembolso|cancel\w*)\b/;
+const WENT_OUT = /\b(?:pix|boleto|bol|titulo|transf(?:erencia)?|ted|pagamentos?|pagto|pgto|pag)\b/;
+
+export type CardCredit = {
+  /** What the card put in the account, or what was paid with it. */
+  side: "added" | "spent";
+  /** The place of the other one, or null when it is not in the file. */
+  other: number | null;
+};
+
+/** Whether the line is the money that the limit of a card put in the account. */
+export function isAddedByCard({ type, description }: Pick<Line, "type" | "description">) {
+  const words = wordsOf(description);
+  return type === "income" && ADDED_BY_CARD.test(words) && !RECEIVED.test(words);
+}
+
+/**
+ * The lines of what was paid from the account with the limit of a card. The purchase is in the bill of the card: here the
+ * same money comes in and goes out, and neither of the two is an income or an expense. Nothing is said of the ones to
+ * `skip`, that are already there, but they are still the other one of a pair.
+ */
+export function matchCardCredits(lines: Line[], skip: (index: number) => boolean = () => false): Array<CardCredit | null> {
+  const found = lines.map((line): CardCredit | null => (isAddedByCard(line) ? { side: "added", other: null } : null));
+  const kindOf = ({ description }: Line) => /\b(?:pix|boleto)\b/.exec(wordsOf(description))?.[0];
+  const oldestFirst = !lines.length || lines[0].date <= lines[lines.length - 1].date;
+  const added = [...lines.keys()].filter((index) => found[index]).sort((a, b) => Number(skip(a)) - Number(skip(b)));
+  for (const index of added) {
+    // Of two with the same amount on the same day: the one that is there or not as this one, that is a Pix or a slip as this
+    // one says, and that is beside it, after the money came in.
+    const after = (at: number) => at > index === oldestFirst;
+    const [other] = [...lines.keys()]
+      .filter((at) => !found[at] && lines[at].type === "expense" && lines[at].date === lines[index].date && cents(lines[at].amount) === cents(lines[index].amount) && WENT_OUT.test(wordsOf(lines[at].description)) && !paysCardBill(lines[at]))
+      .sort((a, b) =>
+        Number(skip(b) === skip(index)) - Number(skip(a) === skip(index)) ||
+        Number(kindOf(lines[b]) === kindOf(lines[index])) - Number(kindOf(lines[a]) === kindOf(lines[index])) ||
+        Math.abs(a - index) - Math.abs(b - index) ||
+        Number(after(b)) - Number(after(a)));
+    if (other === undefined) continue;
+    found[index] = { side: "added", other };
+    found[other] = { side: "spent", other: index };
+  }
+  return found.map((one, index) => (skip(index) ? null : one));
 }

@@ -427,7 +427,7 @@ Na Conciliação, uma linha também dá baixa em uma conta de outro valor (`othe
 - O nome da conta vem com o do cliente ou fornecedor: quatro "Mensalidade" iguais não se distinguem.
 - Uma linha decidida com a lista filtrada fica à vista até a confirmação, com o segundo campo.
 - Uma linha de menos de 10% do valor da conta não a aponta só pelo nome: costuma ser tarifa.
-- "Importar extrato", em Lançamentos, só dá baixa pelo valor exato.
+- "Importar extrato", em Lançamentos, só dá baixa pelo valor exato, menos na fatura de um cartão, que aceita centavos.
 
 **Pagamento já lançado.** Marcado como pago à mão, ele pode estar em outro dia ou por outro valor. Nas duas
 telas, a linha espera a pessoa quando há um pago de mesmo valor a até 7 dias (`DAYS_APART`), ou um de nome
@@ -694,14 +694,29 @@ As compras de um cartão já são as despesas. Por isso a linha do banco que pag
 - Em aberto com o mesmo valor, a fatura recebe a baixa no dia do banco, com todas as compras dela (`settleCardBill`). Já
   paga nesta conta com o mesmo valor, a linha aparece como "Já existe nesta conta". Vale o vencimento, até 14 dias
   antes ou depois: o dia da baixa em Cartões é o do clique.
+- O banco e a fatura podem diferir em até dez centavos (`CENTS_APART`), porque a soma das parcelas arredonda. A baixa sai do
+  mesmo jeito, e a diferença é gravada para o saldo ficar igual ao do banco: a mais, entra na fatura; a menos, como um
+  lançamento de entrada, porque o cartão só aceita despesas.
+- Paga em partes, a fatura recebe uma baixa só, no dia do último pagamento, quando as linhas seguidas que dizem pagar cartão
+  somam o valor dela (`together`), a primeira até 24 dias antes do vencimento. Antes disso, pode ser da
+  fatura anterior. As linhas andam juntas: escolher, desmarcar ou mudar uma vale para todas. Se há dois jeitos de somar, ou
+  outra fatura que possa ser a delas, todas esperam. Limite: as partes precisam estar no mesmo arquivo, e pagar só uma
+  parte da fatura não tem como ser gravado.
 - Fica em "Revisar", com o motivo: outro valor, paga em outra conta, duas faturas possíveis, uma mais antiga ainda em
   aberto, uma já paga nestes dias, o nome de outro cartão, uma conta comum de mesmo valor ou nenhuma fatura. Um boleto ou Pix que
-  não diz o que pagou só é comparado pelo valor exato, até 7 dias do vencimento, e nunca é decidido sozinho.
+  não diz o que pagou só é comparado pelo valor da fatura inteira, até 7 dias do vencimento, e nunca é decidido sozinho.
 - "Fatura" com outro nome ao lado, como o da operadora do telefone, é uma conta comum, a não ser que seja o nome de um
   cartão da empresa. Sem nenhum cartão cadastrado, nada muda. O nome de um banco novo entra em `SAID_OF_ALL` e `BANK`.
 - Na Conciliação a linha só espera em "Revisar": lá cada linha fica ligada a um lançamento, e a fatura tem vários. As
   compras pagas de um cartão não são oferecidas para nenhuma linha. Limites: um boleto ou Pix que não diz que é de cartão
   não é comparado com as faturas, e "Ignorar movimentação" não fica guardado para a próxima vez.
+
+### Pix e boleto pagos no crédito
+
+O banco põe na conta o valor que o cartão empresta, e o Pix sai no mesmo dia. A compra está na fatura, com as taxas. Por
+isso as duas linhas do extrato esperam em "Revisar", com o motivo (`matchCardCredits`, em `lib/cardPayment.ts`), e o normal é
+nenhuma entrar. Isso vale também sem cartão cadastrado, porque o pagamento da fatura já é a despesa. Na Conciliação, elas esperam e
+o texto manda escolher "Ignorar movimentação". A frase de um banco novo entra em `ADDED_BY_CARD`.
 
 ### Fatura do cartão
 
@@ -723,6 +738,9 @@ As compras de um cartão já são as despesas. Por isso a linha do banco que pag
   não são criadas, seja qual for a ordem em que as faturas são importadas. O valor pode variar de um centavo por
   parcela. As parcelas antecipadas que estão no arquivo não são criadas de novo nas faturas seguintes. Limite: a parcela
   que um estorno anulou por inteiro não deixa registro, e uma fatura mais antiga importada depois a cria.
+- O Nubank dá às parcelas depois da primeira o dia em que a fatura abriu. Nesse dia, 3/6 e 4/6 iguais são duas compras de meses
+  diferentes, e não uma antecipada (`tellsNoDay`). Vale só para "Loja - Parcela 3/6", como ele escreve: os outros bancos dão
+  o dia da compra. As antecipadas têm o dia em que foram pagas, e se juntam à deste mês ou à primeira.
 - A fatura é escolhida entre os vencimentos do cartão, para as compras ficarem juntas em "Faturas em aberto". Vale o
   que o arquivo diz e, sem isso, a fatura da maioria das compras à vista. Quando a maioria das compras já está em outra
   fatura, um aviso diz qual.

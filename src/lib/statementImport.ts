@@ -719,7 +719,11 @@ export function readOfxTag(block: string, tag: string) {
 }
 
 function parseOfx(text: string): StatementParseResult {
-  const normalized = text.replace(/\r/g, "");
+  // The bill of a card is another thing. When the file has the account too, only the account is read.
+  const ofAccount = text.replace(/<(CREDITCARDMSGSRS\w*)>[\s\S]*?<\/\1>/gi, "");
+  const isOfCard = /<(?:CREDITCARDMSGSRS|CCSTMT|CCACCTFROM)/i;
+  if (isOfCard.test(text) && !/<(?:BANKMSGSRS|STMTRS|BANKACCTFROM)/i.test(ofAccount)) throw new Error(CARD_BILL);
+  const normalized = ofAccount.replace(/\r/g, "");
   const blocks = Array.from(
     normalized.matchAll(/<STMTTRN>([\s\S]*?)(?=<STMTTRN>|<\/BANKTRANLIST>|$)/gi),
   );

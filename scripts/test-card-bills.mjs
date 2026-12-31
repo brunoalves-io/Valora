@@ -165,6 +165,27 @@ same(plan([part(2, {amount: 33.36})], parts(2, index => months[index])).states, 
 same(plan([part(2, {amount: 33.9})], parts(2, index => months[index])).states, ['alike 2,3,4,5']); // the first one was dearer
 same(plan([part(2), part(3), part(4)], []).states, ['new 2', 'new 3', 'new 4,5']); // paid ahead
 same(plan([part(2), part(3, {date: '2026-08-02'})], []).states, ['new 2,3,4,5', 'new 3,4,5']); // two purchases
+// Nubank: on the day that the bill began, they are of two purchases. On another day of it they were paid ahead.
+const opens = '2026-10-28';
+const ofNubank = (n, more) => part(n, {date: opens, noDay: true, ...more});
+same(plan([ofNubank(3), ofNubank(4)], []).states, ['new 3,4,5', 'new 4,5']);
+same(plan([line('Bar', 5, {date: '2026-10-27'}), ofNubank(3), ofNubank(4)], []).states, ['new 1', 'new 3,4,5', 'new 4,5']); // a purchase of the day before does not change it
+same(plan([ofNubank(2), ofNubank(3), ofNubank(5)], []).states, ['new 2,3,4,5', 'new 3,4,5', 'new 5']);
+// The other banks give the day of the purchase: they are of one, even when it is the oldest of the file.
+same(plan([part(3, {date: opens}), part(4, {date: opens})], []).states, ['new 3', 'new 4,5']);
+// With the first one of that day there, the purchase was made on it, and the others were paid ahead.
+same(plan([part(1, {date: opens}), ofNubank(2), ofNubank(3)], []).states, ['new 1', 'new 2', 'new 3,4,5']);
+// Bought and paid ahead in the same bill, on two days: they are one. With an older one there, each has its own.
+same(plan([part(1, {date: '2026-11-04'}), ofNubank(4, {date: '2026-11-20'}), ofNubank(5, {date: '2026-11-20'})], []).states, ['new 1,2,3', 'new 4', 'new 5']);
+same(plan([part(1, {date: '2026-11-04'}), ofNubank(5, {date: '2026-11-20'})], []).states, ['new 1,2,3,4', 'new 5']);
+same(plan([part(1, {date: '2026-11-04'}), ofNubank(3)], []).states, ['new 1,2,3,4,5', 'new 3,4,5']);
+// Saved alone in the bill before, the last one was paid ahead there. With its whole purchase, it is of an equal one.
+const alone = more => ({id: 'last', installment_group_id: 'last', description: 'Loja (5/5)', amount: 33.33, due_date: '2026-11-05', installment_number: 5, installment_total: 5, status: 'pending', ...more});
+same(plan([ofNubank(4)], [alone()]).states, ['new 4']);
+same(plan([ofNubank(4)], [alone({installment_group_id: 'whole'})]).states, ['new 4,5']);
+// Paid ahead on another day: they are of the one of this month, and there is no other.
+same(plan([ofNubank(3), ofNubank(4, {date: '2026-11-10'}), ofNubank(5, {date: '2026-11-10'})], []).states, ['new 3', 'new 4', 'new 5']);
+same(plan([line('Bar', 5, {date: opens}), ofNubank(4, {date: '2026-11-10'}), ofNubank(5, {date: '2026-11-10'})], []).states, ['new 1', 'new 4', 'new 5']);
 same(plan([part(3)], parts(2, index => months[index]).slice(1)).states, ['elsewhere 3']); // it is waiting in the next bill
 same(plan([line('MERCADO*123', 80), line('Bar', 5)], [entry('Compras do mês', 80), entry('Outra', 7)]).states, ['alike 1', 'new 1']); // typed by hand
 same(plan([line('Mercado', 80), line('Feira', 80)], [entry('Mercado', 80)]).states, ['saved', 'new 1']);
@@ -305,6 +326,25 @@ for (let round = 0; round < 400; round += 1) {
   simulated += 1;
 }
 checks += 1;
+
+// Two or three equal purchases, made in different months, in bills that date the installments as Nubank does. Imported from
+// any month on, each one goes in once and nothing waits.
+for (const apart of [[0, 1], [0, 2], [0, 3], [0, 1, 2], [0, 0, 1], [0, 1, 2, 3]]) for (const count of [2, 3, 6, 10]) for (let from = 0; from < 5; from += 1) {
+  const at = month => billDates(5, '2026-01-05', '2028-12-05')[month], daysBefore = (month, days) => new Date(Date.parse(`${at(month)}T12:00:00Z`) - days * 86400000).toISOString().slice(0, 10);
+  const billOf = month => apart.filter(start => month >= start && month < start + count).map((start, index) => ({...line('Loja', 50), date: month === start ? daysBefore(month, 20 + index) : daysBefore(month, 38), part: month - start + 1, parts: count, ...(month > start && {noDay: true})}));
+  let saved = [];
+  for (let month = from; month < count + 4; month += 1) for (const twice of [false, true]) {
+    const file = billOf(month), {plans} = planBill(file, saved, at(month), {}, idOf);
+    for (const one of file) {
+      const found = plans.get(one.id);
+      assert.ok(twice ? found.state === 'saved' : ['new', 'saved'].includes(found.state), JSON.stringify({apart, count, from, month, twice, state: found.state, part: one.part}));
+      if (found.state === 'new') { const id = `equal-${++made}`; saved = saved.concat(entriesOf(one, found, {}, at(month), 5000, () => `row-${++made}`).map(row => ({...row, installment_group_id: id}))); }
+    }
+  }
+  const all = apart.flatMap(start => Array.from({length: count}, (_, index) => start + index)).filter(month => month >= from).map(at).sort();
+  assert.deepEqual(saved.map(({due_date}) => due_date).sort(), all, JSON.stringify({apart, count, from}));
+  checks += 1;
+}
 
 // 6. What is saved, twice: the second time nothing is new.
 const bill = [part(3), line('Uber', 9), line('Uber', 9), line('Loja X', 100), credit('Estorno Loja X', 30)];

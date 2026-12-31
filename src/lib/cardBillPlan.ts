@@ -35,6 +35,8 @@ const daysBetween = (a: string, b: string) => Math.abs(Date.parse(`${a}T12:00:00
 const near = (a: string, b: string) => daysBetween(a, b) <= 15;
 /** How many days before a bill the comparison needs: the one before it. */
 export const BEFORE = 46;
+/** How many days before its due date a bill begins. */
+const BEGINS = [30, 45];
 
 /** What a description says, without its installment and without what only the way of writing changes. */
 export function shopName(text: string) {
@@ -251,11 +253,30 @@ export function planBill(
     }
   }
 
+  /**
+   * In a bill of Nubank, two equal ones on the day that it began are of two purchases, made in different months. The first
+   * installment has the day of the purchase: with it there, they are of that one.
+   */
+  const equals = (line: BillLine) =>
+    purchases.filter((other) => other !== line && other.parts === line.parts && shopName(other.shop) === shopName(line.shop) && Math.abs(full(other) - full(line)) <= slack(line.parts));
+  const began = purchases.filter(({ noDay }) => noDay).map(({ date }) => date).sort()[0];
+  const tellsNoDay = (line: BillLine) => {
+    const days = daysBetween(line.date, due);
+    return line.noDay && line.date === began && days >= BEGINS[0] && days <= BEGINS[1] && !equals(line).some(({ date, part }) => part === 1 && date === line.date);
+  };
+  /** Bought and paid ahead in this bill, on two days. One from before the purchase is of another one, made earlier. */
+  const isOnePurchase = (line: BillLine) => {
+    const all = [line, ...equals(line)].sort((a, b) => a.part - b.part);
+    return all[0].part === 1 && all.every(({ part, date, noDay }, index) => !index || (noDay && part > all[index - 1].part && date >= all[0].date));
+  };
   /** The other installments of the same purchase in this file: some were paid ahead. */
-  const siblings = (line: BillLine) =>
-    line.parts === 1
-      ? []
-      : purchases.filter((other) => other.part !== line.part && other.date === line.date && other.parts === line.parts && shopName(other.shop) === shopName(line.shop) && Math.abs(full(other) - full(line)) <= slack(line.parts));
+  const siblings = (line: BillLine) => {
+    if (line.parts === 1) return [];
+    const others = equals(line).filter(({ part }) => part !== line.part);
+    if (isOnePurchase(line)) return others;
+    // Paid ahead on a later day, they have that day.
+    return tellsNoDay(line) ? others.filter(({ date, part }) => part > line.part && date > line.date) : others.filter(({ date }) => date === line.date);
+  };
   const partsWith = (line: BillLine) => new Set(siblings(line).map(({ part }) => part));
   /** The only one that is saved of its purchase, with less than the others had: a credit was taken from it. */
   const isLowered = (entry: SavedPart, line: BillLine) =>
@@ -271,7 +292,8 @@ export function planBill(
       own.find((entry) => group && entry.installment_group_id === group) ??
       own.find((entry) => near(entry.due_date, day) && isWhole(entry, line)) ??
       own.find((entry) => near(entry.due_date, day) && isLowered(entry, line)) ??
-      own.filter((entry) => ahead && entry.due_date < day && isWhole(entry, line)).sort((a, b) => b.due_date.localeCompare(a.due_date))[0]
+      // In a bill before this one, it is of an equal purchase, made earlier. Not when it was saved alone: it was paid ahead.
+      own.filter((entry) => ahead && (entry.due_date >= due || near(entry.due_date, due) || (line.part > 1 && entry.id === entry.installment_group_id)) && entry.due_date < day && isWhole(entry, line)).sort((a, b) => b.due_date.localeCompare(a.due_date))[0]
     );
   };
   /** They belong to a purchase that is already there. Another equal one does not have them, but the lines of this same one do. */

@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import {fileURLToPath} from 'node:url';
 const {runnerImport} = await import('vite');
-const {cardBillsOf, matchCardPayments, mayPayCardBill, paysCardBill} = (await runnerImport(fileURLToPath(new URL('../src/lib/cardPayment.ts', import.meta.url)), {configFile: false, logLevel: 'error'})).module;
+const {cardBillsOf, matchCardCredits, matchCardPayments, mayPayCardBill, paysCardBill} = (await runnerImport(fileURLToPath(new URL('../src/lib/cardPayment.ts', import.meta.url)), {configFile: false, logLevel: 'error'})).module;
 
 let checks = 0;
 const same = (...sides) => { assert.deepEqual(...sides); checks += 1; };
@@ -88,6 +88,62 @@ same(match([line('2026-05-05', 100, 'PGTO FAT CARTAO C6')], [buy('nu', '2026-05-
 same(match([line('2026-05-05', 100, 'Boleto pago • Fatura do cartão')], [buy('nu', '2026-05-05', 100)], undefined, others), ['open nu 05-05 100 (nu 05-05)']);
 // Much before its day, it may be the one of the month before.
 same(match([line('2026-05-04', 55.9)], [buy('nu', '2026-04-20', 55.9, '2026-04-20'), buy('nu', '2026-05-20', 55.9)]), ['ask nu 04-20 55.9 paid 04-20 (nu 05-20)']);
+// The bank and the bill may differ by some cents, for more and for less. One of the exact amount comes first.
+same(match([line('2026-05-05', 150.33)], may), ['open nu 05-05 150.3 (nu 05-05)']);
+same(match([line('2026-05-05', 150.2)], may), ['open nu 05-05 150.3 (nu 05-05)']);
+same(match([line('2026-05-05', 150.41)], may), ['ask nu 05-05 150.3 ()']);
+same(match([line('2026-05-05', 150.33, 'PAGTO COBRANCA ITAU')], may), ['ask nu 05-05 150.3 (nu 05-05)']);
+same(match([line('2026-05-05', 80.02)], [buy('nu', '2026-05-05', 80, '2026-05-05')]), ['paid nu 05-05 80 paid 05-05 ()']);
+same(match([line('2026-05-05', 30.02), line('2026-05-06', 30)], [buy('nu', '2026-05-05', 30)]).map(one => one.split(' ')[0]), ['ask', 'open']);
+same(match([line('2026-05-05', 30)], [buy('nu', '2026-05-07', 30), buy('blue', '2026-05-05', 30.02)]), ['open nu 05-07 30 (nu 05-07,blue 05-05)']);
+
+// Paid in parts: the lines in a row that add up to it.
+const together = (lines, entries, skip) => matchCardPayments(lines, cardBillsOf(entries, cards), cards, 'bank', skip).map(one => one && `${one.state}${one.together ? ` ${one.together}` : ''}`);
+const whole = [buy('nu', '2026-05-12', 400), buy('nu', '2026-05-12', 100.5)];
+same(together([line('2026-05-05', 1.5), line('2026-05-07', 499.02)], whole), ['open 0,1', 'open 0,1']);
+same(match([line('2026-05-05', 1.5), line('2026-05-07', 499.02)], whole), Array(2).fill('open nu 05-12 500.5 (nu 05-12)'));
+same(together([line('2026-05-07', 499), line('2026-05-06', 12, 'MERCADO'), line('2026-05-05', 1.5)], whole), ['open 2,0', null, 'open 2,0']); // the newest first, and another one between them
+same(together([line('2026-04-20', 100), line('2026-04-30', 200), line('2026-05-12', 200.5)], whole), ['open 0,1,2', 'open 0,1,2', 'open 0,1,2']);
+same(together([line('2026-05-05', 1.5), line('2026-05-07', 499), line('2026-05-29', 300), line('2026-05-30', 700)], whole), ['open 0,1', 'open 0,1', 'ask', 'ask']); // the ones of the next bill
+same(together([line('2026-05-05', 1.5), line('2026-05-07', 498)], whole), ['ask', 'ask']);
+same(together([line('2026-05-05', 1.5), line('2026-05-07', 499, 'PIX ENVIADO')], whole), ['ask', null]); // it does not say what it paid
+same(together([line('2026-05-05', 1.5, 'Pagamento de fatura Azul'), line('2026-05-07', 499)], whole), ['ask', 'ask']); // of another card
+same(together([line('2026-05-05', 1.5), line('2026-05-07', 499)], whole, index => index === 0), [null, 'ask']); // written down before
+same(together([line('2026-04-05', 1.5), line('2026-05-07', 499)], whole), ['ask', 'ask']); // too long before
+same(together([line('2026-05-05', 250.25), line('2026-05-06', 250.25), line('2026-05-07', 250.25)], whole), ['ask', 'ask', 'ask']); // which two of them?
+same(together([line('2026-05-05', 1.5), line('2026-05-07', 499)], [...whole, buy('blue', '2026-05-10', 500.5)]), ['ask', 'ask']); // which of the bills?
+same(together([line('2026-05-05', 500.5), line('2026-05-06', 1.5), line('2026-05-07', 499)], whole), ['open', 'ask', 'ask']); // one line is enough
+// Half of each month is not all of the second one, and the bill that has the amount of a part, or is late, may be the one.
+same(together([line('2026-06-20', 50), line('2026-07-20', 50)], [buy('nu', '2026-06-20', 100), buy('nu', '2026-07-20', 100)]), ['ask', 'ask']);
+same(together([line('2026-06-20', 50), line('2026-07-20', 50)], [buy('nu', '2026-07-20', 100)]), ['ask', 'ask']);
+same(match([line('2026-11-05', 300), line('2026-11-10', 200)], [buy('nu', '2026-10-10', 300), buy('nu', '2026-11-10', 500)]), ['ask nu 11-10 500 (nu 11-10,nu 10-10)', 'ask nu 11-10 500 (nu 11-10)']);
+same(together([line('2026-11-01', 300), line('2026-11-02', 200)], [buy('nu', '2026-10-10', 500), buy('nu', '2026-11-10', 500)]), ['ask 0,1', 'ask 0,1']);
+same(together([line('2026-10-20', 300), line('2026-10-21', 200)], [buy('nu', '2026-10-10', 500, '2026-10-10'), buy('nu', '2026-11-10', 500)]), ['ask 0,1', 'ask 0,1']);
+// A Pix of the same amount does not take the bill from them, nor lets them pay the one of another card.
+const pix = line('2026-11-09', 500, 'PIX ENVIADO FORNECEDOR'), parts = [line('2026-11-09', 300), line('2026-11-10', 200)];
+same(together([...parts, pix], [buy('nu', '2026-11-10', 500)]).slice(0, 2), ['open 0,1', 'open 0,1']);
+same(together([...parts, pix], [buy('nu', '2026-11-10', 500), buy('blue', '2026-11-14', 500)]).slice(0, 2), ['ask', 'ask']);
+// With other cents, a Pix is not of the bill that a line of its amount paid.
+same(match([line('2026-11-08', 99.9), line('2026-11-05', 100, 'PIX ENVIADO ANA')], [buy('nu', '2026-11-08', 99.9)]), ['open nu 11-08 99.9 (nu 11-08)', null]);
+// Paid in Cartões at once, or here before: they are there already.
+same(together([line('2026-05-05', 1.5), line('2026-05-07', 499)], whole.map(one => ({...one, status: 'paid', paid_at: '2026-05-20T12:00:00Z', account_id: 'bank'}))), ['paid 0,1', 'paid 0,1']);
+same(together([line('2026-05-05', 1.5), line('2026-05-07', 499)], whole.map(one => ({...one, status: 'paid', paid_at: '2026-05-07T12:00:00Z', account_id: 'cash'}))), ['ask', 'ask']);
+
+// What was paid with the limit of a card: the money comes in and goes out.
+const added = 'Valor adicionado na conta por cartão de crédito - Valor adicionado para Pix no Crédito', moves = (...all) => all.map(([type, description, amount = 170, date = '2026-05-05']) => ({type, description, amount, date}));
+const credits = (...all) => matchCardCredits(moves(...all)).map(one => one && `${one.side} ${one.other}`);
+same(credits(['income', added], ['expense', 'Transferência enviada pelo Pix - Ana Exemplo']), ['added 1', 'spent 0']);
+same(credits(['expense', 'Pagamento de boleto efetuado - Luz'], ['income', 'PIX NO CREDITO']), ['spent 1', 'added 0']);
+same(credits(['expense', 'PIX ENVIADO ANA'], ['expense', 'MERCADO'], ['income', added], ['expense', 'PIX ENVIADO RUI']), [null, null, 'added 3', 'spent 2']); // the one beside it
+same(credits(['income', added], ['income', added], ['expense', 'PIX ANA'], ['expense', 'PIX RUI']), ['added 2', 'added 3', 'spent 0', 'spent 1']);
+same(credits(['income', added], ['expense', 'PIX ANA', 171], ['expense', 'PIX ANA', 170, '2026-05-06'], ['expense', 'COMPRA NO DEBITO'], ['expense', 'Pagamento de fatura']), ['added null', null, null, null, null]);
+same(['Venda cartão de crédito', 'RECEBIMENTO CARTAO DE CREDITO', 'Pix recebido - Ana', 'CREDITO DE PIX', 'Estorno Pix no crédito', 'Pagamento no crédito', 'Valor adicionado por Pix', 'ANTECIPACAO CARTAO CREDITO', 'PIX RECEBIDO NO CREDITO'].filter(text => matchCardCredits(moves(['income', text]))[0]), []);
+same(matchCardCredits(moves(['income', added], ['expense', 'PIX ANA']), index => index === 1), [{side: 'added', other: 1}, null]);
+same(matchCardCredits(moves(['income', added], ['expense', 'PIX ANA']), index => index === 0), [null, {side: 'spent', other: 0}]);
+same(matchCardCredits(moves(['income', added], ['expense', 'PIX ANA'], ['income', added], ['expense', 'PIX RUI']), index => index < 2), [null, null, {side: 'added', other: 3}, {side: 'spent', other: 2}]);
+same(credits(['expense', 'PIX RUI'], ['income', added], ['expense', 'PIX ANA']), [null, 'added 2', 'spent 1']); // as far from both, it goes out after it came in
+same(credits(['income', added], ['expense', 'Pagamento de boleto efetuado - Loja'], ['expense', 'PIX ANA']), ['added 2', null, 'spent 0']); // it says that it is of a Pix
+
 // Of a card that was deleted, or cancelled, there is no bill.
 same([cardBillsOf([buy('gone', '2026-05-05', 1), {...buy('nu', '2026-05-05', 1), status: 'cancelled'}], cards)], [[]]);
 
@@ -100,7 +156,7 @@ const random = max => {
   return Math.floor((((mixed ^ (mixed >>> 14)) >>> 0) / 4294967296) * max);
 };
 const day = (month, number) => new Date(Date.UTC(2026, month, number)).toISOString().slice(0, 10);
-const counts = {paid: 0, open: 0, ask: 0};
+const counts = {paid: 0, open: 0, ask: 0, inParts: 0};
 for (let round = 0; round < 3000; round += 1) {
   const entries = [], lines = [], truth = [];
   for (const card of ['nu', 'blue'].slice(0, 1 + random(2))) {
@@ -110,11 +166,16 @@ for (let round = 0; round < 3000; round += 1) {
       const [dueDay, paidDay] = [day(month, due), day(month, due - random(5) + random(3))];
       const inApp = random(2) === 1 ? day(month, due + random(12)) : '';
       entries.push(...items.map(amount => buy(card, dueDay, amount, inApp)));
-      if (random(6)) { lines.push(line(paidDay, Math.round(items.reduce((sum, amount) => sum + amount, 0) * 100) / 100)); truth.push(`${card} ${dueDay} ${Boolean(inApp)}`); }
+      if (random(6)) {
+        // Sometimes with other cents, and sometimes in two payments.
+        const total = Math.round(items.reduce((sum, amount) => sum + amount, 0) * 100) + [0, 0, 0, 2, -3][random(5)], before = random(5) ? 0 : 1 + random(total - 1);
+        for (const [amount, on] of before ? [[before, day(month, due - 7)], [total - before, paidDay]] : [[total, paidDay]]) { lines.push(line(on, amount / 100)); truth.push(`${card} ${dueDay} ${Boolean(inApp)}`); }
+      }
     }
   }
-  matchCardPayments(lines, cardBillsOf(entries, cards), cards, 'bank').forEach(({state, bill}, index) => {
+  matchCardPayments(lines, cardBillsOf(entries, cards), cards, 'bank').forEach(({state, bill, together}, index) => {
     counts[state] += 1;
+    if (together && state !== 'ask') counts.inParts += 1;
     // Of two that are both paid, either one says the same: the line is already there.
     if (state === 'paid') assert.match(truth[index], /true$/, `round ${round}`);
     if (state === 'open') assert.equal(`${bill.cardId} ${bill.due_date} false`, truth[index], `round ${round}`);

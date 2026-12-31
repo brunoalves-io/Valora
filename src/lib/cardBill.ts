@@ -13,6 +13,8 @@ export type BillLine = {
   /** 3 and 10 in “Parcela 3 de 10”; 1 and 1 in what was paid at once. */
   part: number;
   parts: number;
+  /** Nubank gives an installment after the first the day on which the bill began, and not the one of the purchase. */
+  noDay?: true;
   /** Whose card it was, in a bill of more than one. */
   holder: string;
 };
@@ -75,6 +77,8 @@ function shopOf(text: string) {
 
 const inRange = (part: number, parts: number) => part >= 1 && parts >= 2 && part <= parts && parts <= 120;
 
+/** As Nubank writes it. */
+const OF_NUBANK = /\s-\sParcela \d{1,3}\/\d{1,3}$/;
 /** Loja - Parcela 3/10, LOJA PARC 03/10 CIDADE and Loja (3/10). */
 const PART_FORMS = [
   /[\s(•-]*\bparc(?:ela)?s?\.?\s*(\d{1,3})\s*(?:\/|de)\s*(\d{1,3})\b\)?/i,
@@ -362,7 +366,7 @@ export async function parseCardBill(file: File): Promise<CardBill> {
     const kind = worth < 0 || (unsigned && GIVES_BACK.test(words)) ? "credit" : "purchase";
     // The database takes no description with fewer than two letters.
     const name = shop.length > 1 ? shop : `Compra ${shop || "no cartão"}`;
-    return [{ id: `${index}-${raw.date}-${toCents(amount)}`, ...raw, date: guessed ? datedBy(raw.date) : raw.date, shop: name, amount: toCents(Math.abs(amount)) / 100, kind }];
+    return [{ id: `${index}-${raw.date}-${toCents(amount)}`, ...raw, date: guessed ? datedBy(raw.date) : raw.date, shop: name, amount: toCents(Math.abs(amount)) / 100, kind, ...(raw.part > 1 && OF_NUBANK.test(written.trim()) && { noDay: true as const }) }];
   });
   if (!lines.length) throw new Error(leftOut && !reading.unread.length ? "Este arquivo só tem pagamentos e saldos, sem nenhuma compra." : NO_PURCHASES);
 
