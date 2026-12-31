@@ -213,7 +213,7 @@ Importados de `"./ui"`.
 | Título de um painel | `PanelHeader` |
 | Números do topo | `MetricStrip` + `Metric` (`lead` no principal) |
 | Veredito com símbolo e atalho para agir | `StatusBanner` |
-| Aviso, sucesso ou erro em linha | `Notice`; com `onClose`, a resposta ao que foi feito mais abaixo na tela |
+| Aviso, sucesso ou erro em linha | `Notice`; com `onClose`, a resposta ao que foi feito mais abaixo na tela; com `held`, também fica à vista, mas não se fecha |
 | Lista curta de achados | `SignalList` |
 | Nada cadastrado ainda | `EmptyState`: o que é, por que está vazio, o que fazer. Em palavras, sem ícone |
 | Falha ao ler dados | `LoadErrorState`, sempre com "Tentar novamente"; o aviso diz também o próximo passo |
@@ -656,7 +656,7 @@ contador está o número das contas, e o valor fica na coluna "Valor". Se só so
 camisa" é uma entrada. O que foi desfeito troca de lado: "Devolução de compra" é uma entrada, e
 "Estorno de venda", uma saída. A linha que não diz entra como receita, e a tela conta quantas são
 e pede para conferir (`sidelessStatement`). A fatura de um cartão é recusada, com o motivo: nela a
-compra não tem sinal e entraria como receita.
+compra não tem sinal e entraria como receita. O lugar dela é "Importar fatura", em Cartões.
 
 Na Conciliação, cada linha é gravada com o número que o banco deu a ela ou, sem ele, com o
 lugar dela no arquivo. Por isso as que ficam de fora também contam no lugar das outras. Quando
@@ -684,6 +684,36 @@ um era salvo. O que foi salvo assim ainda é reconhecido (`savedSignatures`): pr
 diz tudo igual, depois a que diz só uma parte. Na Conciliação, esta só quando há uma linha salva
 para cada linha do arquivo que pode ser ela: na dúvida a tela pergunta, em vez de esconder uma
 linha nova. Em Importar extrato são marcadas tantas linhas quantas já estão na conta.
+
+### Fatura do cartão
+
+`lib/cardBill.ts` lê o arquivo, `lib/cardBillPlan.ts` compara com o que já está no cartão e
+`CardBillImportDialog` mostra. Testes: `test-card-bills.mjs`, que também simula meses de faturas em várias ordens, e
+`verify-card-bill-import.mjs`. Não há nada novo no banco de dados.
+
+- As colunas são achadas pelo nome, e o nome pode vir de novo a cada cartão. O valor é o que está em reais. Um banco
+  novo entra no teste com um exemplo inventado do arquivo dele.
+- Na planilha a compra não tem sinal, e no OFX ela tem um menos. Um arquivo só é lido ao contrário com prova: a
+  maioria das compras do outro lado e o pagamento deste, ou quase todas elas do outro lado. Estorno não serve de prova.
+- O pagamento da fatura anterior, o saldo e o total ficam de fora, e a janela conta quantos são. A linha sem data, sem
+  valor ou sem descrição é citada em um aviso, e o resumo deixa de dizer "Igual ao arquivo". PDF não é lido, e o extrato
+  de uma conta é recusado, com o lugar dele.
+- O banco de dados só aceita despesas no cartão. Por isso um estorno é descontado da compra que ele nomeia. Sem
+  nenhuma, a pessoa escolhe. Se a compra já está gravada ou nada comporta o estorno, a janela diz quanto a fatura fica
+  maior e manda para Lançamentos. A compra anulada não entra, nem as parcelas seguintes dela.
+- "Parcela 3 de 10" cria da 3 à 10, cada uma na sua fatura, com a descrição que "Nova compra" usa. As que já existem
+  não são criadas, seja qual for a ordem em que as faturas são importadas. O valor pode variar de um centavo por
+  parcela. As parcelas antecipadas que estão no arquivo não são criadas de novo nas faturas seguintes. Limite: a parcela
+  que um estorno anulou por inteiro não deixa registro, e uma fatura mais antiga importada depois a cria.
+- A fatura é escolhida entre os vencimentos do cartão, para as compras ficarem juntas em "Faturas em aberto". Vale o
+  que o arquivo diz e, sem isso, a fatura da maioria das compras à vista. Quando a maioria das compras já está em outra
+  fatura, um aviso diz qual.
+- Duas compras iguais são duas compras: são marcadas tantas quantas já estão no cartão. Fica em "Revisar", fora de
+  "Selecionar todas", a linha que tem na fatura outra compra do mesmo valor, a mesma compra com outro valor, ou a mesma
+  parcela em outra fatura. A marca feita pela pessoa vale só para aquele cartão, aquela fatura e aquele estado.
+- Cada parcela leva um `id` escolhido na janela, e uma compra nunca é dividida entre dois envios. Se a resposta se
+  perde, a lista é lida de novo e diz o que entrou. Se essa leitura também falha, "Conferir de novo" diz, e até lá o cartão, a
+  fatura e o arquivo não mudam.
 
 ## O que a consolidação removeu
 

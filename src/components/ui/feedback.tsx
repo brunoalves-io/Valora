@@ -15,6 +15,7 @@ export function Notice({
   children,
   action,
   onClose,
+  held = Boolean(onClose),
 }: {
   tone?: NoticeTone;
   title?: ReactNode;
@@ -22,9 +23,11 @@ export function Notice({
   action?: ReactNode;
   /** For the answer to something done further down: it stays in sight there, over the list, until it is closed. */
   onClose?: () => void;
+  /** In sight too, but without a close: the window depends on what it says. */
+  held?: boolean;
 }) {
   return (
-    <div className={`notice notice--${tone}${onClose ? " notice--held" : ""}`} role={tone === "error" ? "alert" : "status"}>
+    <div className={`notice notice--${tone}${held ? " notice--held" : ""}`} role={tone === "error" ? "alert" : "status"}>
       <StatusIcon kind={tone === "success" ? "check" : tone === "info" ? "info" : "attention"} />
       <div className="notice-copy">
         {title && <strong>{title}</strong>}

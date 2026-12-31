@@ -111,7 +111,7 @@ const OF_A_CARD_BILL = /^(?:nomeno|final(?:do)?)cartao$|^titularidade$|^portador
 const UPCOMING = /^\W*(?:lan..?amentos|sa..?das|entradas|d..?bitos|pagamentos)\s+(?:futur|previst|agendad|peri..?dic)/;
 /** With nothing else beside it. Right above the names of the columns, or as the name of the sheet, it is of the whole table. */
 const ONLY_UPCOMING = new RegExp(`${UPCOMING.source}\\w*\\W*(?:pr..?ximos\\s+\\d+\\s+dias\\W*)?$`);
-const CARD_BILL = "Este arquivo parece ser a fatura de um cartão, e não o extrato de uma conta. As compras do cartão ficam em Cartões.";
+const CARD_BILL = "Este arquivo parece ser a fatura de um cartão, e não o extrato de uma conta. Para lançar as compras, use “Importar fatura” em Cartões.";
 
 /** What is before the number, the number and what is after it. A day, as 22/12/2026, has more than one. */
 const AMOUNT = /^(\D*?)([.,]?\d[\d.,]*(?:\s\d{3}(?!\d)[\d.,]*)*)(\D*)$/;
@@ -128,14 +128,14 @@ const MONTH_IN_WORDS =
 const MONTH_FIRST = /^(?:[a-z]{3},? )?(?<month>[a-z]{3,9}) (?<day>\d{1,2}),? (?<year>\d{4})(?!\d)/i;
 
 /** In small letters, without accents. */
-function plain(value: unknown) {
+export function plain(value: unknown) {
   return String(value ?? "")
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase();
 }
 
-function normalizeKey(value: string) {
+export function normalizeKey(value: string) {
   return plain(value).replace(/[^a-z0-9]/g, "");
 }
 
@@ -213,7 +213,7 @@ function amountParts(raw: unknown) {
 }
 
 /** `grouped` is for text where the thousands may have a mark of their own. */
-function parseNumericValue(raw: unknown, grouped = true) {
+export function parseNumericValue(raw: unknown, grouped = true) {
   if (typeof raw === "number") return raw;
   const parts = amountParts(raw);
   if (!parts) return NaN;
@@ -263,7 +263,7 @@ function calendarDay(year: string, month: string, day: string) {
 }
 
 /** `monthFirst` is for a file that writes 12/31/2026. */
-function toIsoDate(raw: unknown, monthFirst = false) {
+export function toIsoDate(raw: unknown, monthFirst = false) {
   if (raw instanceof Date && !Number.isNaN(raw.getTime())) {
     return localDate(raw);
   }
@@ -649,7 +649,7 @@ function normalizeTabularRows([header, ...lines]: unknown[][]) {
   return { rows, skipped, balances, upcoming, sideless };
 }
 
-function parseDelimitedRows(text: string, delimiter: string) {
+export function parseDelimitedRows(text: string, delimiter: string) {
   const rows: string[][] = [];
   let row: string[] = [];
   let field = "";
@@ -713,7 +713,7 @@ function parseDelimitedText(text: string) {
   return readTables(grids);
 }
 
-function readOfxTag(block: string, tag: string) {
+export function readOfxTag(block: string, tag: string) {
   const match = block.match(new RegExp(`<${tag}>([^<\\r\\n]+)`, "i"));
   return match?.[1]?.trim() ?? "";
 }
@@ -776,7 +776,7 @@ function parseOfx(text: string): StatementParseResult {
  * Many banks still write in Windows-1252, whatever the file says of itself. There, no letter with an accent is valid UTF-8.
  * In a file where most of them are, the ones that are not were only cut by the bank.
  */
-async function readText(file: File) {
+export async function readText(file: File) {
   const bytes = await file.arrayBuffer();
   // The “Texto Unicode” of the Excel says so in its first two bytes.
   const [first, second] = new Uint8Array(bytes);
@@ -789,21 +789,20 @@ async function readText(file: File) {
   return lost > read ? older : text;
 }
 
-export async function parseStatementFile(file: File): Promise<StatementParseResult> {
+/** What is in a file of the bank: a text, or the lines of each sheet of a workbook. `what` is what it should have. */
+export async function openBankFile(file: File, what: string): Promise<{ text: string; isText: boolean; sheets: Array<{ name: string; grid: unknown[][] }> | null }> {
   const name = file.name.toLowerCase();
   const text = await readText(file).catch(() => {
     throw new Error("Não foi possível abrir este arquivo. Se ele estiver aberto em outro programa, feche-o e escolha o arquivo de novo.");
   });
-  if (!text.trim()) throw new Error("Este arquivo está vazio. Baixe o extrato de novo no site do banco.");
-  if (/\.(?:ofx|qfx)$/.test(name)) return parseOfx(text);
+  if (!text.trim()) throw new Error(`Este arquivo está vazio. Baixe ${what} de novo no site do banco.`);
+  if (/\.(?:ofx|qfx)$/.test(name)) return { text, isText: true, sheets: null };
 
   // Many systems give the name of a sheet to a page or to a text, and Sicredi the name of a text to a sheet. There it is all
   // text, and with `raw` it stays as it is: the library would read the amounts and the dates as they are written in English.
   const isSheet = /[\u0000-\u0008]/.test(text.slice(0, 512));
   const isText = /\.(?:csv|txt|tsv)$/.test(name);
-  if (!isSheet && (isText || !text.trim().startsWith("<"))) {
-    return { format: isText ? "CSV" : "Excel", ...parseDelimitedText(text) };
-  }
+  if (!isSheet && (isText || !text.trim().startsWith("<"))) return { text, isText, sheets: null };
   // Some sheets of Stone and BTG say that they have one cell, and with `nodim` the library does not believe them.
   const options = { cellDates: true, raw: true, nodim: true };
   let workbook: XLSX.WorkBook;
@@ -816,12 +815,19 @@ export async function parseStatementFile(file: File): Promise<StatementParseResu
   }
 
   // A page may have a table with the name of the client and another one with the movements.
-  const grids = workbook.SheetNames.map((name) =>
-    XLSX.utils.sheet_to_json<unknown[]>(workbook.Sheets[name], { header: 1, blankrows: false, defval: "", raw: true }),
-  );
-  if (!grids.some((grid) => grid.length > 1)) throw new Error("A planilha não contém lançamentos para importar.");
+  const sheets = workbook.SheetNames.map((name) => ({
+    name,
+    grid: XLSX.utils.sheet_to_json<unknown[]>(workbook.Sheets[name], { header: 1, blankrows: false, defval: "", raw: true }),
+  }));
+  if (!sheets.some(({ grid }) => grid.length > 1)) throw new Error("A planilha não contém lançamentos para importar.");
+  return { text, isText: false, sheets };
+}
 
-  return { format: "Excel", ...readTables(grids, workbook.SheetNames) };
+export async function parseStatementFile(file: File): Promise<StatementParseResult> {
+  const { text, isText, sheets } = await openBankFile(file, "o extrato");
+  if (/\.(?:ofx|qfx)$/i.test(file.name)) return parseOfx(text);
+  if (!sheets) return { format: isText ? "CSV" : "Excel", ...parseDelimitedText(text) };
+  return { format: "Excel", ...readTables(sheets.map(({ grid }) => grid), sheets.map(({ name }) => name)) };
 }
 
 /**

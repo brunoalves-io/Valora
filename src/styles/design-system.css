@@ -743,11 +743,17 @@ input.switch:disabled { opacity: .55; }
 .dialog .metric { flex-basis: 9rem; padding: var(--valora-space-3) var(--valora-space-4); }
 .dialog .metric-value { font-size: var(--valora-text-section); }
 /* A dialog is already white: there the figures sit on grey. */
-/* `clip`, and not `hidden`: when the height is short, only the list gives room. */
+/* `clip`, and not `hidden`: when the height is short, it does not give room. */
 .dialog .metrics { overflow: clip; background-color: var(--valora-surface-sunken); }
-.dialog-table { margin-inline: calc(var(--valora-space-6) * -1); }
+/* The whole dialog scrolls. With a height of its own, the list would give all its room to the notices above it. */
+.dialog .dialog-table { min-height: min-content; margin-inline: calc(var(--valora-space-6) * -1); }
 .dialog-table thead th { position: sticky; inset-block-start: 0; z-index: 1; }
-@media (min-width: 760px) { .dialog-table { overflow: visible; } }
+.dialog-table tbody :is(input, select, button) { scroll-margin-block-start: 3rem; }
+@media (min-width: 760px) {
+  .dialog .dialog-table { overflow: visible; }
+  /* Over the space at the top of the body, so that no row shows above the names. */
+  .dialog .dialog-table thead th { inset-block-start: calc(var(--valora-space-1) * -1); }
+}
 
 .confirm-dialog { --size: 28rem; overflow-y: auto; }
 .confirm-dialog-content { padding: var(--valora-space-6) var(--valora-space-6) var(--valora-space-4); }

@@ -1,7 +1,9 @@
 // TSX · CardsPage.tsx · credit cards, purchases and statements · React
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { CardBillImportDialog } from "./CardBillImportDialog";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { DateInput } from "./DateInput";
+import { InterfaceIcon } from "./InterfaceIcon";
 import {
   Badge,
   describeError,
@@ -84,6 +86,7 @@ export function CardsPage() {
   const [lists, setLists] = useState<Lists>({ accounts: [], categories: [], costCenters: [], partners: [] });
   const [showCardForm, setShowCardForm] = useState(false);
   const [showPurchaseForm, setShowPurchaseForm] = useState(false);
+  const [showImport, setShowImport] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [editingCardId, setEditingCardId] = useState<string | null>(null);
@@ -581,6 +584,16 @@ export function CardsPage() {
             </button>
             <button
               type="button"
+              className="ghost write-action"
+              onClick={() => setShowImport(true)}
+              disabled={saving || activeCards.length === 0}
+              title={!loading && activeCards.length === 0 ? "Cadastre um cartão ativo para importar a fatura" : undefined}
+            >
+              <InterfaceIcon name="upload" />
+              Importar fatura
+            </button>
+            <button
+              type="button"
               className={showPurchaseForm ? "ghost write-action" : "primary"}
               onClick={() => {
                 if (showPurchaseForm) closePurchase();
@@ -1051,6 +1064,14 @@ export function CardsPage() {
           </section>
         </>
       )}
+      <CardBillImportDialog
+        open={showImport}
+        companyId={activeCompany?.id ?? ""}
+        cards={activeCards}
+        categories={lists.categories}
+        onClose={() => setShowImport(false)}
+        onImported={(saved = true) => load({ quiet: true, saved })}
+      />
       <ConfirmDialog
         open={Boolean(pendingDelete)}
         title="Excluir cartão?"

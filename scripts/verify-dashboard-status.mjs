@@ -1973,7 +1973,7 @@ const scenarios = {
     await dialog.getByRole('row').last().scrollIntoViewIfNeeded();
     await press('Importar 40 lançamentos');
     await said('A importação foi interrompida e nenhum lançamento entrou. Tente novamente.');
-    await app.inSight(); // only the list scrolls
+    await app.inSight(); // the message waits at the top of the window
     company.entries.push(...[10, 11, 12].map(bought)); // saved, whatever the answer was
     await press('Importar 40 lançamentos');
     await said('A importação foi interrompida. 3 lançamentos já entraram e aparecem como “Já existe nesta conta”.');
@@ -4221,7 +4221,7 @@ const scenarios = {
     const oneSide = page.getByText('2 linhas deste arquivo não dizem se o dinheiro entrou ou saiu. Elas aparecem como entrada.', { exact: true });
     const halfSide = page.getByText('1 linha deste arquivo não diz se o dinheiro entrou ou saiu. Ela aparece como entrada.', { exact: true });
     const refused = [
-      [['date,title,amount', `${TODAY},Padaria,10.00`, `${TODAY},Pagamento recebido,-50.00`], 'Este arquivo parece ser a fatura de um cartão, e não o extrato de uma conta. As compras do cartão ficam em Cartões.'],
+      [['date,title,amount', `${TODAY},Padaria,10.00`, `${TODAY},Pagamento recebido,-50.00`], 'Este arquivo parece ser a fatura de um cartão, e não o extrato de uma conta. Para lançar as compras, use “Importar fatura” em Cartões.'],
       [[names, `${today};SALDO ANTERIOR;;1.000,00C`], 'Este arquivo só tem linhas de saldo, sem nenhum movimento.'],
       // In a quiet month, what comes below the title has not happened.
       [[names, `${today};SALDO ANTERIOR;;1.000,00C`, 'Lançamentos futuros;;;', names, `${written(day(5))};Boleto;4;80,00D`], 'Este arquivo só tem linhas de saldo e lançamentos futuros, sem nenhum movimento.'],

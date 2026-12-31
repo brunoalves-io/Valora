@@ -573,8 +573,8 @@ export function StatementImportDialog({
           ? `${plural(rows.length, "lançamento encontrado", "lançamentos encontrados")}${duplicateCount ? `, ${plural(duplicateCount, "já existe", "já existem")} nesta conta` : ""}${reviewCount ? `, ${reviewCount} para revisar` : ""}. ${leftOut}`
           : ""}
       </p>
-      {error && <Notice tone="error">{error}</Notice>}
-      {success && <Notice tone="success">{success}</Notice>}
+      {error && <Notice tone="error" onClose={() => setError("")}>{error}</Notice>}
+      {success && <Notice tone="success" held>{success}</Notice>}
       {statement && statement.sideless > 0 && !finished && (
         <Notice tone="warning" title="Confira o que entrou e o que saiu">{sidelessStatement(statement.sideless)}</Notice>
       )}

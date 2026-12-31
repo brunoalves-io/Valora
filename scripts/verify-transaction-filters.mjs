@@ -188,7 +188,9 @@ try {
   await act(`update transactions set description = 'Conta de Água' where id = $1`, [far]);
   passed('salvar com um filtro ligado diz quando o lançamento não aparece, e editar ou excluir atualiza o que foi achado');
 
-  // Made by the assistant too.
+  // Made by the assistant too. The list is read again here: what changed above did not go through the screen.
+  await open('Relatórios');
+  await open('Lançamentos');
   await search.fill('agua');
   await says('1 lançamento encontrado');
   broken = async ({name}) => name === 'valora-ai' ? {status: 200, contentType: 'application/json', headers: {'access-control-allow-origin': '*'}, body: JSON.stringify({draft: {type: 'expense', description: 'Internet da loja', amount: 189.9, due_date: today, status: 'pending', account_id: bank, category_id: null, cost_center_id: null, partner_id: null, tag_ids: [], confidence: 'high', summary: 'Internet', warnings: []}})} : undefined;
